@@ -1,10 +1,9 @@
 add_executable(ViewportClient WIN32)
 
-target_sources(ViewportClient PRIVATE main.cpp resources/client.manifest)
+target_sources(ViewportClient PRIVATE main.cpp)
 
 target_link_libraries(ViewportClient PRIVATE viewport::options)
 
-# The UAC level comes from client.manifest, not from the linker's generated manifest.
-target_link_options(ViewportClient PRIVATE /MANIFESTUAC:NO)
-
+# The client never needs administrator rights.
+viewport_add_manifest(ViewportClient DESCRIPTION "Viewport client" LEVEL asInvoker)
 viewport_add_version_resource(ViewportClient DESCRIPTION "Viewport client")

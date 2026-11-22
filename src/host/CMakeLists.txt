@@ -19,11 +19,16 @@ target_link_libraries(
 
 add_executable(ViewportHost WIN32)
 
-target_sources(ViewportHost PRIVATE main.cpp resources/host.manifest)
+target_sources(ViewportHost PRIVATE main.cpp)
 
 target_link_libraries(ViewportHost PRIVATE viewport::options viewport::host_broker)
 
-# The UAC level comes from host.manifest, not from the linker's generated manifest.
-target_link_options(ViewportHost PRIVATE /MANIFESTUAC:NO)
-
+# The host registers a temporary service and a firewall rule, so it must run elevated.
+if(VIEWPORT_DEV_UNELEVATED_HOST)
+    message(WARNING "VIEWPORT_DEV_UNELEVATED_HOST is ON: the host will not request elevation")
+    set(host_execution_level asInvoker)
+else()
+    set(host_execution_level requireAdministrator)
+endif()
+viewport_add_manifest(ViewportHost DESCRIPTION "Viewport host" LEVEL ${host_execution_level})
 viewport_add_version_resource(ViewportHost DESCRIPTION "Viewport host")

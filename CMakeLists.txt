@@ -28,9 +28,13 @@ set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 
 option(VIEWPORT_BUILD_TESTS "Build the unit tests" ON)
+# Development only: lets the host start without a UAC prompt so its window can be inspected.
+# Firewall changes then fail (and are reported); never use this for real builds.
+option(VIEWPORT_DEV_UNELEVATED_HOST "Development: build the host with asInvoker" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(CompilerOptions)
+include(Manifest)
 include(VersionResource)
 
 add_subdirectory(src)
