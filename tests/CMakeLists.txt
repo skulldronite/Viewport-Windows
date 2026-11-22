@@ -63,6 +63,6 @@ viewport_add_test(
 
 viewport_add_test(
     viewport_host_tests
-    SOURCES host/firewall_test.cpp
+    SOURCES host/firewall_test.cpp host/stream_config_test.cpp
     LIBRARIES viewport::host_broker ole32
 )

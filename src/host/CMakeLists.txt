@@ -2,9 +2,20 @@
 add_library(viewport_host_broker STATIC)
 add_library(viewport::host_broker ALIAS viewport_host_broker)
 
-target_sources(viewport_host_broker PRIVATE broker/firewall.cpp broker/firewall.hpp)
+target_sources(
+    viewport_host_broker
+    PRIVATE
+        broker/firewall.cpp
+        broker/firewall.hpp
+        broker/stream_config.cpp
+        broker/stream_config.hpp
+)
 
-target_link_libraries(viewport_host_broker PUBLIC viewport::common PRIVATE ole32 oleaut32)
+target_link_libraries(
+    viewport_host_broker
+    PUBLIC viewport::common viewport::protocol
+    PRIVATE ole32 oleaut32
+)
 
 add_executable(ViewportHost WIN32)
 
