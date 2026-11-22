@@ -54,3 +54,9 @@ viewport_add_test(
     SOURCES net/endpoint_test.cpp net/tcp_test.cpp net/udp_test.cpp
     LIBRARIES viewport::net
 )
+
+viewport_add_test(
+    viewport_session_tests
+    SOURCES session/handshake_io_test.cpp
+    LIBRARIES viewport::session
+)
