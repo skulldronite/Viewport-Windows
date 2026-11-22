@@ -17,6 +17,8 @@ endif()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# The project does not use C++20 modules; skip the per-file dependency scan.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 # Static CRT to match the x64-windows-static vcpkg triplet: each exe is self-contained, so the
 # laptop does not need the Visual C++ redistributable installed.
