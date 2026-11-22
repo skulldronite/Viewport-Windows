@@ -1,0 +1,88 @@
+#include "client/stream_player.hpp"
+
+#include <windows.h>
+
+#include <format>
+#include <functional>
+#include <memory>
+#include <utility>
+
+#include "client/ui/stream_window.hpp"
+#include "client/video/media_receiver.hpp"
+#include "client/video/video_device.hpp"
+#include "client/video/video_pipeline.hpp"
+#include "common/error.hpp"
+#include "common/log.hpp"
+#include "net/endpoint.hpp"
+#include "protocol/control_messages.hpp"
+#include "protocol/video_framing.hpp"
+#include "session/client_session.hpp"
+
+namespace viewport::client {
+
+Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
+    const VideoDevice& device,
+    const session::ClientSession& session,
+    session::ClientSession::DatagramKeys keys,
+    const protocol::StreamStarted& stream,
+    std::function<void()> close_requested
+) {
+    // Private constructor, so std::make_unique cannot be used.
+    std::unique_ptr<StreamPlayer> player{new StreamPlayer{}};
+
+    const auto title = std::format("{} - Viewport", net::to_string(session.host().address));
+    auto window = StreamWindow::create(title, stream.width, stream.height);
+    if (!window) {
+        return std::unexpected{std::move(window.error())};
+    }
+    player->m_window = std::move(*window);
+
+    auto pipeline =
+        VideoPipeline::start(device, player->m_window->handle(), stream.codec, [&session] {
+            if (auto sent = session.send(protocol::KeyframeRequest{}); !sent) {
+                log::warning("keyframe request not sent: {}", sent.error().describe());
+            }
+        });
+    if (!pipeline) {
+        return std::unexpected{std::move(pipeline.error())};
+    }
+    player->m_pipeline = std::move(*pipeline);
+
+    // Window events run on this (the window's) thread; the destructor clears them before the
+    // pipeline goes, so `video` is valid whenever they run.
+    VideoPipeline* const video = player->m_pipeline.get();
+    player->m_window->set_events(
+        StreamWindow::Events{
+            .close_requested = std::move(close_requested),
+            .resized = [video](UINT width, UINT height) { video->resize(width, height); },
+        }
+    );
+
+    auto receiver = MediaReceiver::start(
+        session.host(),
+        std::move(keys.send),
+        std::move(keys.receive),
+        [video](protocol::AssembledFrame frame) { video->submit(std::move(frame)); }
+    );
+    if (!receiver) {
+        return std::unexpected{std::move(receiver.error())};
+    }
+    player->m_receiver = std::move(*receiver);
+
+    player->m_window->show();
+    log::info(
+        "playing {} x {} at {} fps",
+        stream.width,
+        stream.height,
+        static_cast<int>(stream.frame_rate)
+    );
+    return player;
+}
+
+StreamPlayer::~StreamPlayer() {
+    if (m_window) {
+        m_window->set_events({});
+    }
+}
+
+} // namespace viewport::client

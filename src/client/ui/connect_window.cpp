@@ -11,7 +11,10 @@
 #include <thread>
 #include <utility>
 
+#include "client/stream_player.hpp"
+#include "client/video/video_device.hpp"
 #include "common/error.hpp"
+#include "common/log.hpp"
 #include "crypto/pin.hpp"
 #include "net/endpoint.hpp"
 #include "protocol/constants.hpp"
@@ -26,6 +29,7 @@ namespace {
 
 constexpr UINT k_connect_finished = WM_APP + 1;
 constexpr UINT k_session_event = WM_APP + 2;
+constexpr UINT k_stream_closed = WM_APP + 3;
 constexpr int k_connect_id = 101;
 constexpr int k_max_address_length = 15; // "255.255.255.255"
 
@@ -42,12 +46,12 @@ constexpr std::uint8_t k_default_frame_rate = 60;
 }
 
 /// What the client asks for: its own screen size (physical pixels; the process is per-monitor
-/// DPI aware). Decoder capabilities are probed once the decoder exists; both are assumed here.
-[[nodiscard]] protocol::StreamRequest default_request() noexcept {
+/// DPI aware), in a codec its GPU decodes.
+[[nodiscard]] protocol::StreamRequest default_request(const DecoderSupport& decoders) noexcept {
     return protocol::StreamRequest{
         .preference = protocol::CodecPreference::Automatic,
-        .decodes_h264 = true,
-        .decodes_hevc = true,
+        .decodes_h264 = decoders.h264,
+        .decodes_hevc = decoders.hevc_main,
         .width = static_cast<std::uint16_t>(GetSystemMetrics(SM_CXSCREEN)),
         .height = static_cast<std::uint16_t>(GetSystemMetrics(SM_CYSCREEN)),
         .frame_rate = k_default_frame_rate,
@@ -76,6 +80,7 @@ Result<std::unique_ptr<ConnectWindow>> ConnectWindow::create() {
 
 ConnectWindow::~ConnectWindow() {
     // Stop the session and any connect attempt while every member they report into is alive.
+    m_player.reset();
     m_session.reset();
     if (m_connect_worker.joinable()) {
         m_connect_worker.join();
@@ -144,11 +149,17 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
         case k_session_event:
             on_session_event();
             return 0;
+        case k_stream_closed:
+            if (m_stage == Stage::Connected) {
+                end_session(); // its disconnected event sets the status
+            }
+            return 0;
         case WM_CLOSE:
             DestroyWindow(handle());
             return 0;
         case WM_DESTROY:
             m_post_target.store(nullptr, std::memory_order_release);
+            m_player.reset();
             m_session.reset();
             PostQuitMessage(0);
             return 0;
@@ -209,8 +220,7 @@ void ConnectWindow::layout() const {
 
 void ConnectWindow::on_connect_clicked() {
     if (m_stage == Stage::Connected) {
-        m_session.reset(); // its disconnected event updates the status
-        set_stage(Stage::Idle);
+        end_session(); // its disconnected event updates the status
         return;
     }
     if (m_stage != Stage::Idle) {
@@ -241,13 +251,7 @@ void ConnectWindow::on_connect_clicked() {
             [this](const protocol::StreamStarted& started) {
                 {
                     const std::scoped_lock lock{m_mutex};
-                    m_session_status = std::format(
-                        "Connected. The PC is sending {} video, {} x {} at {} fps.",
-                        codec_name(started.codec),
-                        started.width,
-                        started.height,
-                        started.frame_rate
-                    );
+                    m_stream_started = started;
                 }
                 post(k_session_event);
             },
@@ -261,9 +265,15 @@ void ConnectWindow::on_connect_clicked() {
                 post(k_session_event);
             },
     };
+    {
+        // The previous session is gone, so nothing it reported may apply to the next one.
+        const std::scoped_lock lock{m_mutex};
+        m_session_status.reset();
+        m_stream_started.reset();
+        m_session_ended = false;
+    }
     m_connect_worker = std::jthread{[this, host, pin = *pin, events = std::move(events)] mutable {
-        auto result =
-            session::ClientSession::connect(host, pin, default_request(), std::move(events));
+        auto result = open_connection(host, pin, std::move(events));
         {
             const std::scoped_lock lock{m_mutex};
             m_connect_result = std::move(result);
@@ -272,8 +282,33 @@ void ConnectWindow::on_connect_clicked() {
     }};
 }
 
+Result<ConnectWindow::Connection> ConnectWindow::open_connection(
+    const net::Endpoint& host, const crypto::Pin& pin, session::ClientSessionEvents events
+) {
+    auto device = create_video_device();
+    if (!device) {
+        log::error("no video device: {}", device.error().describe());
+        return make_unexpected(
+            ErrorKind::Unsupported, "This computer's graphics cannot show the video stream."
+        );
+    }
+    if (!device->decoders.h264 && !device->decoders.hevc_main) {
+        return make_unexpected(
+            ErrorKind::Unsupported,
+            "This computer's graphics cannot decode H.264 or H.265 video in hardware."
+        );
+    }
+    auto session = session::ClientSession::connect(
+        host, pin, default_request(device->decoders), std::move(events)
+    );
+    if (!session) {
+        return std::unexpected{std::move(session.error())};
+    }
+    return Connection{.session = std::move(*session), .device = std::move(*device)};
+}
+
 void ConnectWindow::on_connect_finished() {
-    std::optional<Result<std::unique_ptr<session::ClientSession>>> result;
+    std::optional<Result<Connection>> result;
     {
         const std::scoped_lock lock{m_mutex};
         result.swap(m_connect_result);
@@ -286,7 +321,8 @@ void ConnectWindow::on_connect_finished() {
         set_status(result->error().message());
         return;
     }
-    m_session = std::move(**result);
+    m_session = std::move((*result)->session);
+    m_device = std::move((*result)->device);
     set_stage(Stage::Connected);
     set_status(
         std::format(
@@ -294,22 +330,69 @@ void ConnectWindow::on_connect_finished() {
             net::to_string(m_session->host().address)
         )
     );
+    on_session_event(); // the session may have reported before this message arrived
 }
 
 void ConnectWindow::on_session_event() {
+    if (m_stage == Stage::Connecting) {
+        return; // keep it for on_connect_finished, which has the session
+    }
     std::optional<std::string> status;
+    std::optional<protocol::StreamStarted> started;
     bool ended = false;
     {
         const std::scoped_lock lock{m_mutex};
         status.swap(m_session_status);
+        started.swap(m_stream_started);
         ended = std::exchange(m_session_ended, false);
+    }
+    if (ended) {
+        end_session();
+    } else if (started && m_stage == Stage::Connected && !m_player) {
+        start_stream(*started);
     }
     if (status) {
         set_status(*status);
     }
-    if (ended) {
-        m_session.reset();
-        set_stage(Stage::Idle);
+}
+
+void ConnectWindow::start_stream(const protocol::StreamStarted& stream) {
+    auto player =
+        StreamPlayer::start(m_device, *m_session, m_session->take_datagram_keys(), stream, [this] {
+            post(k_stream_closed);
+        });
+    if (!player) {
+        log::error("cannot play the stream: {}", player.error().describe());
+        end_session();
+        {
+            // Ending the session reported a generic reason; this one is more useful.
+            const std::scoped_lock lock{m_mutex};
+            m_session_status.reset();
+        }
+        set_status("The video stream could not be shown. Details are in the log.");
+        return;
+    }
+    m_player = std::move(*player);
+    set_status(
+        std::format(
+            "Showing {} video, {} x {} at {} fps.",
+            codec_name(stream.codec),
+            stream.width,
+            stream.height,
+            stream.frame_rate
+        )
+    );
+    ShowWindow(handle(), SW_HIDE);
+}
+
+void ConnectWindow::end_session() {
+    m_player.reset();
+    m_session.reset();
+    m_device = {};
+    set_stage(Stage::Idle);
+    if (IsWindowVisible(handle()) == FALSE) {
+        ShowWindow(handle(), SW_SHOW);
+        SetForegroundWindow(handle());
     }
 }
 

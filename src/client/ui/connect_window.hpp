@@ -1,7 +1,8 @@
 // The client's connect window: the host's address, the PIN, Connect/Disconnect and a status line.
 //
 // Connecting blocks for up to several seconds, so it runs on a worker thread; results and session
-// events reach the window as posted messages and are applied on the window's own thread.
+// events reach the window as posted messages and are applied on the window's own thread. While
+// the stream plays, this window is hidden; it returns with the reason when the session ends.
 
 #pragma once
 
@@ -17,6 +18,8 @@
 #include <string>
 #include <thread>
 
+#include "client/stream_player.hpp"
+#include "client/video/video_device.hpp"
 #include "common/error.hpp"
 #include "protocol/control_messages.hpp"
 #include "session/client_session.hpp"
@@ -46,7 +49,18 @@ private:
         Connected,
     };
 
+    /// What the connect worker hands back: the session and the GPU it will be decoded on.
+    struct Connection {
+        std::unique_ptr<session::ClientSession> session;
+        VideoDevice device;
+    };
+
     ConnectWindow() = default;
+
+    /// Runs on the connect worker: finds the decoders, then connects and authenticates.
+    [[nodiscard]] static Result<Connection> open_connection(
+        const net::Endpoint& host, const crypto::Pin& pin, session::ClientSessionEvents events
+    );
 
     void create_controls();
     void apply_fonts();
@@ -54,17 +68,23 @@ private:
     void on_connect_clicked();
     void on_connect_finished();
     void on_session_event();
+    void start_stream(const protocol::StreamStarted& stream);
+    /// Stops the stream and the session, and shows this window again.
+    void end_session();
     void set_stage(Stage stage);
     void set_status(const std::string& text) const;
     void post(UINT message) const noexcept;
 
     Stage m_stage = Stage::Idle;
+    VideoDevice m_device;
     std::unique_ptr<session::ClientSession> m_session;
+    std::unique_ptr<StreamPlayer> m_player; ///< After m_session: it must be destroyed first.
     std::jthread m_connect_worker;
 
     std::mutex m_mutex; ///< Guards the fields below, written by the worker and session threads.
-    std::optional<Result<std::unique_ptr<session::ClientSession>>> m_connect_result;
+    std::optional<Result<Connection>> m_connect_result;
     std::optional<std::string> m_session_status;
+    std::optional<protocol::StreamStarted> m_stream_started;
     bool m_session_ended = false;
     /// Where other threads post notifications; cleared when the window is destroyed.
     std::atomic<HWND> m_post_target{nullptr};

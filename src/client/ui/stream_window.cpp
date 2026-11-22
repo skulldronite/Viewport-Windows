@@ -1,0 +1,145 @@
+#include "client/ui/stream_window.hpp"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+#include "common/error.hpp"
+#include "common/text.hpp"
+#include "ui/window.hpp"
+
+namespace viewport::client {
+
+namespace {
+
+constexpr DWORD k_style = WS_OVERLAPPEDWINDOW;
+/// Smallest client area, in DIPs; below this the picture is too small to be of use.
+constexpr int k_min_width = 320;
+constexpr int k_min_height = 180;
+
+/// The frame's size around a client area, in physical pixels at `dpi`.
+[[nodiscard]] SIZE frame_overhead(UINT dpi) noexcept {
+    RECT frame{.left = 0, .top = 0, .right = 0, .bottom = 0};
+    AdjustWindowRectExForDpi(&frame, k_style, FALSE, 0, dpi);
+    return SIZE{.cx = frame.right - frame.left, .cy = frame.bottom - frame.top};
+}
+
+} // namespace
+
+Result<std::unique_ptr<StreamWindow>>
+StreamWindow::create(std::string_view title, int stream_width, int stream_height) {
+    if (stream_width <= 0 || stream_height <= 0) {
+        return make_unexpected(ErrorKind::InvalidArgument, "the stream has no size");
+    }
+    auto wide_title = to_wide(title);
+    if (!wide_title) {
+        return std::unexpected{std::move(wide_title.error())};
+    }
+    // Private constructor, so std::make_unique cannot be used.
+    std::unique_ptr<StreamWindow> window{new StreamWindow{}};
+    const Creation creation{
+        .class_name = L"Viewport.StreamWindow",
+        .title = *wide_title,
+        .style = k_style,
+        .ex_style = 0,
+        .width_dips = CW_USEDEFAULT,
+        .height_dips = CW_USEDEFAULT,
+    };
+    if (auto created = window->create_window(creation); !created) {
+        return std::unexpected{std::move(created.error())};
+    }
+    window->fit_to_work_area(stream_width, stream_height);
+    return window;
+}
+
+void StreamWindow::show() const noexcept {
+    ShowWindow(handle(), SW_SHOW);
+    SetForegroundWindow(handle());
+}
+
+void StreamWindow::fit_to_work_area(int stream_width, int stream_height) const {
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (GetMonitorInfoW(MonitorFromWindow(handle(), MONITOR_DEFAULTTOPRIMARY), &monitor) == FALSE) {
+        return;
+    }
+    const RECT& work = monitor.rcWork;
+    const SIZE overhead = frame_overhead(dpi());
+    const int available_width = (work.right - work.left) - overhead.cx;
+    const int available_height = (work.bottom - work.top) - overhead.cy;
+    if (available_width <= 0 || available_height <= 0) {
+        return;
+    }
+
+    // Never enlarge the picture; shrink it, keeping its aspect ratio, until the window fits.
+    const double fit = std::min({
+        1.0,
+        static_cast<double>(available_width) / stream_width,
+        static_cast<double>(available_height) / stream_height,
+    });
+    const int client_width = static_cast<int>(stream_width * fit);
+    const int client_height = static_cast<int>(stream_height * fit);
+    const int width = client_width + overhead.cx;
+    const int height = client_height + overhead.cy;
+    SetWindowPos(
+        handle(),
+        nullptr,
+        work.left + (((work.right - work.left) - width) / 2),
+        work.top + (((work.bottom - work.top) - height) / 2),
+        width,
+        height,
+        SWP_NOZORDER | SWP_NOACTIVATE
+    );
+}
+
+std::optional<LRESULT> StreamWindow::on_message(UINT message, WPARAM wparam, LPARAM lparam) {
+    switch (message) {
+        case WM_ERASEBKGND:
+            return 1; // the swap chain covers the whole client area
+        case WM_PAINT: {
+            // Nothing to draw with GDI; validate so Windows stops asking.
+            ValidateRect(handle(), nullptr);
+            return 0;
+        }
+        case WM_SIZE:
+            if (wparam != SIZE_MINIMIZED && m_events.resized) {
+                m_events.resized(LOWORD(lparam), HIWORD(lparam));
+            }
+            return 0;
+        case WM_GETMINMAXINFO: {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            auto* const limits = reinterpret_cast<MINMAXINFO*>(lparam);
+            const SIZE overhead = frame_overhead(dpi());
+            limits->ptMinTrackSize.x = scale(k_min_width) + overhead.cx;
+            limits->ptMinTrackSize.y = scale(k_min_height) + overhead.cy;
+            return 0;
+        }
+        case WM_DPICHANGED: {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            const auto* suggested = reinterpret_cast<const RECT*>(lparam);
+            SetWindowPos(
+                handle(),
+                nullptr,
+                suggested->left,
+                suggested->top,
+                suggested->right - suggested->left,
+                suggested->bottom - suggested->top,
+                SWP_NOZORDER | SWP_NOACTIVATE
+            );
+            return 0;
+        }
+        case WM_CLOSE:
+            if (m_events.close_requested) {
+                m_events.close_requested();
+            }
+            return 0;
+        default:
+            return std::nullopt;
+    }
+}
+
+} // namespace viewport::client

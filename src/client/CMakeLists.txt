@@ -46,10 +46,22 @@ add_executable(ViewportClient WIN32)
 
 target_sources(
     ViewportClient
-    PRIVATE app.cpp app.hpp main.cpp ui/connect_window.cpp ui/connect_window.hpp
+    PRIVATE
+        app.cpp
+        app.hpp
+        main.cpp
+        stream_player.cpp
+        stream_player.hpp
+        ui/connect_window.cpp
+        ui/connect_window.hpp
+        ui/stream_window.cpp
+        ui/stream_window.hpp
 )
 
-target_link_libraries(ViewportClient PRIVATE viewport::options viewport::session viewport::ui)
+target_link_libraries(
+    ViewportClient
+    PRIVATE viewport::options viewport::client_video viewport::session viewport::ui
+)
 
 # The client never needs administrator rights.
 viewport_add_manifest(ViewportClient DESCRIPTION "Viewport client" LEVEL asInvoker)
