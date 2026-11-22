@@ -117,7 +117,7 @@ Status VideoDecoder::open_software(VideoDecoder& decoder, const AVCodec& codec, 
     if (const int status = avcodec_open2(decoder.m_context, &codec, nullptr); status < 0) {
         return std::unexpected{ffmpeg_error("Opening the decoder", status)};
     }
-    log::warning("decoder ready: {} in SOFTWARE (debugging build)", hevc ? "HEVC" : "H.264");
+    log::info("decoder ready: {} on the processor", hevc ? "HEVC" : "H.264");
     return {};
 }
 

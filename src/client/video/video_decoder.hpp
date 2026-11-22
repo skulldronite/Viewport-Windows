@@ -3,7 +3,9 @@
 // FFmpeg parses the bitstream and drives the GPU's DXVA decoder directly (no Media Foundation, so
 // Windows 10 LTSC's missing Store HEVC extension does not matter). Pictures are decoded into
 // texture-array slices on our own device. Low-delay, single-threaded decoding means every frame
-// comes out as soon as it goes in. Software decoding is refused.
+// comes out as soon as it goes in. FFmpeg's own fallback to software decoding is refused: the
+// processor decodes only when asked to (DecoderKind::Software, for GPUs on the list in
+// decoder_choice.hpp), and then hands back the picture's planes in memory.
 //
 // decode() returns only once the GPU has finished writing the picture (an event query after the
 // decode): an old Intel driver (HD 4000) otherwise let later reads see a reused surface's older
@@ -22,6 +24,7 @@
 #include <optional>
 #include <span>
 
+#include "client/video/decoder_choice.hpp"
 #include "client/video/plane_uploader.hpp"
 #include "client/video/video_device.hpp"
 #include "common/error.hpp"
@@ -34,12 +37,6 @@ struct AVFrame;
 struct AVPacket;
 
 namespace viewport::client {
-
-/// Where pictures are decoded.
-enum class DecoderKind : std::uint8_t {
-    Hardware, ///< The GPU's video engine (D3D11VA): the normal case.
-    Software, ///< The CPU (debugging: to rule out a GPU decoder or driver fault).
-};
 
 /// A decoded picture: from the GPU, an NV12 slice of a texture array owned by the decoder; from
 /// the CPU, its 4:2:0 planes in memory owned by the decoder.
@@ -81,7 +78,7 @@ private:
     /// Blocks until the GPU has executed everything submitted so far (up to k_gpu_wait_limit).
     void wait_for_gpu();
 
-    /// Sets `decoder` up to decode on the CPU (DecoderKind::Software).
+    /// Sets `decoder` up to decode on the processor (DecoderKind::Software).
     [[nodiscard]] static Status
     open_software(VideoDecoder& decoder, const AVCodec& codec, bool hevc);
 

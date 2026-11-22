@@ -69,6 +69,7 @@ viewport_add_test(
 viewport_add_test(
     viewport_client_tests
     SOURCES
+        client/decoder_choice_test.cpp
         client/input_mapping_test.cpp
         client/keyframe_gate_test.cpp
         client/media_receiver_test.cpp

@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 
+#include "client/video/decoder_choice.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "common/text.hpp"
@@ -24,6 +25,13 @@
 namespace viewport::client {
 
 namespace {
+
+#ifdef VIEWPORT_DEBUG_SOFTWARE_DECODE
+/// Debugging build (see VIEWPORT_DEBUG_SOFTWARE_DECODE): decode on the processor on every GPU.
+constexpr bool k_debug_software_decode = true;
+#else
+constexpr bool k_debug_software_decode = false;
+#endif
 
 [[nodiscard]] bool supports_nv12(ID3D11VideoDevice& video, const GUID& profile) {
     const UINT count = video.GetVideoDecoderProfileCount();
@@ -110,14 +118,23 @@ Result<VideoDevice> create_video_device() {
         result.decoders.hevc_main = supports_nv12(*video, D3D11_DECODER_PROFILE_HEVC_VLD_MAIN);
     }
     describe_adapter(result);
+    result.decoder = choose_decoder(result.vendor_id, result.device_id);
+    if (k_debug_software_decode) {
+        result.decoder = DecoderChoice{
+            .kind = DecoderKind::Software,
+            .reason = "debugging build (VIEWPORT_DEBUG_SOFTWARE_DECODE)",
+        };
+    }
     log::info(
-        "video device {} [{:04X}:{:04X}] (driver {}): H.264 decode {}, HEVC Main decode {}",
+        "video device {} [{:04X}:{:04X}] (driver {}): H.264 decode {}, HEVC Main decode {}, "
+        "decoding on the {}",
         result.adapter_name,
         result.vendor_id,
         result.device_id,
         result.driver_version,
         result.decoders.h264 ? "yes" : "no",
-        result.decoders.hevc_main ? "yes" : "no"
+        result.decoders.hevc_main ? "yes" : "no",
+        result.decoder.kind == DecoderKind::Software ? "processor" : "GPU"
     );
     if (!result.decoders.h264 && !result.decoders.hevc_main) {
         return make_unexpected(

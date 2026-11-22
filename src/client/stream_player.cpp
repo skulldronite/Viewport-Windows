@@ -15,6 +15,7 @@
 
 #include "client/stats_reporter.hpp"
 #include "client/ui/stream_window.hpp"
+#include "client/video/decoder_choice.hpp"
 #include "client/video/diagnostics.hpp"
 #include "client/video/media_receiver.hpp"
 #include "client/video/stream_statistics.hpp"
@@ -67,6 +68,30 @@ void note_visible_input(Diagnostics& diagnostics, std::span<const protocol::Inpu
     diagnostics.on_visible_input(monotonic_microseconds(), queued_us);
 }
 
+/// Writes `line` to this log and sends it to the host's log.
+void report(const session::ClientSession& session, const std::string& line) {
+    log::info("{}", line);
+    if (auto sent = session.send(protocol::make_client_log(line)); !sent) {
+        log::debug("log line not sent: {}", sent.error().describe());
+    }
+}
+
+/// Logs (and sends to the host's log) where the stream is decoded, and why.
+void report_decoder(const session::ClientSession& session, const VideoDevice& device) {
+    if (device.decoder.kind == DecoderKind::Hardware) {
+        report(session, std::format("decoding on the GPU ({})", device.adapter_name));
+        return;
+    }
+    report(
+        session,
+        std::format(
+            "decoding on the processor: {} is on the list ({})",
+            device.adapter_name,
+            device.decoder.reason
+        )
+    );
+}
+
 /// Logs (and sends to the host's log) what the stream is shown on: useful when one laptop
 /// behaves differently from another.
 void report_environment(
@@ -95,10 +120,7 @@ void report_environment(
         stream.bitrate_kbps,
         tearing_supported ? "supported" : "unsupported"
     );
-    log::info("{}", line);
-    if (auto sent = session.send(protocol::make_client_log(line)); !sent) {
-        log::debug("environment not sent: {}", sent.error().describe());
-    }
+    report(session, line);
 }
 
 } // namespace
@@ -174,6 +196,7 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
     report_environment(
         session, device, player->m_window->handle(), stream, video->tearing_supported()
     );
+    report_decoder(session, device);
     player->m_window->show();
     log::info(
         "playing {} x {} at {} fps",

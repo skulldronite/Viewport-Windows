@@ -5,6 +5,8 @@ add_library(viewport::client_video ALIAS viewport_client_video)
 target_sources(
     viewport_client_video
     PRIVATE
+        video/decoder_choice.cpp
+        video/decoder_choice.hpp
         video/keyframe_gate.cpp
         video/keyframe_gate.hpp
         video/letterbox.hpp

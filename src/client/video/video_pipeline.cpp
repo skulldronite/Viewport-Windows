@@ -11,6 +11,7 @@
 #include <stop_token>
 #include <utility>
 
+#include "client/video/decoder_choice.hpp"
 #include "client/video/diagnostics.hpp"
 #include "client/video/keyframe_gate.hpp"
 #include "client/video/stream_statistics.hpp"
@@ -36,12 +37,6 @@ constexpr std::chrono::milliseconds k_present_wait{100};
 /// A picture with no newer one after this long is presented once more (about one refresh at
 /// 60 Hz): some old drivers only show a presented frame once the next one is presented.
 constexpr std::chrono::milliseconds k_repeat_after{17};
-#ifdef VIEWPORT_DEBUG_SOFTWARE_DECODE
-/// Debugging build (see VIEWPORT_DEBUG_SOFTWARE_DECODE): decode on the CPU.
-constexpr DecoderKind k_decoder_kind = DecoderKind::Software;
-#else
-constexpr DecoderKind k_decoder_kind = DecoderKind::Hardware;
-#endif
 constexpr unsigned k_size_shift = 32;
 constexpr std::uint64_t k_size_mask = 0xFFFF'FFFFU;
 
@@ -68,7 +63,7 @@ Result<std::unique_ptr<VideoPipeline>> VideoPipeline::start(
     StreamStatistics* statistics,
     Diagnostics* diagnostics
 ) {
-    auto decoder = VideoDecoder::create(codec, device, k_decoder_kind);
+    auto decoder = VideoDecoder::create(codec, device, device.decoder.kind);
     if (!decoder) {
         return std::unexpected{std::move(decoder.error())};
     }
