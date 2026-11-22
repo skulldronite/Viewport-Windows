@@ -10,7 +10,9 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -50,7 +52,30 @@ constexpr float k_half_texel = 0.5F;
     };
 }
 
-[[nodiscard]] bool tearing_supported(IDXGIFactory5& factory) noexcept {
+/// A QueryPerformanceCounter value in microseconds (the clock DXGI's statistics use).
+[[nodiscard]] std::uint64_t qpc_microseconds(LONGLONG ticks) noexcept {
+    static const LONGLONG k_frequency = [] {
+        LARGE_INTEGER value{};
+        QueryPerformanceFrequency(&value);
+        return value.QuadPart;
+    }();
+    constexpr LONGLONG k_per_second = 1'000'000;
+    if (k_frequency <= 0 || ticks < 0) {
+        return 0;
+    }
+    return static_cast<std::uint64_t>(
+        ((ticks / k_frequency) * k_per_second)
+        + ((ticks % k_frequency) * k_per_second / k_frequency)
+    );
+}
+
+[[nodiscard]] std::uint64_t qpc_now_microseconds() noexcept {
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    return qpc_microseconds(now.QuadPart);
+}
+
+[[nodiscard]] bool allows_tearing(IDXGIFactory5& factory) noexcept {
     BOOL allowed = FALSE;
     return SUCCEEDED(factory.CheckFeatureSupport(
                DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allowed, sizeof(allowed)
@@ -80,7 +105,7 @@ Status VideoRenderer::create_swap_chain(const VideoDevice& device, HWND window) 
     if (const HRESULT result = CreateDXGIFactory2(0, IID_PPV_ARGS(factory.put())); FAILED(result)) {
         return std::unexpected{hresult_error("CreateDXGIFactory2", result)};
     }
-    m_tearing_supported = tearing_supported(*factory);
+    m_tearing_supported = allows_tearing(*factory);
 
     RECT client{};
     GetClientRect(window, &client);
@@ -294,7 +319,33 @@ Status VideoRenderer::present(const DecodedPicture& picture) {
     if (FAILED(result)) {
         return std::unexpected{hresult_error("Presenting", result)};
     }
+    UINT count = 0;
+    if (SUCCEEDED(m_swap_chain->GetLastPresentCount(&count))) {
+        m_presents.at(m_next_present) =
+            PresentRecord{.count = count, .at_us = qpc_now_microseconds()};
+        m_next_present = (m_next_present + 1) % m_presents.size();
+    }
     return {};
+}
+
+DisplayTiming VideoRenderer::poll_display_timing() {
+    DXGI_FRAME_STATISTICS statistics{};
+    if (FAILED(m_swap_chain->GetFrameStatistics(&statistics))) {
+        return DisplayTiming{.available = false, .present_to_screen_us = std::nullopt};
+    }
+    DisplayTiming timing{.available = true, .present_to_screen_us = std::nullopt};
+    if (statistics.PresentCount == m_last_shown_count) {
+        return timing; // nothing newly shown since the last poll
+    }
+    m_last_shown_count = statistics.PresentCount;
+    const auto record = std::ranges::find_if(m_presents, [&statistics](const PresentRecord& entry) {
+        return entry.count == statistics.PresentCount && entry.at_us != 0;
+    });
+    const std::uint64_t shown_us = qpc_microseconds(statistics.SyncQPCTime.QuadPart);
+    if (record != m_presents.end() && shown_us >= record->at_us) {
+        timing.present_to_screen_us = shown_us - record->at_us;
+    }
+    return timing;
 }
 
 } // namespace viewport::client

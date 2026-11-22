@@ -24,6 +24,7 @@ struct VideoDevice {
     wil::com_ptr_nothrow<ID3D11DeviceContext> context;
     DecoderSupport decoders;
     std::string adapter_name;
+    std::string driver_version; ///< e.g. "20.19.15.4531"; "unknown" if Windows does not say.
 };
 
 /// Creates the device on the default adapter with video support enabled, and probes its decoders.

@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <format>
 #include <span>
 #include <string>
 #include <string_view>
@@ -51,6 +53,27 @@ namespace {
         .value_or("unknown adapter");
 }
 
+[[nodiscard]] std::string driver_version(ID3D11Device& device) {
+    wil::com_ptr_nothrow<IDXGIDevice> dxgi;
+    wil::com_ptr_nothrow<IDXGIAdapter> adapter;
+    LARGE_INTEGER version{};
+    if (FAILED(device.QueryInterface(IID_PPV_ARGS(dxgi.put())))
+        || FAILED(dxgi->GetAdapter(adapter.put()))
+        || FAILED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version))) {
+        return "unknown";
+    }
+    constexpr unsigned k_part_bits = 16;
+    constexpr std::uint64_t k_part_mask = 0xFFFFU;
+    const auto raw = static_cast<std::uint64_t>(version.QuadPart);
+    return std::format(
+        "{}.{}.{}.{}",
+        (raw >> (3 * k_part_bits)) & k_part_mask,
+        (raw >> (2 * k_part_bits)) & k_part_mask,
+        (raw >> k_part_bits) & k_part_mask,
+        raw & k_part_mask
+    );
+}
+
 } // namespace
 
 Result<VideoDevice> create_video_device() {
@@ -84,9 +107,11 @@ Result<VideoDevice> create_video_device() {
         result.decoders.hevc_main = supports_nv12(*video, D3D11_DECODER_PROFILE_HEVC_VLD_MAIN);
     }
     result.adapter_name = adapter_name(*result.device);
+    result.driver_version = driver_version(*result.device);
     log::info(
-        "video device {}: H.264 decode {}, HEVC Main decode {}",
+        "video device {} (driver {}): H.264 decode {}, HEVC Main decode {}",
         result.adapter_name,
+        result.driver_version,
         result.decoders.h264 ? "yes" : "no",
         result.decoders.hevc_main ? "yes" : "no"
     );

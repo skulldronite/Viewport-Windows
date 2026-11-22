@@ -15,6 +15,7 @@
 
 #include "client/stats_reporter.hpp"
 #include "client/ui/stream_window.hpp"
+#include "client/video/diagnostics.hpp"
 #include "client/video/media_receiver.hpp"
 #include "client/video/stream_statistics.hpp"
 #include "client/video/video_device.hpp"
@@ -55,6 +56,7 @@ private:
     StreamPlayer() = default;
 
     std::unique_ptr<StreamStatistics> m_statistics;
+    std::unique_ptr<Diagnostics> m_diagnostics;
     std::unique_ptr<StreamWindow> m_window;
     std::unique_ptr<VideoPipeline> m_pipeline;
     std::unique_ptr<MediaReceiver> m_receiver;

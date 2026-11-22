@@ -6,7 +6,8 @@
 // ever falls far behind, the backlog is discarded and a keyframe requested, instead of playing
 // stale frames. A KeyframeGate keeps the decoder from starting or resuming mid-stream.
 //
-// Decoding and presentation are recorded in an optional StreamStatistics.
+// Decoding and presentation are recorded in an optional StreamStatistics, display timing in
+// optional Diagnostics.
 
 #pragma once
 
@@ -23,6 +24,7 @@
 #include <stop_token>
 #include <thread>
 
+#include "client/video/diagnostics.hpp"
 #include "client/video/keyframe_gate.hpp"
 #include "client/video/stream_statistics.hpp"
 #include "client/video/video_decoder.hpp"
@@ -50,7 +52,8 @@ public:
         HWND window,
         protocol::Codec codec,
         KeyframeRequest request_keyframe,
-        StreamStatistics* statistics = nullptr ///< If set, must outlive the pipeline.
+        StreamStatistics* statistics = nullptr, ///< If set, must outlive the pipeline.
+        Diagnostics* diagnostics = nullptr      ///< If set, must outlive the pipeline.
     );
 
     VideoPipeline(const VideoPipeline&) = delete;
@@ -70,6 +73,11 @@ public:
         m_low_latency.store(enabled, std::memory_order_relaxed);
     }
 
+    /// Whether the display allows presenting without waiting for a refresh (set at creation).
+    [[nodiscard]] bool tearing_supported() const noexcept {
+        return m_renderer->tearing_supported();
+    }
+
     [[nodiscard]] std::uint64_t frames_presented() const noexcept {
         return m_presented.load(std::memory_order_relaxed);
     }
@@ -85,7 +93,8 @@ private:
         std::unique_ptr<VideoDecoder> decoder,
         std::unique_ptr<VideoRenderer> renderer,
         KeyframeRequest request,
-        StreamStatistics* statistics
+        StreamStatistics* statistics,
+        Diagnostics* diagnostics
     );
 
     void run(const std::stop_token& stop);
@@ -94,6 +103,7 @@ private:
     decode_batch(KeyframeGate& gate, const std::deque<protocol::AssembledFrame>& batch);
     void show(const ReadyPicture& ready);
     void request_keyframe();
+    void record_display_timing();
 
     /// Runs `record_into` on the statistics, if there are any.
     template <typename Record>
@@ -107,6 +117,7 @@ private:
     std::unique_ptr<VideoRenderer> m_renderer; ///< Used only on the video thread once started.
     KeyframeRequest m_request_keyframe;
     StreamStatistics* m_statistics;
+    Diagnostics* m_diagnostics;
 
     std::mutex m_mutex; ///< Guards m_queue.
     std::condition_variable_any m_wake;

@@ -5,6 +5,9 @@
 // aspect ratio. In low-latency mode (where the display supports tearing) frames are presented
 // immediately instead of at the next refresh. DXGI's own Alt+Enter handling is disabled; the
 // window decides about full screen.
+//
+// For diagnostics it remembers when each recent frame was presented and, from DXGI's frame
+// statistics, reports when a frame actually reached the screen.
 
 #pragma once
 
@@ -18,8 +21,11 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "client/video/video_decoder.hpp"
@@ -27,6 +33,13 @@
 #include "common/error.hpp"
 
 namespace viewport::client {
+
+/// What DXGI's frame statistics said after a Present.
+struct DisplayTiming {
+    bool available = false; ///< False: the driver or compositor gave no statistics.
+    /// Present call to the refresh that showed it, for a frame newly reported as shown.
+    std::optional<std::uint64_t> present_to_screen_us;
+};
 
 class VideoRenderer {
 public:
@@ -50,6 +63,11 @@ public:
 
     /// Present without waiting for the display refresh (may tear). Ignored if unsupported.
     void set_low_latency(bool enabled) noexcept { m_low_latency = enabled && m_tearing_supported; }
+
+    /// Asks DXGI which frame was last shown and when (call after present()).
+    [[nodiscard]] DisplayTiming poll_display_timing();
+
+    [[nodiscard]] bool tearing_supported() const noexcept { return m_tearing_supported; }
 
 private:
     VideoRenderer() = default;
@@ -89,6 +107,16 @@ private:
         UINT texture_height = 0;
     };
     std::map<std::pair<ID3D11Texture2D*, UINT>, PlaneViews> m_views;
+
+    /// Recent presents: DXGI's present count and when it was made (QPC microseconds).
+    struct PresentRecord {
+        UINT count = 0;
+        std::uint64_t at_us = 0;
+    };
+    static constexpr std::size_t k_present_history = 8;
+    std::array<PresentRecord, k_present_history> m_presents{};
+    std::size_t m_next_present = 0;
+    UINT m_last_shown_count = 0;
 
     UINT m_width = 0;
     UINT m_height = 0;

@@ -9,11 +9,13 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <thread>
 #include <utility>
 
+#include "client/video/diagnostics.hpp"
 #include "client/video/stream_statistics.hpp"
 #include "common/clock.hpp"
 #include "common/error.hpp"
@@ -52,21 +54,24 @@ MediaReceiver::MediaReceiver(
     crypto::Key send_key,
     crypto::Key receive_key,
     FrameHandler on_frame,
-    StreamStatistics* statistics
+    StreamStatistics* statistics,
+    Diagnostics* diagnostics
 )
     : m_socket{std::move(socket)},
       m_host{host},
       m_sealer{std::move(send_key)},
       m_opener{std::move(receive_key)},
       m_on_frame{std::move(on_frame)},
-      m_statistics{statistics} {}
+      m_statistics{statistics},
+      m_diagnostics{diagnostics} {}
 
 Result<std::unique_ptr<MediaReceiver>> MediaReceiver::start(
     const net::Endpoint& host,
     crypto::Key send_key,
     crypto::Key receive_key,
     FrameHandler on_frame,
-    StreamStatistics* statistics
+    StreamStatistics* statistics,
+    Diagnostics* diagnostics
 ) {
     // Loopback hosts are reached through the loopback interface; everything else through LAN.
     const auto scope =
@@ -87,6 +92,7 @@ Result<std::unique_ptr<MediaReceiver>> MediaReceiver::start(
         std::move(receive_key),
         std::move(on_frame),
         statistics,
+        diagnostics,
     }};
     receiver->m_thread =
         std::jthread{[raw = receiver.get()](const std::stop_token& stop) { raw->run(stop); }};
@@ -114,10 +120,17 @@ void MediaReceiver::send_hello() {
 
 void MediaReceiver::send_input(std::span<const protocol::InputEvent> events) {
     const std::scoped_lock lock{m_send_mutex};
+    const bool was_empty = m_outbox.empty();
     for (const auto& event : events) {
         if (!m_outbox.push(event)) {
             log::warning("input dropped: the host has not acknowledged input for a while");
         }
+    }
+    if (was_empty && !m_outbox.empty()) {
+        m_unacknowledged_since = monotonic_microseconds();
+    }
+    if (m_diagnostics != nullptr) {
+        m_diagnostics->on_input_sent(events.size());
     }
     send_pending_input();
 }
@@ -129,7 +142,15 @@ void MediaReceiver::handle_input_ack(std::span<const std::byte> payload) {
         return;
     }
     const std::scoped_lock lock{m_send_mutex};
-    m_outbox.acknowledge(*ack);
+    if (!m_outbox.acknowledge(*ack)) {
+        return;
+    }
+    const std::uint64_t now = monotonic_microseconds();
+    if (m_diagnostics != nullptr && m_unacknowledged_since) {
+        m_diagnostics->on_input_acknowledged(now - *m_unacknowledged_since);
+    }
+    // Events still waiting were sent no earlier than the acknowledged ones: measure from now.
+    m_unacknowledged_since = m_outbox.empty() ? std::nullopt : std::optional{now};
 }
 
 std::chrono::milliseconds MediaReceiver::resend_input_if_due() {
@@ -139,6 +160,9 @@ std::chrono::milliseconds MediaReceiver::resend_input_if_due() {
     }
     const auto waited = Clock::now() - m_last_input_send;
     if (waited >= k_input_resend_interval) {
+        if (m_diagnostics != nullptr) {
+            m_diagnostics->on_input_resent();
+        }
         send_pending_input();
         return k_input_resend_interval;
     }
@@ -201,7 +225,11 @@ void MediaReceiver::run(const std::stop_token& stop) {
 }
 
 void MediaReceiver::handle_video(std::span<const std::byte> payload) {
-    auto frame = m_reassembler.add(payload);
+    const std::uint64_t now = monotonic_microseconds();
+    auto frame = m_reassembler.add(payload, now);
+    if (frame && m_diagnostics != nullptr && now >= frame->first_packet_us) {
+        m_diagnostics->on_frame_assembled(now - frame->first_packet_us);
+    }
     if (m_statistics != nullptr) {
         const std::uint64_t lost = m_reassembler.lost_packets();
         const std::uint64_t ignored = m_reassembler.ignored_packets();
@@ -209,7 +237,7 @@ void MediaReceiver::handle_video(std::span<const std::byte> payload) {
         m_lost_recorded = lost;
         m_ignored_recorded = ignored;
         if (frame) {
-            m_statistics->on_frame_complete(*frame, monotonic_microseconds());
+            m_statistics->on_frame_complete(*frame, now);
         }
     }
     if (frame) {

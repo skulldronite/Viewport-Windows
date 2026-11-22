@@ -1,6 +1,7 @@
 // Every k_stats_interval while the stream plays: takes the period's StreamStatistics, adds the
 // session's round-trip time, writes it to client.log and sends it to the host (which logs it
-// too, so a session on another laptop can be judged from the host PC alone).
+// too, so a session on another laptop can be judged from the host PC alone). The Diagnostics
+// line and the Wi-Fi link's state follow as ClientLog messages.
 //
 // Runs on its own thread, off the latency path: a slow control channel never delays video.
 
@@ -10,18 +11,25 @@
 #include <memory>
 #include <mutex>
 #include <stop_token>
+#include <string>
+#include <string_view>
 #include <thread>
 
+#include "client/video/diagnostics.hpp"
 #include "client/video/stream_statistics.hpp"
+#include "client/wifi_link.hpp"
 #include "session/client_session.hpp"
 
 namespace viewport::client {
 
 class StatsReporter {
 public:
-    /// `statistics` and `session` must outlive the reporter.
-    [[nodiscard]] static std::unique_ptr<StatsReporter>
-    start(StreamStatistics& statistics, const session::ClientSession& session);
+    /// `statistics`, `diagnostics` and `session` must outlive the reporter.
+    [[nodiscard]] static std::unique_ptr<StatsReporter> start(
+        StreamStatistics& statistics,
+        Diagnostics& diagnostics,
+        const session::ClientSession& session
+    );
 
     StatsReporter(const StatsReporter&) = delete;
     StatsReporter& operator=(const StatsReporter&) = delete;
@@ -30,13 +38,21 @@ public:
     ~StatsReporter();
 
 private:
-    StatsReporter(StreamStatistics& statistics, const session::ClientSession& session) noexcept
-        : m_statistics{&statistics}, m_session{&session} {}
+    StatsReporter(
+        StreamStatistics& statistics,
+        Diagnostics& diagnostics,
+        const session::ClientSession& session
+    ) noexcept
+        : m_statistics{&statistics}, m_diagnostics{&diagnostics}, m_session{&session} {}
 
     void run(const std::stop_token& stop);
     void report();
+    /// Writes `line` to client.log and sends it to the host's log.
+    void report_line(std::string_view label, const std::string& line) const;
 
     StreamStatistics* m_statistics;
+    Diagnostics* m_diagnostics;
+    std::unique_ptr<WifiLink> m_wifi; ///< Opened on the reporter thread; may stay empty.
     const session::ClientSession* m_session;
     std::mutex m_mutex; ///< Only for waiting on m_wake.
     std::condition_variable_any m_wake;

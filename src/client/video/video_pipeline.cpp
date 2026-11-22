@@ -11,6 +11,7 @@
 #include <stop_token>
 #include <utility>
 
+#include "client/video/diagnostics.hpp"
 #include "client/video/keyframe_gate.hpp"
 #include "client/video/stream_statistics.hpp"
 #include "client/video/video_decoder.hpp"
@@ -41,19 +42,22 @@ VideoPipeline::VideoPipeline(
     std::unique_ptr<VideoDecoder> decoder,
     std::unique_ptr<VideoRenderer> renderer,
     KeyframeRequest request,
-    StreamStatistics* statistics
+    StreamStatistics* statistics,
+    Diagnostics* diagnostics
 )
     : m_decoder{std::move(decoder)},
       m_renderer{std::move(renderer)},
       m_request_keyframe{std::move(request)},
-      m_statistics{statistics} {}
+      m_statistics{statistics},
+      m_diagnostics{diagnostics} {}
 
 Result<std::unique_ptr<VideoPipeline>> VideoPipeline::start(
     const VideoDevice& device,
     HWND window,
     protocol::Codec codec,
     KeyframeRequest request_keyframe,
-    StreamStatistics* statistics
+    StreamStatistics* statistics,
+    Diagnostics* diagnostics
 ) {
     auto decoder = VideoDecoder::create(codec, device);
     if (!decoder) {
@@ -65,7 +69,11 @@ Result<std::unique_ptr<VideoPipeline>> VideoPipeline::start(
     }
     // Private constructor, so std::make_unique cannot be used.
     std::unique_ptr<VideoPipeline> pipeline{new VideoPipeline{
-        std::move(*decoder), std::move(*renderer), std::move(request_keyframe), statistics
+        std::move(*decoder),
+        std::move(*renderer),
+        std::move(request_keyframe),
+        statistics,
+        diagnostics,
     }};
     pipeline->m_thread =
         std::jthread{[raw = pipeline.get()](const std::stop_token& stop) { raw->run(stop); }};
@@ -182,9 +190,23 @@ void VideoPipeline::show(const ReadyPicture& ready) {
         return;
     }
     m_presented.fetch_add(1, std::memory_order_relaxed);
-    record([&ready, waited_us](StreamStatistics& stats) {
-        stats.on_frame_presented(ready.capture_time_us, monotonic_microseconds(), waited_us);
+    const std::uint64_t now_us = monotonic_microseconds();
+    record([&ready, waited_us, now_us](StreamStatistics& stats) {
+        stats.on_frame_presented(ready.capture_time_us, now_us, waited_us);
     });
+    if (m_diagnostics != nullptr) {
+        m_diagnostics->on_present(now_us);
+        record_display_timing();
+    }
+}
+
+void VideoPipeline::record_display_timing() {
+    const DisplayTiming timing = m_renderer->poll_display_timing();
+    if (!timing.available) {
+        m_diagnostics->on_display_timing_unavailable();
+    } else if (timing.present_to_screen_us) {
+        m_diagnostics->on_displayed(*timing.present_to_screen_us);
+    }
 }
 
 void VideoPipeline::request_keyframe() {

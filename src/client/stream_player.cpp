@@ -6,10 +6,12 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <string>
 #include <utility>
 
 #include "client/stats_reporter.hpp"
 #include "client/ui/stream_window.hpp"
+#include "client/video/diagnostics.hpp"
 #include "client/video/media_receiver.hpp"
 #include "client/video/stream_statistics.hpp"
 #include "client/video/video_device.hpp"
@@ -20,10 +22,61 @@
 #include "net/endpoint.hpp"
 #include "protocol/control_messages.hpp"
 #include "protocol/input_events.hpp"
+#include "protocol/stream_stats.hpp"
 #include "protocol/video_framing.hpp"
 #include "session/client_session.hpp"
 
 namespace viewport::client {
+
+namespace {
+
+/// The display's refresh rate in Hz for the monitor showing `window`, 0 if unknown.
+[[nodiscard]] DWORD refresh_rate(HWND window) {
+    MONITORINFOEXW monitor{};
+    monitor.cbSize = sizeof(monitor);
+    DEVMODEW mode{};
+    mode.dmSize = sizeof(mode);
+    if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) == FALSE
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay): Win32 C string
+        || EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode) == FALSE) {
+        return 0;
+    }
+    return mode.dmDisplayFrequency;
+}
+
+/// Logs (and sends to the host's log) what the stream is shown on: useful when one laptop
+/// behaves differently from another.
+void report_environment(
+    const session::ClientSession& session,
+    const VideoDevice& device,
+    HWND window,
+    const protocol::StreamStarted& stream,
+    bool tearing_supported
+) {
+    RECT client{};
+    GetClientRect(window, &client);
+    const std::string line = std::format(
+        "environment: GPU {} (driver {}), display {} Hz, {} DPI, window {} x {}, stream {} x {} "
+        "{} at {} kbps, tearing {}",
+        device.adapter_name,
+        device.driver_version,
+        refresh_rate(window),
+        GetDpiForWindow(window),
+        client.right - client.left,
+        client.bottom - client.top,
+        stream.width,
+        stream.height,
+        stream.codec == protocol::Codec::Hevc ? "HEVC" : "H.264",
+        stream.bitrate_kbps,
+        tearing_supported ? "supported" : "unsupported"
+    );
+    log::info("{}", line);
+    if (auto sent = session.send(protocol::make_client_log(line)); !sent) {
+        log::debug("environment not sent: {}", sent.error().describe());
+    }
+}
+
+} // namespace
 
 Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
     const VideoDevice& device,
@@ -36,6 +89,8 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
     std::unique_ptr<StreamPlayer> player{new StreamPlayer{}};
     player->m_statistics = std::make_unique<StreamStatistics>(monotonic_microseconds());
     StreamStatistics* const statistics = player->m_statistics.get();
+    player->m_diagnostics = std::make_unique<Diagnostics>();
+    Diagnostics* const diagnostics = player->m_diagnostics.get();
 
     const auto title = std::format("{} - Viewport", net::to_string(session.host().address));
     auto window = StreamWindow::create(title, stream.width, stream.height);
@@ -53,7 +108,8 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
                 log::warning("keyframe request not sent: {}", sent.error().describe());
             }
         },
-        statistics
+        statistics,
+        diagnostics
     );
     if (!pipeline) {
         return std::unexpected{std::move(pipeline.error())};
@@ -66,7 +122,8 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
         std::move(keys.send),
         std::move(keys.receive),
         [video](protocol::AssembledFrame frame) { video->submit(std::move(frame)); },
-        statistics
+        statistics,
+        diagnostics
     );
     if (!receiver) {
         return std::unexpected{std::move(receiver.error())};
@@ -86,7 +143,10 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
         }
     );
 
-    player->m_reporter = StatsReporter::start(*statistics, session);
+    player->m_reporter = StatsReporter::start(*statistics, *diagnostics, session);
+    report_environment(
+        session, device, player->m_window->handle(), stream, video->tearing_supported()
+    );
     player->m_window->show();
     log::info(
         "playing {} x {} at {} fps",

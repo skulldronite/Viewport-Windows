@@ -8,6 +8,8 @@ target_sources(
         video/keyframe_gate.cpp
         video/keyframe_gate.hpp
         video/letterbox.hpp
+        video/diagnostics.cpp
+        video/diagnostics.hpp
         video/media_receiver.cpp
         video/media_receiver.hpp
         video/stream_statistics.cpp
@@ -76,6 +78,8 @@ target_sources(
         ui/keyboard_hook.hpp
         ui/stream_window.cpp
         ui/stream_window.hpp
+        wifi_link.cpp
+        wifi_link.hpp
 )
 
 target_link_libraries(
@@ -86,6 +90,7 @@ target_link_libraries(
         viewport::client_video
         viewport::session
         viewport::ui
+        wlanapi
 )
 
 # The client never needs administrator rights.
