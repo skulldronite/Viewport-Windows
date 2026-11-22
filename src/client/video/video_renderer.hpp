@@ -6,6 +6,13 @@
 // immediately instead of at the next refresh. DXGI's own Alt+Enter handling is disabled; the
 // window decides about full screen.
 //
+// Each decoded picture is first copied (GPU to GPU) out of the decoder's texture array into the
+// renderer's own NV12 texture, and drawn from there. Direct3D 11 does not allow sampling a
+// decoder's output surfaces directly; most drivers tolerate it, but an old Intel driver (HD 4000)
+// then drew pictures the decoder had not finished writing, so changed areas showed an older
+// frame until the next one arrived. A copy is the supported path and costs ~1 MB-3 MB of GPU
+// bandwidth per frame.
+//
 // For diagnostics it remembers when each recent frame was presented and, from DXGI's frame
 // statistics, reports when a frame actually reached the screen.
 
@@ -23,10 +30,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
-#include <utility>
 
 #include "client/video/video_decoder.hpp"
 #include "client/video/video_device.hpp"
@@ -75,6 +80,8 @@ private:
     [[nodiscard]] Status create_swap_chain(const VideoDevice& device, HWND window);
     [[nodiscard]] Status create_pipeline_state();
     [[nodiscard]] Status create_back_buffer_view();
+    /// (Re)creates the picture copy for decoder textures of this size.
+    [[nodiscard]] Status prepare_copy(UINT width, UINT height);
     [[nodiscard]] Status bind_picture(const DecodedPicture& picture);
     void set_picture_area(const DecodedPicture& picture, UINT texture_width, UINT texture_height);
 
@@ -99,14 +106,15 @@ private:
     };
     PictureArea m_area; ///< As last uploaded.
 
-    /// Plane views per decoder texture slice (the decoder reuses a small pool).
-    struct PlaneViews {
+    /// The renderer's own copy of the current picture, the same size as the decoder's textures.
+    struct PictureCopy {
+        wil::com_ptr_nothrow<ID3D11Texture2D> texture;
         wil::com_ptr_nothrow<ID3D11ShaderResourceView> luma;
         wil::com_ptr_nothrow<ID3D11ShaderResourceView> chroma;
-        UINT texture_width = 0;
-        UINT texture_height = 0;
+        UINT width = 0;
+        UINT height = 0;
     };
-    std::map<std::pair<ID3D11Texture2D*, UINT>, PlaneViews> m_views;
+    PictureCopy m_copy;
 
     /// Recent presents: DXGI's present count and when it was made (QPC microseconds).
     struct PresentRecord {

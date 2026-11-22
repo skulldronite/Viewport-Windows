@@ -227,42 +227,63 @@ Status VideoRenderer::resize(UINT width, UINT height) {
     return create_back_buffer_view();
 }
 
-Status VideoRenderer::bind_picture(const DecodedPicture& picture) {
-    const auto key = std::make_pair(picture.texture, picture.slice);
-    auto found = m_views.find(key);
-    if (found == m_views.end()) {
-        PlaneViews views;
-        D3D11_TEXTURE2D_DESC texture{};
-        picture.texture->GetDesc(&texture);
-        views.texture_width = texture.Width;
-        views.texture_height = texture.Height;
-        D3D11_SHADER_RESOURCE_VIEW_DESC description{};
-        description.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-        // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access): D3D11's view description
-        description.Texture2DArray = {
-            .MostDetailedMip = 0,
-            .MipLevels = 1,
-            .FirstArraySlice = picture.slice,
-            .ArraySize = 1,
-        };
-        // NOLINTEND(cppcoreguidelines-pro-type-union-access)
-        description.Format = DXGI_FORMAT_R8_UNORM; // NV12 luma plane
-        HRESULT result =
-            m_device->CreateShaderResourceView(picture.texture, &description, views.luma.put());
-        if (SUCCEEDED(result)) {
-            description.Format = DXGI_FORMAT_R8G8_UNORM; // NV12 chroma plane
-            result = m_device->CreateShaderResourceView(
-                picture.texture, &description, views.chroma.put()
-            );
-        }
-        if (FAILED(result)) {
-            return std::unexpected{hresult_error("Viewing the decoded picture", result)};
-        }
-        found = m_views.emplace(key, std::move(views)).first;
+Status VideoRenderer::prepare_copy(UINT width, UINT height) {
+    if (m_copy.texture && m_copy.width == width && m_copy.height == height) {
+        return {};
     }
-    const PlaneViews& views = found->second;
-    set_picture_area(picture, views.texture_width, views.texture_height);
-    const std::array planes{views.luma.get(), views.chroma.get()};
+    m_copy = {};
+    D3D11_TEXTURE2D_DESC texture{};
+    texture.Width = width;
+    texture.Height = height;
+    texture.MipLevels = 1;
+    texture.ArraySize = 1;
+    texture.Format = DXGI_FORMAT_NV12;
+    texture.SampleDesc.Count = 1;
+    texture.Usage = D3D11_USAGE_DEFAULT;
+    texture.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    HRESULT result = m_device->CreateTexture2D(&texture, nullptr, m_copy.texture.put());
+    if (FAILED(result)) {
+        return std::unexpected{hresult_error("Creating the picture copy", result)};
+    }
+    D3D11_SHADER_RESOURCE_VIEW_DESC view{};
+    view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access): D3D11's view description
+    view.Texture2D = {.MostDetailedMip = 0, .MipLevels = 1};
+    view.Format = DXGI_FORMAT_R8_UNORM; // NV12 luma plane
+    result = m_device->CreateShaderResourceView(m_copy.texture.get(), &view, m_copy.luma.put());
+    if (SUCCEEDED(result)) {
+        view.Format = DXGI_FORMAT_R8G8_UNORM; // NV12 chroma plane
+        result =
+            m_device->CreateShaderResourceView(m_copy.texture.get(), &view, m_copy.chroma.put());
+    }
+    if (FAILED(result)) {
+        m_copy = {};
+        return std::unexpected{hresult_error("Viewing the picture copy", result)};
+    }
+    m_copy.width = width;
+    m_copy.height = height;
+    return {};
+}
+
+Status VideoRenderer::bind_picture(const DecodedPicture& picture) {
+    D3D11_TEXTURE2D_DESC source{};
+    picture.texture->GetDesc(&source);
+    if (auto prepared = prepare_copy(source.Width, source.Height); !prepared) {
+        return prepared;
+    }
+    // In D3D11 one slice of a planar (NV12) texture is a single subresource: both planes copy.
+    m_context->CopySubresourceRegion(
+        m_copy.texture.get(),
+        0,
+        0,
+        0,
+        0,
+        picture.texture,
+        D3D11CalcSubresource(0, picture.slice, source.MipLevels),
+        nullptr
+    );
+    set_picture_area(picture, source.Width, source.Height);
+    const std::array planes{m_copy.luma.get(), m_copy.chroma.get()};
     m_context->PSSetShaderResources(0, static_cast<UINT>(planes.size()), planes.data());
     return {};
 }

@@ -36,7 +36,7 @@ namespace viewport::client {
 
 namespace {
 
-/// Extra pictures beyond FFmpeg's own needs: the one being displayed, plus one in flight.
+/// Extra pictures beyond FFmpeg's own needs: the one being copied for display, plus one in flight.
 constexpr int k_extra_pictures = 2;
 
 [[nodiscard]] Error ffmpeg_error(std::string_view what, int code) {
@@ -72,7 +72,8 @@ void install_ffmpeg_log() {
     std::call_once(installed, [] { av_log_set_callback(&forward_ffmpeg_log); });
 }
 
-/// FFmpeg's get_format callback: insist on D3D11 output with shader-readable textures.
+/// FFmpeg's get_format callback: insist on D3D11 output. The textures stay plain decoder surfaces
+/// (the renderer copies each picture out rather than sampling them; see VideoRenderer).
 AVPixelFormat choose_hardware_format(AVCodecContext* context, const AVPixelFormat* formats) {
     for (const AVPixelFormat* format = formats; *format != AV_PIX_FMT_NONE; ++format) {
         if (*format != AV_PIX_FMT_D3D11) {
@@ -86,10 +87,6 @@ AVPixelFormat choose_hardware_format(AVCodecContext* context, const AVPixelForma
             break;
         }
         auto* pool = reinterpret_cast<AVHWFramesContext*>(frames->data);
-        auto* d3d = static_cast<AVD3D11VAFramesContext*>(pool->hwctx);
-        d3d->BindFlags |= static_cast<UINT>(
-            D3D11_BIND_SHADER_RESOURCE
-        ); // the renderer samples the pictures directly
         pool->initial_pool_size += k_extra_pictures;
         if (av_hwframe_ctx_init(frames) < 0) {
             av_buffer_unref(&frames);
