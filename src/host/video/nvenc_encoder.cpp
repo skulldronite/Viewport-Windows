@@ -48,8 +48,8 @@ void configure(NV_ENC_CONFIG& config, const EncoderSettings& settings) noexcept 
     rate.rateControlMode = NV_ENC_PARAMS_RC_CBR;
     rate.averageBitRate = bitrate;
     rate.maxBitRate = bitrate;
-    // One frame's worth of bits: rate control never holds a frame back to smooth the rate.
-    rate.vbvBufferSize = bitrate / settings.frame_rate;
+    // A few frames' worth of bits, so a big change fits into one complete frame (see header).
+    rate.vbvBufferSize = vbv_buffer_bits(settings.bitrate_kbps, settings.frame_rate);
     rate.vbvInitialDelay = rate.vbvBufferSize;
     rate.enableLookahead = 0;
     rate.zeroReorderDelay = 1;

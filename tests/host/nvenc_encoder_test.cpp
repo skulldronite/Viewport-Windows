@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <random>
 #include <set>
 #include <span>
 #include <vector>
@@ -121,6 +122,37 @@ TEST_P(NvencEncoderTest, FollowingFramesArePredictedAndSmall) {
     EXPECT_LT(next->data.size(), key->data.size());
     const auto types = nal_types(next->data, GetParam());
     EXPECT_FALSE(types.contains(GetParam() == protocol::Codec::Hevc ? 32U : 7U)); // no headers
+}
+
+TEST_P(NvencEncoderTest, ABigChangeMayUseMoreThanOneFramesShare) {
+    const auto encoder = make_encoder();
+    ASSERT_NE(encoder, nullptr);
+    ASSERT_TRUE(encoder->encode(true).has_value()); // a black picture
+    ASSERT_TRUE(encoder->encode(false).has_value());
+
+    // The whole picture turns into noise: far more detail than one frame's share can carry.
+    std::vector<std::uint32_t> noise(std::size_t{k_size.width} * k_size.height);
+    // NOLINTNEXTLINE(bugprone-random-generator-seed): a fixed seed keeps the test repeatable.
+    std::mt19937 random{7};
+    for (auto& pixel : noise) {
+        pixel = random();
+    }
+    m_gpu.context->UpdateSubresource(
+        m_source.get(), 0, nullptr, noise.data(), k_size.width * 4U, 0
+    );
+    ASSERT_TRUE(m_converter->convert(*m_source).has_value());
+    const auto busy = encoder->encode(false);
+    ASSERT_TRUE(busy.has_value());
+
+    constexpr std::size_t k_one_frame_bytes = 10'000U * 1000U / 60U / 8U;
+    EXPECT_GT(busy->data.size(), k_one_frame_bytes * 2);
+    // NVENC treats the buffer as a target, not a hard limit: pure noise overshoots it a little.
+    EXPECT_LE(busy->data.size() * 8U, std::size_t{vbv_buffer_bits(10'000, 60)} * 2U);
+}
+
+TEST(NvencVbvTest, BufferIsSeveralFramesOfTheBitrate) {
+    EXPECT_EQ(vbv_buffer_bits(11'300, 60), 11'300'000U * k_vbv_frames / 60U);
+    EXPECT_EQ(vbv_buffer_bits(30'000, 30), 30'000'000U * k_vbv_frames / 30U);
 }
 
 TEST_P(NvencEncoderTest, KeyframesCanBeForcedMidStream) {

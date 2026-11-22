@@ -1,9 +1,16 @@
 // Hardware H.264 / HEVC encoding with NVENC, tuned for interactive streaming.
 //
 // Low-latency settings: NVIDIA's ultra-low-latency tuning, no B-frames and no lookahead (no frame
-// is ever held back waiting for later frames), constant bitrate with a one-frame VBV buffer (a
-// frame never waits in a rate-control queue), and an infinite GOP: keyframes only when asked
-// for. Parameter sets are repeated with every keyframe so a client can always resynchronise.
+// is ever held back waiting for later frames), constant bitrate, and an infinite GOP: keyframes
+// only when asked for. Parameter sets are repeated with every keyframe so a client can always
+// resynchronise.
+//
+// The rate-control (VBV) buffer holds k_vbv_frames frames' worth of bits. With only one frame's
+// worth, a big change (the Start menu opening, a moving face-cam) cannot fit into one frame at
+// low bitrates: the encoder runs out of bits partway down the picture and leaves the rest
+// unchanged until later frames catch up, which looks like tearing in the changed area. With a
+// few frames of headroom such a frame is complete, just larger; quiet frames that follow pay the
+// bits back, so the average stays at the fixed bitrate.
 // The stream is tagged BT.709 limited range, matching Nv12Converter.
 //
 // The encoder reads the NV12 texture registered at creation; it encodes synchronously.
@@ -25,6 +32,18 @@
 #include "protocol/control_messages.hpp"
 
 namespace viewport::host {
+
+/// Rate-control buffer, in frames' worth of the bitrate (see above).
+inline constexpr std::uint32_t k_vbv_frames = 4;
+
+/// The VBV buffer size in bits for a bitrate and frame rate (frame_rate must not be 0).
+[[nodiscard]] constexpr std::uint32_t
+vbv_buffer_bits(std::uint32_t bitrate_kbps, std::uint8_t frame_rate) noexcept {
+    constexpr std::uint64_t k_bits_per_kilobit = 1000;
+    return static_cast<std::uint32_t>(
+        std::uint64_t{bitrate_kbps} * k_bits_per_kilobit * k_vbv_frames / frame_rate
+    );
+}
 
 struct EncoderSettings {
     protocol::Codec codec = protocol::Codec::Hevc;
