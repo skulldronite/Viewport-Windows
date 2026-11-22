@@ -5,7 +5,7 @@ add_library(viewport::crypto ALIAS viewport_crypto)
 
 target_sources(
     viewport_crypto
-    PRIVATE pin.cpp pin.hpp secret.hpp sodium.cpp sodium.hpp
+    PRIVATE cpace.cpp cpace.hpp pin.cpp pin.hpp secret.hpp sodium.cpp sodium.hpp
 )
 
 target_link_libraries(viewport_crypto PUBLIC viewport::common PRIVATE unofficial-sodium::sodium)

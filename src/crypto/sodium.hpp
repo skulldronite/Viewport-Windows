@@ -30,9 +30,10 @@ constant_time_equal(std::span<const std::byte> left, std::span<const std::byte> 
 namespace detail {
 
 /// std::byte and unsigned char share size and alignment, and unsigned char may alias any object,
-/// so these casts are well defined.
-[[nodiscard]] unsigned char* as_uchar(std::span<std::byte> bytes) noexcept;
+/// so these casts are well defined. Named like std::as_bytes / std::as_writable_bytes; separate
+/// names avoid ambiguity, since a writable span converts to both span types.
 [[nodiscard]] const unsigned char* as_uchar(std::span<const std::byte> bytes) noexcept;
+[[nodiscard]] unsigned char* as_writable_uchar(std::span<std::byte> bytes) noexcept;
 
 } // namespace detail
 

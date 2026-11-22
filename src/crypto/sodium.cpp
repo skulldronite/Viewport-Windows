@@ -13,14 +13,14 @@ namespace viewport::crypto {
 
 namespace detail {
 
-unsigned char* as_uchar(std::span<std::byte> bytes) noexcept {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): see header; byte <-> uchar.
-    return reinterpret_cast<unsigned char*>(bytes.data());
-}
-
 const unsigned char* as_uchar(std::span<const std::byte> bytes) noexcept {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): see header; byte <-> uchar.
     return reinterpret_cast<const unsigned char*>(bytes.data());
+}
+
+unsigned char* as_writable_uchar(std::span<std::byte> bytes) noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): see header; byte <-> uchar.
+    return reinterpret_cast<unsigned char*>(bytes.data());
 }
 
 } // namespace detail
