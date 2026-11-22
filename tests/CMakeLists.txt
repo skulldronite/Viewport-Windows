@@ -48,3 +48,5 @@ viewport_add_test(
         crypto/sodium_test.cpp
     LIBRARIES viewport::crypto viewport::protocol
 )
+
+viewport_add_test(viewport_net_tests SOURCES net/endpoint_test.cpp LIBRARIES viewport::net)

@@ -2,5 +2,6 @@
 add_subdirectory(common)
 add_subdirectory(protocol)
 add_subdirectory(crypto)
+add_subdirectory(net)
 add_subdirectory(host)
 add_subdirectory(client)
