@@ -26,6 +26,8 @@ target_sources(
     PRIVATE
         video/desktop_duplicator.cpp
         video/desktop_duplicator.hpp
+        video/host_media.cpp
+        video/host_media.hpp
         video/gpu_device.cpp
         video/gpu_device.hpp
         video/nv12_converter.cpp
@@ -42,7 +44,10 @@ target_sources(
 find_path(VIEWPORT_FFNVCODEC_INCLUDE_DIR "ffnvcodec/nvEncodeAPI.h" REQUIRED)
 target_include_directories(viewport_host_video SYSTEM PUBLIC "${VIEWPORT_FFNVCODEC_INCLUDE_DIR}")
 
-target_link_libraries(viewport_host_video PUBLIC viewport::host_broker d3d11 dxgi avrt)
+target_link_libraries(
+    viewport_host_video
+    PUBLIC viewport::host_broker viewport::crypto viewport::net d3d11 dxgi avrt
+)
 
 viewport_add_shader(
     viewport_host_video

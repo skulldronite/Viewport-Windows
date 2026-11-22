@@ -67,6 +67,7 @@ viewport_add_test(
     SOURCES
         host/desktop_capture_test.cpp
         host/firewall_test.cpp
+        host/host_media_test.cpp
         host/nv12_converter_test.cpp
         host/nvenc_encoder_test.cpp
         host/video_streamer_test.cpp
