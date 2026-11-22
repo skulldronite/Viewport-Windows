@@ -12,7 +12,6 @@
 #include <utility>
 
 #include "client/video/decoder_choice.hpp"
-#include "client/video/diagnostics.hpp"
 #include "client/video/keyframe_gate.hpp"
 #include "client/video/stream_statistics.hpp"
 #include "client/video/video_decoder.hpp"
@@ -43,22 +42,19 @@ VideoPipeline::VideoPipeline(
     std::unique_ptr<VideoDecoder> decoder,
     std::unique_ptr<VideoRenderer> renderer,
     KeyframeRequest request,
-    StreamStatistics* statistics,
-    Diagnostics* diagnostics
+    StreamStatistics* statistics
 )
     : m_decoder{std::move(decoder)},
       m_renderer{std::move(renderer)},
       m_request_keyframe{std::move(request)},
-      m_statistics{statistics},
-      m_diagnostics{diagnostics} {}
+      m_statistics{statistics} {}
 
 Result<std::unique_ptr<VideoPipeline>> VideoPipeline::start(
     const VideoDevice& device,
     HWND window,
     protocol::Codec codec,
     KeyframeRequest request_keyframe,
-    StreamStatistics* statistics,
-    Diagnostics* diagnostics
+    StreamStatistics* statistics
 ) {
     auto decoder = VideoDecoder::create(codec, device, device.decoder.kind);
     if (!decoder) {
@@ -74,7 +70,6 @@ Result<std::unique_ptr<VideoPipeline>> VideoPipeline::start(
         std::move(*renderer),
         std::move(request_keyframe),
         statistics,
-        diagnostics,
     }};
     pipeline->m_thread =
         std::jthread{[raw = pipeline.get()](const std::stop_token& stop) { raw->run(stop); }};
@@ -156,7 +151,7 @@ VideoPipeline::decode_batch(KeyframeGate& gate, const std::deque<protocol::Assem
             continue;
         }
         const std::uint64_t decode_started = monotonic_microseconds();
-        auto picture = m_decoder->decode(frame.data, frame.info.frame_number);
+        auto picture = m_decoder->decode(frame.data);
         if (!picture) {
             log::warning("decode error: {}", picture.error().describe());
             gate.on_decode_error();
@@ -171,12 +166,6 @@ VideoPipeline::decode_batch(KeyframeGate& gate, const std::deque<protocol::Assem
         }
         // Every decode() call releases the previous picture, even one that outputs nothing.
         latest.reset();
-        if (*picture && (*picture)->frame_number && m_diagnostics != nullptr) {
-            // Frame numbers are u32 and wrap: the distance back from the frame just decoded.
-            const auto decoded_number = static_cast<std::uint32_t>(*(*picture)->frame_number);
-            const std::uint32_t behind = frame.info.frame_number - decoded_number;
-            m_diagnostics->on_decoder_output(behind);
-        }
         if (*picture) {
             latest = ReadyPicture{
                 .picture = **picture,
@@ -205,19 +194,6 @@ void VideoPipeline::show(const ReadyPicture& ready) {
     record([&ready, waited_us, now_us](StreamStatistics& stats) {
         stats.on_frame_presented(ready.capture_time_us, now_us, waited_us);
     });
-    if (m_diagnostics != nullptr) {
-        m_diagnostics->on_present(now_us);
-        record_display_timing();
-    }
-}
-
-void VideoPipeline::record_display_timing() {
-    const DisplayTiming timing = m_renderer->poll_display_timing();
-    if (!timing.available) {
-        m_diagnostics->on_display_timing_unavailable();
-    } else if (timing.present_to_screen_us) {
-        m_diagnostics->on_displayed(*timing.present_to_screen_us);
-    }
 }
 
 void VideoPipeline::request_keyframe() {

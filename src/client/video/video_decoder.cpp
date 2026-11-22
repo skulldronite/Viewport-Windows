@@ -208,8 +208,7 @@ VideoDecoder::~VideoDecoder() {
     av_buffer_unref(&m_device);
 }
 
-Result<std::optional<DecodedPicture>>
-VideoDecoder::decode(std::span<const std::byte> frame, std::int64_t frame_number) {
+Result<std::optional<DecodedPicture>> VideoDecoder::decode(std::span<const std::byte> frame) {
     if (frame.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
         return make_unexpected(ErrorKind::InvalidArgument, "frame is too large");
     }
@@ -218,7 +217,6 @@ VideoDecoder::decode(std::span<const std::byte> frame, std::int64_t frame_number
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
     m_packet->data = reinterpret_cast<std::uint8_t*>(const_cast<std::byte*>(frame.data()));
     m_packet->size = static_cast<int>(frame.size());
-    m_packet->pts = frame_number; // comes back on the picture made from this data
     const int sent = avcodec_send_packet(m_context, m_packet);
     m_packet->data = nullptr;
     m_packet->size = 0;
@@ -233,8 +231,6 @@ VideoDecoder::decode(std::span<const std::byte> frame, std::int64_t frame_number
     if (received < 0) {
         return std::unexpected{ffmpeg_error("Decoding", received)};
     }
-    const std::optional<std::int64_t> number =
-        m_frame->pts == AV_NOPTS_VALUE ? std::nullopt : std::optional{m_frame->pts};
     if (m_kind == DecoderKind::Software) {
         if (m_frame->format != AV_PIX_FMT_YUV420P && m_frame->format != AV_PIX_FMT_YUVJ420P) {
             return make_unexpected(ErrorKind::Unsupported, "unexpected software picture format");
@@ -253,7 +249,6 @@ VideoDecoder::decode(std::span<const std::byte> frame, std::int64_t frame_number
                 },
             .width = m_frame->width,
             .height = m_frame->height,
-            .frame_number = number,
         }};
     }
     if (m_frame->format != AV_PIX_FMT_D3D11) {
@@ -266,7 +261,6 @@ VideoDecoder::decode(std::span<const std::byte> frame, std::int64_t frame_number
         .cpu = std::nullopt,
         .width = m_frame->width,
         .height = m_frame->height,
-        .frame_number = number,
     }};
 }
 

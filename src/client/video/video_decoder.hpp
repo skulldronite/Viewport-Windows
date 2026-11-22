@@ -19,7 +19,6 @@
 
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
@@ -46,9 +45,6 @@ struct DecodedPicture {
     std::optional<CpuPlanes> cpu; ///< Set for a CPU-decoded picture.
     int width = 0;
     int height = 0;
-    /// The `frame_number` given to decode() with the data this picture came from; nullopt if the
-    /// decoder did not say.
-    std::optional<std::int64_t> frame_number;
 };
 
 class VideoDecoder {
@@ -66,11 +62,9 @@ public:
     VideoDecoder& operator=(VideoDecoder&&) = delete;
     ~VideoDecoder();
 
-    /// Decodes one complete frame, tagged `frame_number` (any value; it comes back with the
-    /// picture). The picture stays valid until the next decode().
+    /// Decodes one complete frame. The picture stays valid until the next decode().
     /// std::nullopt: the decoder accepted the data but produced no picture yet.
-    [[nodiscard]] Result<std::optional<DecodedPicture>>
-    decode(std::span<const std::byte> frame, std::int64_t frame_number = 0);
+    [[nodiscard]] Result<std::optional<DecodedPicture>> decode(std::span<const std::byte> frame);
 
 private:
     VideoDecoder() = default;

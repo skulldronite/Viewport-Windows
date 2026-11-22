@@ -10,8 +10,6 @@ target_sources(
         video/keyframe_gate.cpp
         video/keyframe_gate.hpp
         video/letterbox.hpp
-        video/diagnostics.cpp
-        video/diagnostics.hpp
         video/media_receiver.cpp
         video/media_receiver.hpp
         video/plane_uploader.cpp

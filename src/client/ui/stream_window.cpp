@@ -126,7 +126,6 @@ void StreamWindow::toggle_full_screen() {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED
         );
         m_full_screen = false;
-        log::info("full screen off");
         return;
     }
     MONITORINFO monitor{};
@@ -153,7 +152,6 @@ void StreamWindow::toggle_full_screen() {
         SWP_NOOWNERZORDER | SWP_FRAMECHANGED
     );
     m_full_screen = true;
-    log::info("full screen on: {} x {}", screen.right - screen.left, screen.bottom - screen.top);
 
     // Win, Alt+Tab and the like now go to the host, but only while this window is in front.
     auto hook = KeyboardHook::install([this](const KBDLLHOOKSTRUCT& key) {

@@ -9,8 +9,7 @@
 // and each input datagram repeats all of them. Input goes out the moment it happens; if events
 // stay unacknowledged (a datagram or its ack was lost) they are resent every 20 ms.
 //
-// Packets and complete frames are recorded in an optional StreamStatistics; input round trips
-// and frame arrival spread in optional Diagnostics.
+// Packets and complete frames are recorded in an optional StreamStatistics.
 
 #pragma once
 
@@ -24,7 +23,6 @@
 #include <stop_token>
 #include <thread>
 
-#include "client/video/diagnostics.hpp"
 #include "client/video/stream_statistics.hpp"
 #include "common/error.hpp"
 #include "crypto/secure_channel.hpp"
@@ -49,8 +47,7 @@ public:
         crypto::Key send_key,
         crypto::Key receive_key,
         FrameHandler on_frame,
-        StreamStatistics* statistics = nullptr, ///< If set, must outlive the receiver.
-        Diagnostics* diagnostics = nullptr      ///< If set, must outlive the receiver.
+        StreamStatistics* statistics = nullptr ///< If set, must outlive the receiver.
     );
 
     MediaReceiver(const MediaReceiver&) = delete;
@@ -76,8 +73,7 @@ private:
         crypto::Key send_key,
         crypto::Key receive_key,
         FrameHandler on_frame,
-        StreamStatistics* statistics,
-        Diagnostics* diagnostics
+        StreamStatistics* statistics
     );
 
     void run(const std::stop_token& stop);
@@ -96,14 +92,11 @@ private:
     crypto::DatagramSealer m_sealer;
     protocol::InputOutbox m_outbox;
     std::chrono::steady_clock::time_point m_last_input_send;
-    /// When the oldest unacknowledged input was first sent (diagnostics).
-    std::optional<std::uint64_t> m_unacknowledged_since;
 
     crypto::DatagramOpener m_opener;
     FrameHandler m_on_frame;
     protocol::FrameReassembler m_reassembler;
     StreamStatistics* m_statistics;
-    Diagnostics* m_diagnostics;
     std::uint64_t m_lost_recorded = 0; ///< Reassembler totals already passed to m_statistics.
     std::uint64_t m_ignored_recorded = 0;
     std::atomic<std::uint64_t> m_datagrams{0};
