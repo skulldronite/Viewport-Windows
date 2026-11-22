@@ -16,6 +16,7 @@
 #include <wil/com.h>
 #include <wil/resource.h>
 
+#include <array>
 #include <chrono>
 #include <map>
 #include <memory>
@@ -57,6 +58,7 @@ private:
     [[nodiscard]] Status create_pipeline_state();
     [[nodiscard]] Status create_back_buffer_view();
     [[nodiscard]] Status bind_picture(const DecodedPicture& picture);
+    void set_picture_area(const DecodedPicture& picture, UINT texture_width, UINT texture_height);
 
     wil::com_ptr_nothrow<ID3D11Device> m_device;
     wil::com_ptr_nothrow<ID3D11DeviceContext> m_context;
@@ -66,11 +68,25 @@ private:
     wil::com_ptr_nothrow<ID3D11VertexShader> m_vertex_shader;
     wil::com_ptr_nothrow<ID3D11PixelShader> m_pixel_shader;
     wil::com_ptr_nothrow<ID3D11SamplerState> m_sampler;
+    wil::com_ptr_nothrow<ID3D11Buffer> m_area_constants;
+
+    /// The pixel shader's PictureArea constants: which part of the texture is the picture.
+    struct PictureArea {
+        std::array<float, 2> uv_scale{};
+        std::array<float, 2> luma_limit{};
+        std::array<float, 2> chroma_limit{};
+        std::array<float, 2> unused{};
+
+        bool operator==(const PictureArea&) const = default;
+    };
+    PictureArea m_area; ///< As last uploaded.
 
     /// Plane views per decoder texture slice (the decoder reuses a small pool).
     struct PlaneViews {
         wil::com_ptr_nothrow<ID3D11ShaderResourceView> luma;
         wil::com_ptr_nothrow<ID3D11ShaderResourceView> chroma;
+        UINT texture_width = 0;
+        UINT texture_height = 0;
     };
     std::map<std::pair<ID3D11Texture2D*, UINT>, PlaneViews> m_views;
 

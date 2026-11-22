@@ -29,6 +29,8 @@ namespace {
 
 constexpr UINT k_buffer_count = 2;
 constexpr std::array k_black{0.0F, 0.0F, 0.0F, 1.0F};
+/// Half a luma texel; the last chroma texel centre is a whole luma texel in from the edge.
+constexpr float k_half_texel = 0.5F;
 
 /// The largest rectangle with the picture's aspect ratio that fits the window, centred.
 [[nodiscard]] D3D11_VIEWPORT letterbox(UINT window_w, UINT window_h, int picture_w, int picture_h) {
@@ -151,6 +153,16 @@ Status VideoRenderer::create_pipeline_state() {
     if (FAILED(result)) {
         return std::unexpected{hresult_error("Creating the display sampler", result)};
     }
+    // D3D11 constant buffers are sized in whole 16-byte registers.
+    static_assert(sizeof(PictureArea) % 16 == 0);
+    D3D11_BUFFER_DESC constants{};
+    constants.ByteWidth = sizeof(PictureArea);
+    constants.Usage = D3D11_USAGE_DEFAULT;
+    constants.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    result = m_device->CreateBuffer(&constants, nullptr, m_area_constants.put());
+    if (FAILED(result)) {
+        return std::unexpected{hresult_error("Creating the display constants", result)};
+    }
     return {};
 }
 
@@ -195,6 +207,10 @@ Status VideoRenderer::bind_picture(const DecodedPicture& picture) {
     auto found = m_views.find(key);
     if (found == m_views.end()) {
         PlaneViews views;
+        D3D11_TEXTURE2D_DESC texture{};
+        picture.texture->GetDesc(&texture);
+        views.texture_width = texture.Width;
+        views.texture_height = texture.Height;
         D3D11_SHADER_RESOURCE_VIEW_DESC description{};
         description.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
         // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access): D3D11's view description
@@ -219,9 +235,33 @@ Status VideoRenderer::bind_picture(const DecodedPicture& picture) {
         }
         found = m_views.emplace(key, std::move(views)).first;
     }
-    const std::array planes{found->second.luma.get(), found->second.chroma.get()};
+    const PlaneViews& views = found->second;
+    set_picture_area(picture, views.texture_width, views.texture_height);
+    const std::array planes{views.luma.get(), views.chroma.get()};
     m_context->PSSetShaderResources(0, static_cast<UINT>(planes.size()), planes.data());
     return {};
+}
+
+void VideoRenderer::set_picture_area(
+    const DecodedPicture& picture, UINT texture_width, UINT texture_height
+) {
+    const auto width = static_cast<float>(std::max(texture_width, 1U));
+    const auto height = static_cast<float>(std::max(texture_height, 1U));
+    const auto picture_width = static_cast<float>(picture.width);
+    const auto picture_height = static_cast<float>(picture.height);
+    const PictureArea area{
+        .uv_scale = {picture_width / width, picture_height / height},
+        .luma_limit =
+            {(picture_width - k_half_texel) / width, (picture_height - k_half_texel) / height},
+        .chroma_limit = {(picture_width - 1.0F) / width, (picture_height - 1.0F) / height},
+        .unused = {},
+    };
+    if (area != m_area) {
+        m_context->UpdateSubresource(m_area_constants.get(), 0, nullptr, &area, 0, 0);
+        m_area = area;
+    }
+    const std::array buffers{m_area_constants.get()};
+    m_context->PSSetConstantBuffers(0, 1, buffers.data());
 }
 
 Status VideoRenderer::present(const DecodedPicture& picture) {
