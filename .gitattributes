@@ -1,0 +1,27 @@
+# Normalise line endings: LF in the repository, native on checkout.
+* text=auto
+
+# Sources and configuration are always LF so formatters agree across tools.
+*.cpp  text eol=lf
+*.hpp  text eol=lf
+*.h    text eol=lf
+*.inl  text eol=lf
+*.cmake text eol=lf
+CMakeLists.txt text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
+*.md   text eol=lf
+
+# Windows-only files that tooling expects with CRLF.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.rc   text eol=crlf
+*.manifest text eol=crlf
+
+# Binary assets.
+*.ico  binary
+*.png  binary
+*.jpg  binary
+*.dll  binary
+*.exe  binary
