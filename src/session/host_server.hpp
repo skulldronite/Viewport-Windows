@@ -42,13 +42,21 @@ struct HostServerOptions {
 
 /// Called on the server thread (pin_changed also on the thread calling new_pin()): keep them
 /// short, e.g. post a window message. Never destroy the HostServer from inside one.
+/// The authenticated session's datagram keys, handed to the media layer.
+struct SessionDatagramKeys {
+    crypto::Key send;    ///< Seals host -> client datagrams.
+    crypto::Key receive; ///< Opens client -> host datagrams.
+};
+
 struct HostServerEvents {
     std::function<void(const crypto::Pin&)> pin_changed;
-    std::function<void(const net::Endpoint&)> client_connected;
+    std::function<void(const net::Endpoint&, SessionDatagramKeys)> client_connected;
     std::function<void(const std::string& reason)> client_disconnected;
     std::function<void(const net::Endpoint&)> wrong_pin;
-    /// Required: turns a client's request into the stream the host will send.
+    /// Required: turns a client's request into the stream the host will send (and starts it).
     std::function<protocol::StreamStarted(const protocol::StreamRequest&)> configure_stream;
+    /// The client's decoder lost sync and needs a keyframe.
+    std::function<void()> keyframe_requested;
 };
 
 class HostServer {

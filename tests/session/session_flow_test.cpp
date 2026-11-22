@@ -87,7 +87,9 @@ protected:
         options.port = 0;
         HostServerEvents events{
             .pin_changed = [this](const crypto::Pin&) { m_host_events.record("pin"); },
-            .client_connected = [this](const net::Endpoint&) { m_host_events.record("connected"); },
+            .client_connected = [this](
+                                    const net::Endpoint&, SessionDatagramKeys
+                                ) { m_host_events.record("connected"); },
             .client_disconnected = [this](
                                        const std::string& reason
                                    ) { m_host_events.record("disconnected:" + reason); },

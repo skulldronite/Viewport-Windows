@@ -20,6 +20,7 @@
 #include "host/broker/firewall.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/ui/host_window.hpp"
+#include "host/video/host_media.hpp"
 #include "net/endpoint.hpp"
 #include "net/winsock.hpp"
 #include "protocol/constants.hpp"
@@ -145,26 +146,49 @@ int run_broker(int show_command) {
     }
     HostWindow& view = **window;
 
+    const net::BindScope scope =
+        k_development_build ? net::BindScope::LoopbackOnly : net::BindScope::AnyInterface;
+    // Video and other datagrams. Declared before the server, so it outlives the server's
+    // callbacks that drive it.
+    auto media = HostMedia::start(scope, protocol::k_default_port);
+    if (!media) {
+        ui::show_error(view.handle(), k_title, media.error().describe());
+        return 1;
+    }
+    HostMedia& video = **media;
+
     const SourceSize source = primary_display_size();
     session::HostServerEvents events{
         .pin_changed = [&view](const crypto::Pin& pin) { view.show_pin(pin); },
-        .client_connected = [&view](const net::Endpoint& client) { view.show_connected(client); },
+        .client_connected =
+            [&view, &video](const net::Endpoint& client, session::SessionDatagramKeys keys) {
+                video.begin_session(client.address, std::move(keys.send), std::move(keys.receive));
+                view.show_connected(client);
+            },
         .client_disconnected =
-            [&view](const std::string& reason) { view.show_disconnected(reason); },
+            [&view, &video](const std::string& reason) {
+                video.end_session();
+                view.show_disconnected(reason);
+            },
         .wrong_pin =
             [&view](const net::Endpoint& from) {
                 view.show_event(
                     std::format("Wrong PIN entered on {}", net::to_string(from.address))
                 );
             },
-        .configure_stream = [source](
-                                const protocol::StreamRequest& request
-                            ) { return choose_stream(request, source); },
+        .configure_stream =
+            [source, &view, &video](const protocol::StreamRequest& request) {
+                const auto stream = choose_stream(request, source);
+                if (auto started = video.start_video(stream); !started) {
+                    log::error("video could not start: {}", started.error().describe());
+                    view.show_event("Video could not start: " + started.error().message());
+                }
+                return stream;
+            },
+        .keyframe_requested = [&video] { video.request_keyframe(); },
     };
     session::HostServerOptions options;
-    if (k_development_build) {
-        options.scope = net::BindScope::LoopbackOnly;
-    }
+    options.scope = scope;
     auto server = session::HostServer::start(options, std::move(events));
     if (!server) {
         ui::show_error(view.handle(), k_title, server.error().describe());

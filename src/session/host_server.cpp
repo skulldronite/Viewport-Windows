@@ -197,7 +197,15 @@ void HostServer::run_session(
     ControlChannel& control = *session.control;
     const net::Endpoint peer = control.peer();
     log::info("client {} connected", net::to_string(peer));
-    notify(m_events.client_connected, peer);
+    if (m_events.client_connected) {
+        m_events.client_connected(
+            peer,
+            SessionDatagramKeys{
+                .send = std::move(session.send_datagram_key),
+                .receive = std::move(session.receive_datagram_key),
+            }
+        );
+    }
 
     auto last_heard = Clock::now();
     std::string reason;
@@ -258,7 +266,11 @@ HostServer::handle_message(ControlChannel& control, const protocol::ControlMessa
     if (std::holds_alternative<protocol::Disconnect>(message)) {
         return "The client disconnected.";
     }
-    // Keyframe requests and Ctrl+Alt+Del are wired up with the video and privilege phases.
+    if (std::holds_alternative<protocol::KeyframeRequest>(message)) {
+        notify(m_events.keyframe_requested);
+        return {};
+    }
+    // Ctrl+Alt+Del (SecureAttention) is wired up with the privilege model.
     log::debug("ignoring control message type {}", message.index());
     return {};
 }

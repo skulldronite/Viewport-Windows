@@ -79,7 +79,13 @@ target_sources(
 
 target_link_libraries(
     ViewportHost
-    PRIVATE viewport::options viewport::host_broker viewport::session viewport::ui ole32
+    PRIVATE
+        viewport::options
+        viewport::host_broker
+        viewport::host_video
+        viewport::session
+        viewport::ui
+        ole32
 )
 
 # The host registers a temporary service and a firewall rule, so it must run elevated.
