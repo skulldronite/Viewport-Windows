@@ -4,9 +4,7 @@
 #include <cstdint>
 #include <format>
 #include <optional>
-#include <span>
 #include <string>
-#include <string_view>
 
 #include "common/byte_io.hpp"
 #include "protocol/control_messages.hpp"
@@ -31,52 +29,7 @@ constexpr std::array k_fields{
 static_assert(k_fields.size() * sizeof(std::uint32_t) == k_client_stats_size);
 static_assert(sizeof(ClientStats) == k_client_stats_size, "a ClientStats field is not on the wire");
 
-[[nodiscard]] constexpr bool printable(char character) noexcept {
-    constexpr char k_first = ' ';
-    constexpr char k_last = '~';
-    return character >= k_first && character <= k_last;
-}
-
 } // namespace
-
-void write_client_log(ByteWriter& writer, const ClientLog& log) {
-    writer.write(static_cast<std::uint16_t>(log.text.size()));
-    writer.write_bytes(std::as_bytes(std::span{log.text}));
-}
-
-std::optional<ClientLog> read_client_log(ByteReader& reader) {
-    const auto length = reader.read<std::uint16_t>();
-    if (!length || *length == 0 || *length > k_max_client_log_size) {
-        return std::nullopt;
-    }
-    const auto bytes = reader.read_bytes(*length);
-    if (!bytes) {
-        return std::nullopt;
-    }
-    ClientLog log;
-    log.text.reserve(bytes->size());
-    for (const std::byte byte : *bytes) {
-        const auto character = static_cast<char>(byte);
-        if (!printable(character)) {
-            return std::nullopt;
-        }
-        log.text.push_back(character);
-    }
-    return log;
-}
-
-ClientLog make_client_log(std::string_view text) {
-    ClientLog log;
-    const std::string_view kept = text.substr(0, k_max_client_log_size);
-    log.text.reserve(kept.size());
-    for (const char character : kept) {
-        log.text.push_back(printable(character) ? character : '?');
-    }
-    if (log.text.empty()) {
-        log.text = "-";
-    }
-    return log;
-}
 
 void write_client_stats(ByteWriter& writer, const ClientStats& stats) {
     for (const auto field : k_fields) {

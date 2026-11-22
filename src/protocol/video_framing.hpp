@@ -34,8 +34,6 @@ struct AssembledFrame {
     std::vector<std::byte> data;
     /// Frames between the previous delivered frame and this one that never completed.
     std::uint32_t frames_skipped = 0;
-    /// The `now_us` given with the frame's first packet (0 if the caller gives no times).
-    std::uint64_t first_packet_us = 0;
 };
 
 class FrameReassembler {
@@ -45,10 +43,8 @@ public:
 
     /// Accepts one video datagram payload. Returns a frame once all its packets have arrived.
     /// Packets that are malformed, duplicated, inconsistent or belong to an already delivered
-    /// (or abandoned) frame are ignored. `now_us` (any clock) is kept from each frame's first
-    /// packet, so the caller can see how long a frame took to arrive.
-    [[nodiscard]] std::optional<AssembledFrame>
-    add(std::span<const std::byte> payload, std::uint64_t now_us = 0);
+    /// (or abandoned) frame are ignored.
+    [[nodiscard]] std::optional<AssembledFrame> add(std::span<const std::byte> payload);
 
     /// Packets ignored so far (malformed, duplicate, stale): a health statistic.
     [[nodiscard]] std::uint64_t ignored_packets() const noexcept { return m_ignored; }
@@ -63,12 +59,10 @@ private:
         std::vector<std::byte> data;
         std::vector<bool> received;
         std::uint16_t received_count = 0;
-        std::uint64_t first_packet_us = 0;
     };
 
     [[nodiscard]] bool is_stale(std::uint32_t frame_number) const noexcept;
-    [[nodiscard]] PartialFrame*
-    find_or_create(const VideoPacketHeader& header, std::uint64_t now_us);
+    [[nodiscard]] PartialFrame* find_or_create(const VideoPacketHeader& header);
     void count_abandoned(const PartialFrame& frame) noexcept;
 
     std::vector<PartialFrame> m_partial;

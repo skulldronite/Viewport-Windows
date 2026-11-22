@@ -178,10 +178,6 @@ void write_payload(ByteWriter& writer, const ClientStats& message) {
     write_client_stats(writer, message);
 }
 
-void write_payload(ByteWriter& writer, const ClientLog& message) {
-    write_client_log(writer, message);
-}
-
 // --- Payload readers --------------------------------------------------------------------------
 
 [[nodiscard]] std::optional<StreamRequest> read_payload(
@@ -333,10 +329,6 @@ read_payload(ByteReader& reader, Tag<ClientStats> /*tag*/) {
     return read_client_stats(reader);
 }
 
-[[nodiscard]] std::optional<ClientLog> read_payload(ByteReader& reader, Tag<ClientLog> /*tag*/) {
-    return read_client_log(reader);
-}
-
 template <typename T>
 [[nodiscard]] std::optional<ControlMessage> decode_as(ByteReader& reader) {
     auto payload = read_payload(reader, Tag<T>{});
@@ -409,9 +401,6 @@ Result<ControlMessage> decode_control_message(std::span<const std::byte> bytes) 
             break;
         case std::to_underlying(MessageType::ClientStats):
             message = decode_as<ClientStats>(reader);
-            break;
-        case std::to_underlying(MessageType::ClientLog):
-            message = decode_as<ClientLog>(reader);
             break;
         default:
             return protocol_error(std::format("unknown control message type 0x{:04X}", *type));

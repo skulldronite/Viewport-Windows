@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <string_view>
 
 #include "common/byte_io.hpp"
 #include "protocol/control_messages.hpp"
@@ -27,16 +26,6 @@ void write_client_stats(ByteWriter& writer, const ClientStats& stats);
 
 /// std::nullopt if the payload is too short.
 [[nodiscard]] std::optional<ClientStats> read_client_stats(ByteReader& reader) noexcept;
-
-/// Wire form of ClientLog: u16 length, then that many bytes of text.
-void write_client_log(ByteWriter& writer, const ClientLog& log);
-
-/// std::nullopt if malformed, empty, too long or not printable ASCII.
-[[nodiscard]] std::optional<ClientLog> read_client_log(ByteReader& reader);
-
-/// Turns any text into a valid ClientLog: other characters become '?', and it is cut to
-/// k_max_client_log_size bytes (an empty text becomes "-").
-[[nodiscard]] ClientLog make_client_log(std::string_view text);
 
 /// One human-readable line, e.g. for the log.
 [[nodiscard]] std::string describe(const ClientStats& stats);

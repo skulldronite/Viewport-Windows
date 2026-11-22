@@ -292,10 +292,6 @@ HostServer::handle_message(ControlChannel& control, const protocol::ControlMessa
         log::info("client stats: {}", protocol::describe(*stats));
         return {};
     }
-    if (const auto* line = std::get_if<protocol::ClientLog>(&message)) {
-        log::info("client {}", line->text); // printable ASCII only, checked when decoded
-        return {};
-    }
     // Ctrl+Alt+Del (SecureAttention) is wired up with the privilege model.
     log::debug("ignoring control message type {}", message.index());
     return {};
