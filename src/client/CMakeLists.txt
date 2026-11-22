@@ -12,6 +12,8 @@ target_sources(
         video/diagnostics.hpp
         video/media_receiver.cpp
         video/media_receiver.hpp
+        video/plane_uploader.cpp
+        video/plane_uploader.hpp
         video/stream_statistics.cpp
         video/stream_statistics.hpp
         video/video_decoder.cpp
@@ -23,6 +25,13 @@ target_sources(
         video/video_renderer.cpp
         video/video_renderer.hpp
 )
+
+foreach(debug_option VIEWPORT_DEBUG_SOFTWARE_DECODE VIEWPORT_DEBUG_BLT_PRESENT)
+    if(${debug_option})
+        message(WARNING "${debug_option} is ON: debugging build of the client")
+        target_compile_definitions(viewport_client_video PRIVATE ${debug_option})
+    endif()
+endforeach()
 
 # FFmpeg's decoders (LGPL, static, from vcpkg with only libavcodec and libavutil built).
 find_package(FFMPEG REQUIRED)

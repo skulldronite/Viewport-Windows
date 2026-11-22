@@ -23,6 +23,7 @@ extern "C" {
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "client/video/video_device.hpp"
 #include "common/error.hpp"
@@ -103,8 +104,25 @@ AVPixelFormat choose_hardware_format(AVCodecContext* context, const AVPixelForma
 
 } // namespace
 
+Status VideoDecoder::open_software(VideoDecoder& decoder, const AVCodec& codec, bool hevc) {
+    decoder.m_context = avcodec_alloc_context3(&codec);
+    decoder.m_packet = av_packet_alloc();
+    decoder.m_frame = av_frame_alloc();
+    if (decoder.m_context == nullptr || decoder.m_packet == nullptr || decoder.m_frame == nullptr) {
+        return make_unexpected(ErrorKind::Internal, "out of memory creating the decoder");
+    }
+    // NOLINTNEXTLINE(bugprone-signed-bitwise): FFmpeg's flag fields are int by API
+    decoder.m_context->flags |= AV_CODEC_FLAG_LOW_DELAY;
+    decoder.m_context->thread_count = 1; // frame threading would add a frame of delay
+    if (const int status = avcodec_open2(decoder.m_context, &codec, nullptr); status < 0) {
+        return std::unexpected{ffmpeg_error("Opening the decoder", status)};
+    }
+    log::warning("decoder ready: {} in SOFTWARE (debugging build)", hevc ? "HEVC" : "H.264");
+    return {};
+}
+
 Result<std::unique_ptr<VideoDecoder>>
-VideoDecoder::create(protocol::Codec codec, const VideoDevice& device) {
+VideoDecoder::create(protocol::Codec codec, const VideoDevice& device, DecoderKind kind) {
     install_ffmpeg_log();
     const bool hevc = codec == protocol::Codec::Hevc;
     if ((hevc && !device.decoders.hevc_main) || (!hevc && !device.decoders.h264)) {
@@ -119,6 +137,13 @@ VideoDecoder::create(protocol::Codec codec, const VideoDevice& device) {
 
     // Private constructor, so std::make_unique cannot be used.
     std::unique_ptr<VideoDecoder> result{new VideoDecoder{}};
+    result->m_kind = kind;
+    if (kind == DecoderKind::Software) {
+        if (auto opened = open_software(*result, *decoder, hevc); !opened) {
+            return std::unexpected{std::move(opened.error())};
+        }
+        return result;
+    }
 
     // Hand FFmpeg our device so decoded pictures live where the renderer can use them.
     result->m_device = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
@@ -208,6 +233,29 @@ VideoDecoder::decode(std::span<const std::byte> frame, std::int64_t frame_number
     if (received < 0) {
         return std::unexpected{ffmpeg_error("Decoding", received)};
     }
+    const std::optional<std::int64_t> number =
+        m_frame->pts == AV_NOPTS_VALUE ? std::nullopt : std::optional{m_frame->pts};
+    if (m_kind == DecoderKind::Software) {
+        if (m_frame->format != AV_PIX_FMT_YUV420P && m_frame->format != AV_PIX_FMT_YUVJ420P) {
+            return make_unexpected(ErrorKind::Unsupported, "unexpected software picture format");
+        }
+        return std::optional{DecodedPicture{
+            .texture = nullptr,
+            .slice = 0,
+            .cpu =
+                CpuPlanes{
+                    .y = m_frame->data[0],
+                    .u = m_frame->data[1],
+                    .v = m_frame->data[2],
+                    .y_stride = m_frame->linesize[0],
+                    .u_stride = m_frame->linesize[1],
+                    .v_stride = m_frame->linesize[2],
+                },
+            .width = m_frame->width,
+            .height = m_frame->height,
+            .frame_number = number,
+        }};
+    }
     if (m_frame->format != AV_PIX_FMT_D3D11) {
         return make_unexpected(ErrorKind::Unsupported, "the decoder did not use the GPU");
     }
@@ -215,9 +263,10 @@ VideoDecoder::decode(std::span<const std::byte> frame, std::int64_t frame_number
     return std::optional{DecodedPicture{
         .texture = reinterpret_cast<ID3D11Texture2D*>(m_frame->data[0]),
         .slice = static_cast<UINT>(reinterpret_cast<std::intptr_t>(m_frame->data[1])),
+        .cpu = std::nullopt,
         .width = m_frame->width,
         .height = m_frame->height,
-        .frame_number = m_frame->pts == AV_NOPTS_VALUE ? std::nullopt : std::optional{m_frame->pts},
+        .frame_number = number,
     }};
 }
 

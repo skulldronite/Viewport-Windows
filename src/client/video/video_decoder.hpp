@@ -22,21 +22,31 @@
 #include <optional>
 #include <span>
 
+#include "client/video/plane_uploader.hpp"
 #include "client/video/video_device.hpp"
 #include "common/error.hpp"
 #include "protocol/control_messages.hpp"
 
 struct AVBufferRef;
+struct AVCodec;
 struct AVCodecContext;
 struct AVFrame;
 struct AVPacket;
 
 namespace viewport::client {
 
-/// A decoded NV12 picture: one slice of a texture array owned by the decoder.
+/// Where pictures are decoded.
+enum class DecoderKind : std::uint8_t {
+    Hardware, ///< The GPU's video engine (D3D11VA): the normal case.
+    Software, ///< The CPU (debugging: to rule out a GPU decoder or driver fault).
+};
+
+/// A decoded picture: from the GPU, an NV12 slice of a texture array owned by the decoder; from
+/// the CPU, its 4:2:0 planes in memory owned by the decoder.
 struct DecodedPicture {
-    ID3D11Texture2D* texture = nullptr;
+    ID3D11Texture2D* texture = nullptr; ///< Null for a CPU-decoded picture.
     UINT slice = 0;
+    std::optional<CpuPlanes> cpu; ///< Set for a CPU-decoded picture.
     int width = 0;
     int height = 0;
     /// The `frame_number` given to decode() with the data this picture came from; nullopt if the
@@ -49,8 +59,9 @@ public:
     /// Longest wait for the GPU to finish one picture before giving up waiting (and logging it).
     static constexpr std::chrono::milliseconds k_gpu_wait_limit{100};
 
-    [[nodiscard]] static Result<std::unique_ptr<VideoDecoder>>
-    create(protocol::Codec codec, const VideoDevice& device);
+    [[nodiscard]] static Result<std::unique_ptr<VideoDecoder>> create(
+        protocol::Codec codec, const VideoDevice& device, DecoderKind kind = DecoderKind::Hardware
+    );
 
     VideoDecoder(const VideoDecoder&) = delete;
     VideoDecoder& operator=(const VideoDecoder&) = delete;
@@ -70,6 +81,11 @@ private:
     /// Blocks until the GPU has executed everything submitted so far (up to k_gpu_wait_limit).
     void wait_for_gpu();
 
+    /// Sets `decoder` up to decode on the CPU (DecoderKind::Software).
+    [[nodiscard]] static Status
+    open_software(VideoDecoder& decoder, const AVCodec& codec, bool hevc);
+
+    DecoderKind m_kind = DecoderKind::Hardware;
     AVBufferRef* m_device = nullptr;
     AVCodecContext* m_context = nullptr;
     AVPacket* m_packet = nullptr;

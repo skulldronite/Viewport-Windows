@@ -33,6 +33,7 @@
 #include <memory>
 #include <optional>
 
+#include "client/video/plane_uploader.hpp"
 #include "client/video/video_decoder.hpp"
 #include "client/video/video_device.hpp"
 #include "common/error.hpp"
@@ -121,7 +122,10 @@ private:
         UINT height = 0;
     };
     PictureCopy m_copy;
-    int m_shown_width = 0; ///< Size of the picture in m_copy (0 until the first one).
+    PlaneUploader m_upload; ///< For CPU-decoded pictures.
+    /// The planes of the picture shown last (in m_copy or m_upload), for present_again().
+    std::array<ID3D11ShaderResourceView*, 2> m_planes{};
+    int m_shown_width = 0; ///< Size of the picture shown last (0 until the first one).
     int m_shown_height = 0;
 
     /// Recent presents: DXGI's present count and when it was made (QPC microseconds).
