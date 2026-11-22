@@ -16,9 +16,14 @@ target_sources(
         sample_summary.hpp
         text.cpp
         text.hpp
+        timer_resolution.hpp
 )
 
 # Project headers are included as "common/...", "protocol/..." etc. relative to src/.
 target_include_directories(viewport_common PUBLIC "${PROJECT_SOURCE_DIR}/src")
 
-target_link_libraries(viewport_common PUBLIC viewport::options WIL::WIL avrt PRIVATE ole32 shell32)
+target_link_libraries(
+    viewport_common
+    PUBLIC viewport::options WIL::WIL avrt winmm
+    PRIVATE ole32 shell32
+)
