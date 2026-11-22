@@ -23,7 +23,6 @@
 #include <thread>
 
 #include "common/error.hpp"
-#include "host/video/input_activity.hpp"
 #include "host/video/pointer_shape.hpp"
 #include "protocol/control_messages.hpp"
 #include "protocol/video_framing.hpp"
@@ -39,14 +38,8 @@ class VideoStreamer {
 public:
     /// Starts streaming `stream` (codec, size, rate, bitrate). Returns once the GPU, capture and
     /// encoder are running, or with the reason they could not start.
-    /// `input` (optional, must outlive the streamer) lets the statistics measure how long the
-    /// desktop takes to change after an input.
-    [[nodiscard]] static Result<std::unique_ptr<VideoStreamer>> start(
-        const protocol::StreamStarted& stream,
-        FrameSink sink,
-        PointerSink pointer_sink = {},
-        const InputActivity* input = nullptr
-    );
+    [[nodiscard]] static Result<std::unique_ptr<VideoStreamer>>
+    start(const protocol::StreamStarted& stream, FrameSink sink, PointerSink pointer_sink = {});
 
     VideoStreamer(const VideoStreamer&) = delete;
     VideoStreamer& operator=(const VideoStreamer&) = delete;
@@ -66,12 +59,7 @@ public:
 private:
     class Pipeline;
 
-    VideoStreamer(
-        const protocol::StreamStarted& stream,
-        FrameSink sink,
-        PointerSink pointer_sink,
-        const InputActivity* input
-    );
+    VideoStreamer(const protocol::StreamStarted& stream, FrameSink sink, PointerSink pointer_sink);
 
     void run(const std::stop_token& stop, const std::function<void(Status)>& started);
     void stream_loop(Pipeline& pipeline, const std::stop_token& stop);
@@ -79,7 +67,6 @@ private:
     protocol::StreamStarted m_stream;
     FrameSink m_sink;
     PointerSink m_pointer_sink;
-    const InputActivity* m_input;
     std::atomic<bool> m_keyframe_requested{true};
     std::atomic<std::uint64_t> m_frames_sent{0};
     std::jthread m_thread; ///< Last member: joined before the others are destroyed.

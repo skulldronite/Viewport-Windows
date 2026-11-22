@@ -45,10 +45,6 @@ public:
 
     [[nodiscard]] SourceSize size() const noexcept { return m_size; }
 
-    /// How long before acquire() returned the latest image was put on screen (DWM's present
-    /// time), in microseconds; 0 if unknown.
-    [[nodiscard]] std::uint64_t image_age_us() const noexcept { return m_image_age_us; }
-
     /// Pointer changes seen by acquire() since the last call.
     [[nodiscard]] PointerUpdate take_pointer_update() noexcept {
         return std::exchange(m_pointer, {});
@@ -63,7 +59,6 @@ private:
     wil::com_ptr_nothrow<IDXGIOutputDuplication> m_duplication;
     wil::com_ptr_nothrow<ID3D11Texture2D> m_image;
     SourceSize m_size;
-    std::uint64_t m_image_age_us = 0;
 
     PointerUpdate m_pointer;                 ///< Not yet taken.
     std::optional<bool> m_pointer_visible;   ///< As last reported.
