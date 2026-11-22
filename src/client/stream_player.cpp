@@ -79,9 +79,11 @@ void report_environment(
     RECT client{};
     GetClientRect(window, &client);
     const std::string line = std::format(
-        "environment: GPU {} (driver {}), display {} Hz, {} DPI, window {} x {}, stream {} x {} "
-        "{} at {} kbps, tearing {}",
+        "environment: GPU {} [{:04X}:{:04X}] (driver {}), display {} Hz, {} DPI, window {} x {}, "
+        "stream {} x {} {} at {} kbps, tearing {}",
         device.adapter_name,
+        device.vendor_id,
+        device.device_id,
         device.driver_version,
         refresh_rate(window),
         GetDpiForWindow(window),

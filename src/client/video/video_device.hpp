@@ -7,6 +7,7 @@
 
 #include <wil/com.h>
 
+#include <cstdint>
 #include <string>
 
 #include "common/error.hpp"
@@ -24,7 +25,9 @@ struct VideoDevice {
     wil::com_ptr_nothrow<ID3D11DeviceContext> context;
     DecoderSupport decoders;
     std::string adapter_name;
-    std::string driver_version; ///< e.g. "20.19.15.4531"; "unknown" if Windows does not say.
+    std::string driver_version;  ///< e.g. "20.19.15.4531"; "unknown" if Windows does not say.
+    std::uint32_t vendor_id = 0; ///< PCI vendor (0x8086 Intel, 0x10DE NVIDIA); 0 if unknown.
+    std::uint32_t device_id = 0; ///< PCI device, which identifies the GPU model; 0 if unknown.
 };
 
 /// Creates the device on the default adapter with video support enabled, and probes its decoders.

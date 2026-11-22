@@ -39,27 +39,9 @@ namespace {
     return false;
 }
 
-[[nodiscard]] std::string adapter_name(ID3D11Device& device) {
-    wil::com_ptr_nothrow<IDXGIDevice> dxgi;
-    wil::com_ptr_nothrow<IDXGIAdapter> adapter;
-    DXGI_ADAPTER_DESC description{};
-    if (FAILED(device.QueryInterface(IID_PPV_ARGS(dxgi.put())))
-        || FAILED(dxgi->GetAdapter(adapter.put())) || FAILED(adapter->GetDesc(&description))) {
-        return "unknown adapter";
-    }
-    const std::span name{description.Description};
-    const auto end = std::ranges::find(name, L'\0');
-    return to_utf8(std::wstring_view{name.data(), static_cast<std::size_t>(end - name.begin())})
-        .value_or("unknown adapter");
-}
-
-[[nodiscard]] std::string driver_version(ID3D11Device& device) {
-    wil::com_ptr_nothrow<IDXGIDevice> dxgi;
-    wil::com_ptr_nothrow<IDXGIAdapter> adapter;
+[[nodiscard]] std::string driver_version(IDXGIAdapter& adapter) {
     LARGE_INTEGER version{};
-    if (FAILED(device.QueryInterface(IID_PPV_ARGS(dxgi.put())))
-        || FAILED(dxgi->GetAdapter(adapter.put()))
-        || FAILED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &version))) {
+    if (FAILED(adapter.CheckInterfaceSupport(__uuidof(IDXGIDevice), &version))) {
         return "unknown";
     }
     constexpr unsigned k_part_bits = 16;
@@ -72,6 +54,27 @@ namespace {
         (raw >> k_part_bits) & k_part_mask,
         raw & k_part_mask
     );
+}
+
+/// Fills in which GPU `result.device` runs on: name, PCI IDs and driver version.
+void describe_adapter(VideoDevice& result) {
+    result.adapter_name = "unknown adapter";
+    result.driver_version = "unknown";
+    wil::com_ptr_nothrow<IDXGIDevice> dxgi;
+    wil::com_ptr_nothrow<IDXGIAdapter> adapter;
+    DXGI_ADAPTER_DESC description{};
+    if (FAILED(result.device->QueryInterface(IID_PPV_ARGS(dxgi.put())))
+        || FAILED(dxgi->GetAdapter(adapter.put())) || FAILED(adapter->GetDesc(&description))) {
+        return;
+    }
+    const std::span name{description.Description};
+    const auto end = std::ranges::find(name, L'\0');
+    result.adapter_name =
+        to_utf8(std::wstring_view{name.data(), static_cast<std::size_t>(end - name.begin())})
+            .value_or("unknown adapter");
+    result.vendor_id = description.VendorId;
+    result.device_id = description.DeviceId;
+    result.driver_version = driver_version(*adapter);
 }
 
 } // namespace
@@ -106,11 +109,12 @@ Result<VideoDevice> create_video_device() {
         result.decoders.h264 = supports_nv12(*video, D3D11_DECODER_PROFILE_H264_VLD_NOFGT);
         result.decoders.hevc_main = supports_nv12(*video, D3D11_DECODER_PROFILE_HEVC_VLD_MAIN);
     }
-    result.adapter_name = adapter_name(*result.device);
-    result.driver_version = driver_version(*result.device);
+    describe_adapter(result);
     log::info(
-        "video device {} (driver {}): H.264 decode {}, HEVC Main decode {}",
+        "video device {} [{:04X}:{:04X}] (driver {}): H.264 decode {}, HEVC Main decode {}",
         result.adapter_name,
+        result.vendor_id,
+        result.device_id,
         result.driver_version,
         result.decoders.h264 ? "yes" : "no",
         result.decoders.hevc_main ? "yes" : "no"
