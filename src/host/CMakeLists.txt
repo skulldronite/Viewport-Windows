@@ -51,7 +51,7 @@ target_link_libraries(
 
 viewport_add_shader(
     viewport_host_video
-    SOURCE video/shaders/fullscreen_vs.hlsl
+    SOURCE "${PROJECT_SOURCE_DIR}/src/shaders/fullscreen_vs.hlsl"
     PROFILE vs_5_0
     VARIABLE g_fullscreen_vs
 )

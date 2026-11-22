@@ -15,7 +15,12 @@ function(viewport_add_shader target)
 
     set(directory "${CMAKE_CURRENT_BINARY_DIR}/shaders")
     set(output "${directory}/${arg_VARIABLE}.h")
-    set(source "${CMAKE_CURRENT_SOURCE_DIR}/${arg_SOURCE}")
+    # Relative paths are relative to the calling directory; absolute paths allow shared shaders.
+    cmake_path(
+        ABSOLUTE_PATH arg_SOURCE
+        BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE source
+    )
     list(TRANSFORM arg_DEPENDS PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
     add_custom_command(
         OUTPUT "${output}"
