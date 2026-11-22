@@ -3,7 +3,10 @@ find_package(wil CONFIG REQUIRED)
 add_library(viewport_common STATIC)
 add_library(viewport::common ALIAS viewport_common)
 
-target_sources(viewport_common PRIVATE error.cpp error.hpp text.cpp text.hpp)
+target_sources(
+    viewport_common
+    PRIVATE byte_io.hpp error.cpp error.hpp text.cpp text.hpp
+)
 
 # Project headers are included as "common/...", "protocol/..." etc. relative to src/.
 target_include_directories(viewport_common PUBLIC "${PROJECT_SOURCE_DIR}/src")

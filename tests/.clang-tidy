@@ -1,8 +1,11 @@
 # Test-only relaxations. GoogleTest's TEST/ASSERT macros expand to globals, gotos and owning raw
 # pointers, and tests legitimately use literal values; everything else stays as strict as src/.
+# bugprone-unchecked-optional-access cannot see through ASSERT_TRUE(x.has_value()), which every
+# test uses before dereferencing; the check stays enabled for src/.
 ---
 InheritParentConfig: true
 Checks: >
+  -bugprone-unchecked-optional-access,
   -cppcoreguidelines-avoid-non-const-global-variables,
   -cppcoreguidelines-avoid-goto,
   -cppcoreguidelines-owning-memory,
