@@ -17,6 +17,13 @@ target_link_libraries(
     PRIVATE ole32 oleaut32
 )
 
+# Input injection (SendInput).
+add_library(viewport_host_input STATIC)
+add_library(viewport::host_input ALIAS viewport_host_input)
+
+target_sources(viewport_host_input PRIVATE input/input_injector.cpp input/input_injector.hpp)
+target_link_libraries(viewport_host_input PUBLIC viewport::common viewport::protocol user32)
+
 # Capture, conversion and encoding on the GPU.
 add_library(viewport_host_video STATIC)
 add_library(viewport::host_video ALIAS viewport_host_video)
