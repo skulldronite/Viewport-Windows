@@ -1,0 +1,18 @@
+find_package(GTest CONFIG REQUIRED)
+include(GoogleTest)
+
+# viewport_add_test(<name> SOURCES <files...> [LIBRARIES <targets...>])
+# Builds a GoogleTest executable and registers each of its tests with CTest.
+function(viewport_add_test name)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+    if(NOT arg_SOURCES)
+        message(FATAL_ERROR "viewport_add_test(${name}) requires SOURCES")
+    endif()
+
+    add_executable(${name} ${arg_SOURCES})
+    target_link_libraries(
+        ${name}
+        PRIVATE viewport::options GTest::gtest GTest::gtest_main ${arg_LIBRARIES}
+    )
+    gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST)
+endfunction()

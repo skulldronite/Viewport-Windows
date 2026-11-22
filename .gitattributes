@@ -22,11 +22,13 @@ CMakeLists.txt text eol=lf
 .gitattributes text eol=lf
 .gitignore     text eol=lf
 
-# Windows-only files that tooling expects with CRLF.
+# Windows batch files must be CRLF for cmd.exe to parse labels reliably.
 *.bat  text eol=crlf
 *.cmd  text eol=crlf
-*.rc   text eol=crlf
-*.manifest text eol=crlf
+
+# Resource scripts and manifests: rc.exe and mt.exe both accept LF.
+*.rc       text eol=lf
+*.manifest text eol=lf
 
 # Binary assets.
 *.ico  binary

@@ -20,6 +20,9 @@ CMakeUserPresets.json
 # clangd cache
 .cache/
 
+# Python bytecode from the build scripts
+__pycache__/
+
 # OS clutter
 Thumbs.db
 Desktop.ini
