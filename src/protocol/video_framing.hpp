@@ -49,6 +49,10 @@ public:
     /// Packets ignored so far (malformed, duplicate, stale): a health statistic.
     [[nodiscard]] std::uint64_t ignored_packets() const noexcept { return m_ignored; }
 
+    /// Packets that never arrived, counted when their frame was abandoned as incomplete (frames
+    /// of which no packet arrived at all are not counted): a measure of network loss.
+    [[nodiscard]] std::uint64_t lost_packets() const noexcept { return m_lost; }
+
 private:
     struct PartialFrame {
         VideoPacketHeader header;
@@ -59,10 +63,12 @@ private:
 
     [[nodiscard]] bool is_stale(std::uint32_t frame_number) const noexcept;
     [[nodiscard]] PartialFrame* find_or_create(const VideoPacketHeader& header);
+    void count_abandoned(const PartialFrame& frame) noexcept;
 
     std::vector<PartialFrame> m_partial;
     std::optional<std::uint32_t> m_last_delivered;
     std::uint64_t m_ignored = 0;
+    std::uint64_t m_lost = 0;
 };
 
 } // namespace viewport::protocol

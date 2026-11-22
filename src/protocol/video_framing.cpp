@@ -64,6 +64,10 @@ packetize_frame(const FrameInfo& info, std::span<const std::byte> encoded) {
     return packets;
 }
 
+void FrameReassembler::count_abandoned(const PartialFrame& frame) noexcept {
+    m_lost += frame.header.packet_count - frame.received_count;
+}
+
 bool FrameReassembler::is_stale(std::uint32_t frame_number) const noexcept {
     return m_last_delivered.has_value() && !is_newer(frame_number, *m_last_delivered);
 }
@@ -85,6 +89,7 @@ FrameReassembler::PartialFrame* FrameReassembler::find_or_create(const VideoPack
         if (!is_newer(header.frame_number, oldest->header.frame_number)) {
             return nullptr; // older than everything we are already assembling
         }
+        count_abandoned(*oldest);
         m_partial.erase(oldest);
     }
 
@@ -132,8 +137,14 @@ std::optional<AssembledFrame> FrameReassembler::add(std::span<const std::byte> p
     };
     m_last_delivered = number;
     // This frame and every older one are done: delivered, or now too late to be useful.
-    std::erase_if(m_partial, [number](const PartialFrame& partial) {
-        return !is_newer(partial.header.frame_number, number);
+    std::erase_if(m_partial, [this, number](const PartialFrame& partial) {
+        if (is_newer(partial.header.frame_number, number)) {
+            return false;
+        }
+        if (partial.header.frame_number != number) {
+            count_abandoned(partial);
+        }
+        return true;
     });
     return assembled;
 }

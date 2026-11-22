@@ -83,9 +83,13 @@ TEST(VideoFramingTest, NewerFrameMakesAnIncompleteOlderFrameObsolete) {
     ASSERT_TRUE(newer.has_value());
     EXPECT_EQ(newer->info.frame_number, 11U);
 
+    // Frame 10 was abandoned with 1 of its 4 packets: the other 3 count as lost.
+    EXPECT_EQ(reassembler.lost_packets(), 3U);
+
     for (std::size_t index = 1; index < old_packets.size(); ++index) {
         EXPECT_FALSE(reassembler.add(old_packets.at(index)).has_value()); // late: ignored
     }
+    EXPECT_EQ(reassembler.lost_packets(), 3U);
 }
 
 TEST(VideoFramingTest, SkippedFramesAreCounted) {
@@ -132,6 +136,18 @@ TEST(VideoFramingTest, OnlyAFewFramesAreAssembledAtOnce) {
     const auto second = packetize_frame(info_for(2), frame_bytes(3000, 2));
     EXPECT_FALSE(reassembler.add(second.at(1)).has_value());
     EXPECT_TRUE(reassembler.add(second.at(2)).has_value());
+    // Only frame 1 was abandoned (2 of its 3 packets missing); 3..5 are newer and still open.
+    EXPECT_EQ(reassembler.lost_packets(), 2U);
+}
+
+TEST(VideoFramingTest, CompleteFramesLoseNothing) {
+    FrameReassembler reassembler;
+    for (std::uint32_t number = 1; number <= 3; ++number) {
+        for (const auto& packet : packetize_frame(info_for(number), frame_bytes(3000, number))) {
+            static_cast<void>(reassembler.add(packet));
+        }
+    }
+    EXPECT_EQ(reassembler.lost_packets(), 0U);
 }
 
 TEST(VideoFramingTest, EmptyOrOversizedFramesAreNotPacketized) {
