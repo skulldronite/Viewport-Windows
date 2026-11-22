@@ -26,13 +26,6 @@ target_sources(
         video/video_renderer.hpp
 )
 
-foreach(debug_option VIEWPORT_DEBUG_SOFTWARE_DECODE VIEWPORT_DEBUG_BLT_PRESENT)
-    if(${debug_option})
-        message(WARNING "${debug_option} is ON: debugging build of the client")
-        target_compile_definitions(viewport_client_video PRIVATE ${debug_option})
-    endif()
-endforeach()
-
 # FFmpeg's decoders (LGPL, static, from vcpkg with only libavcodec and libavutil built).
 find_package(FFMPEG REQUIRED)
 target_include_directories(viewport_client_video SYSTEM PRIVATE ${FFMPEG_INCLUDE_DIRS})
@@ -101,11 +94,6 @@ target_link_libraries(
         viewport::ui
         wlanapi
 )
-
-if(VIEWPORT_DEBUG_FORCE_H264)
-    message(WARNING "VIEWPORT_DEBUG_FORCE_H264 is ON: the client always asks for H.264")
-    target_compile_definitions(ViewportClient PRIVATE VIEWPORT_DEBUG_FORCE_H264)
-endif()
 
 # The client never needs administrator rights.
 viewport_add_manifest(ViewportClient DESCRIPTION "Viewport client" LEVEL asInvoker)

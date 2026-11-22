@@ -31,11 +31,6 @@ option(VIEWPORT_BUILD_TESTS "Build the unit tests" ON)
 # Development only: lets the host start without a UAC prompt so its window can be inspected.
 # Firewall changes then fail (and are reported); never use this for real builds.
 option(VIEWPORT_DEV_UNELEVATED_HOST "Development: build the host with asInvoker" OFF)
-# Debugging only: the client asks for H.264 even when it could decode HEVC (to compare codecs on
-# one laptop). Never use this for real builds.
-option(VIEWPORT_DEBUG_FORCE_H264 "Debugging: the client always asks for H.264" OFF)
-option(VIEWPORT_DEBUG_SOFTWARE_DECODE "Debugging: the client decodes on the CPU" OFF)
-option(VIEWPORT_DEBUG_BLT_PRESENT "Debugging: the client uses the legacy blt swap chain" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(CompilerOptions)

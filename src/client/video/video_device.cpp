@@ -26,13 +26,6 @@ namespace viewport::client {
 
 namespace {
 
-#ifdef VIEWPORT_DEBUG_SOFTWARE_DECODE
-/// Debugging build (see VIEWPORT_DEBUG_SOFTWARE_DECODE): decode on the processor on every GPU.
-constexpr bool k_debug_software_decode = true;
-#else
-constexpr bool k_debug_software_decode = false;
-#endif
-
 [[nodiscard]] bool supports_nv12(ID3D11VideoDevice& video, const GUID& profile) {
     const UINT count = video.GetVideoDecoderProfileCount();
     for (UINT index = 0; index < count; ++index) {
@@ -119,12 +112,6 @@ Result<VideoDevice> create_video_device() {
     }
     describe_adapter(result);
     result.decoder = choose_decoder(result.vendor_id, result.device_id);
-    if (k_debug_software_decode) {
-        result.decoder = DecoderChoice{
-            .kind = DecoderKind::Software,
-            .reason = "debugging build (VIEWPORT_DEBUG_SOFTWARE_DECODE)",
-        };
-    }
     log::info(
         "video device {} [{:04X}:{:04X}] (driver {}): H.264 decode {}, HEVC Main decode {}, "
         "decoding on the {}",

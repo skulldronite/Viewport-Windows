@@ -18,7 +18,6 @@
 #include "client/video/video_decoder.hpp"
 #include "client/video/video_device.hpp"
 #include "common/error.hpp"
-#include "common/log.hpp"
 
 // Bytecode generated at build time by cmake/Shaders.cmake.
 #include "g_fullscreen_vs.h"
@@ -30,13 +29,6 @@ namespace {
 
 constexpr UINT k_buffer_count = 2;
 
-#ifdef VIEWPORT_DEBUG_BLT_PRESENT
-/// Debugging build (see VIEWPORT_DEBUG_BLT_PRESENT): the legacy bit-block-transfer swap chain
-/// instead of the flip model, to rule out an old driver's flip-model presentation.
-constexpr bool k_blt_present = true;
-#else
-constexpr bool k_blt_present = false;
-#endif
 constexpr std::array k_black{0.0F, 0.0F, 0.0F, 1.0F};
 /// Half a luma texel; the last chroma texel centre is a whole luma texel in from the edge.
 constexpr float k_half_texel = 0.5F;
@@ -111,14 +103,6 @@ Status VideoRenderer::create_swap_chain(const VideoDevice& device, HWND window) 
     description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     description.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
     description.Flags = m_swap_flags;
-    if (k_blt_present) {
-        m_tearing_supported = false;
-        m_swap_flags = 0;
-        description.Flags = 0;
-        description.BufferCount = 1;
-        description.Scaling = DXGI_SCALING_STRETCH;
-        description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
-    }
 
     wil::com_ptr_nothrow<IDXGISwapChain1> swap_chain;
     HRESULT result = factory->CreateSwapChainForHwnd(
@@ -131,14 +115,6 @@ Status VideoRenderer::create_swap_chain(const VideoDevice& device, HWND window) 
     m_swap_chain = swap_chain.try_query<IDXGISwapChain2>();
     if (!m_swap_chain) {
         return make_unexpected(ErrorKind::Unsupported, "DXGI 1.3 is required");
-    }
-    if (k_blt_present) {
-        // No waitable object without the flip model: limit queued frames on the device instead.
-        if (const auto dxgi = device.device.try_query<IDXGIDevice1>()) {
-            dxgi->SetMaximumFrameLatency(1);
-        }
-        log::warning("presenting with the legacy blt swap chain (debugging build)");
-        return create_back_buffer_view();
     }
     result = m_swap_chain->SetMaximumFrameLatency(1);
     if (FAILED(result)) {
@@ -204,9 +180,6 @@ Status VideoRenderer::create_back_buffer_view() {
 }
 
 bool VideoRenderer::wait_until_ready(std::chrono::milliseconds timeout) const noexcept {
-    if (!m_frame_ready) {
-        return true; // legacy swap chain: Present itself waits for the device's frame latency
-    }
     const auto wait =
         static_cast<DWORD>(std::max<std::chrono::milliseconds::rep>(timeout.count(), 0));
     return WaitForSingleObjectEx(m_frame_ready.get(), wait, TRUE) == WAIT_OBJECT_0;
