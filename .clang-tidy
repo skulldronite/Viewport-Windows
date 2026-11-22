@@ -75,5 +75,8 @@ CheckOptions:
   misc-const-correctness.AnalyzeValues: true
   misc-const-correctness.WarnPointersAsValues: false
   bugprone-unchecked-optional-access.IgnoreSmartPointerDereference: false
+  # Win32 APIs that take an explicit length alongside the pointer (no terminator needed).
+  bugprone-suspicious-stringview-data-usage.AllowedCallees: >-
+    ::WideCharToMultiByte;::MultiByteToWideChar
   performance-unnecessary-value-param.AllowedTypes: "std::span;std::string_view;std::wstring_view"
 ...

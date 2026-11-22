@@ -16,3 +16,9 @@ function(viewport_add_test name)
     )
     gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST)
 endfunction()
+
+viewport_add_test(
+    viewport_common_tests
+    SOURCES common/error_test.cpp common/text_test.cpp
+    LIBRARIES viewport::common
+)

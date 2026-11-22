@@ -1,0 +1,12 @@
+# Test-only relaxations. GoogleTest's TEST/ASSERT macros expand to globals, gotos and owning raw
+# pointers, and tests legitimately use literal values; everything else stays as strict as src/.
+---
+InheritParentConfig: true
+Checks: >
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-avoid-goto,
+  -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-special-member-functions,
+  -readability-magic-numbers,
+  -readability-function-cognitive-complexity
+...
