@@ -12,6 +12,15 @@ CMakeLists.txt text eol=lf
 *.yaml text eol=lf
 *.yml  text eol=lf
 *.md   text eol=lf
+*.py   text eol=lf
+*.hlsl text eol=lf
+*.in   text eol=lf
+.clang-format  text eol=lf
+.clang-tidy    text eol=lf
+.editorconfig  text eol=lf
+.gersemirc     text eol=lf
+.gitattributes text eol=lf
+.gitignore     text eol=lf
 
 # Windows-only files that tooling expects with CRLF.
 *.bat  text eol=crlf
