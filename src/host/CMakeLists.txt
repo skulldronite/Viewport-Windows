@@ -28,9 +28,32 @@ target_sources(
         video/desktop_duplicator.hpp
         video/gpu_device.cpp
         video/gpu_device.hpp
+        video/nv12_converter.cpp
+        video/nv12_converter.hpp
 )
 
 target_link_libraries(viewport_host_video PUBLIC viewport::host_broker d3d11 dxgi)
+
+viewport_add_shader(
+    viewport_host_video
+    SOURCE video/shaders/fullscreen_vs.hlsl
+    PROFILE vs_5_0
+    VARIABLE g_fullscreen_vs
+)
+viewport_add_shader(
+    viewport_host_video
+    SOURCE video/shaders/nv12_luma_ps.hlsl
+    PROFILE ps_5_0
+    VARIABLE g_nv12_luma_ps
+    DEPENDS video/shaders/nv12_common.hlsli
+)
+viewport_add_shader(
+    viewport_host_video
+    SOURCE video/shaders/nv12_chroma_ps.hlsl
+    PROFILE ps_5_0
+    VARIABLE g_nv12_chroma_ps
+    DEPENDS video/shaders/nv12_common.hlsli
+)
 
 add_executable(ViewportHost WIN32)
 

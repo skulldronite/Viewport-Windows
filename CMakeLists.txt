@@ -35,6 +35,7 @@ option(VIEWPORT_DEV_UNELEVATED_HOST "Development: build the host with asInvoker"
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(CompilerOptions)
 include(Manifest)
+include(Shaders)
 include(VersionResource)
 
 add_subdirectory(src)
