@@ -42,6 +42,7 @@ viewport_add_test(
         crypto/cpace_test.cpp
         crypto/pin_test.cpp
         crypto/replay_window_test.cpp
+        crypto/secure_channel_test.cpp
         crypto/sodium_test.cpp
-    LIBRARIES viewport::crypto
+    LIBRARIES viewport::crypto viewport::protocol
 )

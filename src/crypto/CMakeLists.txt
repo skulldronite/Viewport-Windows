@@ -13,8 +13,14 @@ target_sources(
         replay_window.cpp
         replay_window.hpp
         secret.hpp
+        secure_channel.cpp
+        secure_channel.hpp
         sodium.cpp
         sodium.hpp
 )
 
-target_link_libraries(viewport_crypto PUBLIC viewport::common PRIVATE unofficial-sodium::sodium)
+target_link_libraries(
+    viewport_crypto
+    PUBLIC viewport::common
+    PRIVATE viewport::protocol unofficial-sodium::sodium
+)
