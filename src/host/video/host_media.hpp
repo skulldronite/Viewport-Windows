@@ -36,11 +36,15 @@ namespace viewport::host {
 
 class HostMedia {
 public:
-    /// Receives each client input event once, in order, on the receiver thread.
-    using InputHandler = std::function<void(std::span<const protocol::InputEvent>)>;
+    struct Handlers {
+        /// Each client input event once, in order, on the receiver thread.
+        std::function<void(std::span<const protocol::InputEvent>)> input;
+        /// Mouse pointer changes while video runs, on the streamer thread.
+        PointerSink pointer;
+    };
 
     [[nodiscard]] static Result<std::unique_ptr<HostMedia>>
-    start(net::BindScope scope, std::uint16_t port, InputHandler on_input);
+    start(net::BindScope scope, std::uint16_t port, Handlers handlers);
 
     HostMedia(const HostMedia&) = delete;
     HostMedia& operator=(const HostMedia&) = delete;
@@ -65,7 +69,7 @@ public:
     [[nodiscard]] std::uint16_t port() const noexcept { return m_socket.port(); }
 
 private:
-    HostMedia(net::UdpSocket socket, InputHandler on_input);
+    HostMedia(net::UdpSocket socket, Handlers handlers);
 
     void receive_loop(const std::stop_token& stop);
     void handle_datagram(const net::Endpoint& from, std::span<const std::byte> datagram);
@@ -75,7 +79,7 @@ private:
     void stop_video();
 
     net::UdpSocket m_socket;
-    InputHandler m_on_input;
+    Handlers m_handlers;
 
     std::mutex m_receive_mutex; ///< Guards the fields below (receiver thread side).
     std::optional<net::Ipv4Address> m_client;

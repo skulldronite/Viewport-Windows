@@ -81,6 +81,10 @@ public:
     /// Ends the current session, if any (the "Disconnect" button).
     void disconnect_client() noexcept;
 
+    /// Sends a message to the connected client (e.g. a cursor change). Safe from any thread;
+    /// fails with ErrorKind::Closed when no client is connected.
+    [[nodiscard]] Status send_to_client(const protocol::ControlMessage& message);
+
     [[nodiscard]] std::uint16_t port() const noexcept { return m_listener.port(); }
 
 private:
@@ -117,6 +121,9 @@ private:
     int m_lockouts = 0;
     std::chrono::steady_clock::time_point m_locked_until;
     std::atomic<bool> m_disconnect_requested{false};
+
+    std::mutex m_session_mutex;                 ///< Guards m_active_control.
+    ControlChannel* m_active_control = nullptr; ///< The current session's channel, if any.
 
     std::jthread m_thread; ///< Last member: joined before the others are destroyed.
 };

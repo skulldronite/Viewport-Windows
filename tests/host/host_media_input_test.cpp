@@ -45,9 +45,15 @@ protected:
         ASSERT_TRUE(m_winsock.has_value());
         ASSERT_TRUE(crypto::initialise().has_value());
         auto media = HostMedia::start(
-            net::BindScope::LoopbackOnly, 0, [this](std::span<const protocol::InputEvent> events) {
-                const std::scoped_lock lock{m_mutex};
-                m_applied.insert(m_applied.end(), events.begin(), events.end());
+            net::BindScope::LoopbackOnly,
+            0,
+            HostMedia::Handlers{
+                .input =
+                    [this](std::span<const protocol::InputEvent> events) {
+                        const std::scoped_lock lock{m_mutex};
+                        m_applied.insert(m_applied.end(), events.begin(), events.end());
+                    },
+                .pointer = {},
             }
         );
         ASSERT_TRUE(media.has_value()) << media.error().describe();

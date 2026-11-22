@@ -7,6 +7,8 @@
 // sends nothing; a keyframe request re-encodes the latest image even if nothing changed. Lost
 // capture access (mode change, full-screen exclusive app, secure desktop) is recovered by
 // rebuilding the capture, followed by a keyframe.
+//
+// Mouse pointer changes seen by the capture go to a separate sink, on the streamer thread.
 
 #pragma once
 
@@ -19,6 +21,7 @@
 #include <thread>
 
 #include "common/error.hpp"
+#include "host/video/pointer_shape.hpp"
 #include "protocol/control_messages.hpp"
 #include "protocol/video_framing.hpp"
 
@@ -26,13 +29,15 @@ namespace viewport::host {
 
 /// Receives each encoded frame on the streamer thread. Keep it fast: it sits on the latency path.
 using FrameSink = std::function<void(const protocol::FrameInfo&, std::span<const std::byte>)>;
+/// Receives pointer shape and visibility changes on the streamer thread. May be empty.
+using PointerSink = std::function<void(const PointerUpdate&)>;
 
 class VideoStreamer {
 public:
     /// Starts streaming `stream` (codec, size, rate, bitrate). Returns once the GPU, capture and
     /// encoder are running, or with the reason they could not start.
     [[nodiscard]] static Result<std::unique_ptr<VideoStreamer>>
-    start(const protocol::StreamStarted& stream, FrameSink sink);
+    start(const protocol::StreamStarted& stream, FrameSink sink, PointerSink pointer_sink = {});
 
     VideoStreamer(const VideoStreamer&) = delete;
     VideoStreamer& operator=(const VideoStreamer&) = delete;
@@ -52,13 +57,14 @@ public:
 private:
     class Pipeline;
 
-    VideoStreamer(const protocol::StreamStarted& stream, FrameSink sink);
+    VideoStreamer(const protocol::StreamStarted& stream, FrameSink sink, PointerSink pointer_sink);
 
     void run(const std::stop_token& stop, const std::function<void(Status)>& started);
     void stream_loop(Pipeline& pipeline, const std::stop_token& stop);
 
     protocol::StreamStarted m_stream;
     FrameSink m_sink;
+    PointerSink m_pointer_sink;
     std::atomic<bool> m_keyframe_requested{true};
     std::atomic<std::uint64_t> m_frames_sent{0};
     std::jthread m_thread; ///< Last member: joined before the others are destroyed.

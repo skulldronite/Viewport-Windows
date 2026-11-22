@@ -7,6 +7,7 @@
 #include <wil/resource.h>
 
 #include <array>
+#include <atomic>
 #include <filesystem>
 #include <format>
 #include <memory>
@@ -23,9 +24,11 @@
 #include "host/input/input_injector.hpp"
 #include "host/ui/host_window.hpp"
 #include "host/video/host_media.hpp"
+#include "host/video/pointer_shape.hpp"
 #include "net/endpoint.hpp"
 #include "net/winsock.hpp"
 #include "protocol/constants.hpp"
+#include "protocol/control_messages.hpp"
 #include "session/host_server.hpp"
 #include "ui/controls.hpp"
 
@@ -65,6 +68,21 @@ void start_logging() {
         .width = static_cast<std::uint16_t>(GetSystemMetrics(SM_CXSCREEN)),
         .height = static_cast<std::uint16_t>(GetSystemMetrics(SM_CYSCREEN)),
     };
+}
+
+/// Tells the client how the host's mouse pointer looks now.
+void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
+    if (pointer.shape) {
+        if (auto sent = server.send_to_client(*pointer.shape); !sent) {
+            log::debug("cursor shape not sent: {}", sent.error().describe());
+        }
+    }
+    if (pointer.visible) {
+        const protocol::CursorVisibility visibility{.visible = *pointer.visible};
+        if (auto sent = server.send_to_client(visibility); !sent) {
+            log::debug("cursor visibility not sent: {}", sent.error().describe());
+        }
+    }
 }
 
 [[nodiscard]] int run_message_loop(HWND window) {
@@ -123,20 +141,21 @@ int run_broker(int show_command) {
         net::local_ipv4_addresses().value_or(std::vector<net::LocalAddress>{})
     );
 
-    // The window must outlive the server: the server's callbacks update it.
-    session::HostServer* server_ref = nullptr;
+    // The window must outlive the server: the server's callbacks update it. Atomic: the pointer
+    // sink reads it on the streamer thread.
+    std::atomic<session::HostServer*> server_ref{nullptr};
     auto window = HostWindow::create(
         HostWindow::Actions{
             .new_pin =
                 [&server_ref] {
-                    if (server_ref != nullptr) {
-                        server_ref->new_pin();
+                    if (auto* const server = server_ref.load(); server != nullptr) {
+                        server->new_pin();
                     }
                 },
             .disconnect =
                 [&server_ref] {
-                    if (server_ref != nullptr) {
-                        server_ref->disconnect_client();
+                    if (auto* const server = server_ref.load(); server != nullptr) {
+                        server->disconnect_client();
                     }
                 },
         },
@@ -155,8 +174,19 @@ int run_broker(int show_command) {
     // Video and other datagrams. Declared before the server, so it outlives the server's
     // callbacks that drive it.
     auto media = HostMedia::start(
-        scope, protocol::k_default_port, [&injector](std::span<const protocol::InputEvent> input) {
-            injector.apply(input);
+        scope,
+        protocol::k_default_port,
+        HostMedia::Handlers{
+            .input =
+                [&injector](std::span<const protocol::InputEvent> input) { injector.apply(input); },
+            // The streamer runs only during a session, which the server ends (and the streamer
+            // with it) before it is destroyed, so the server outlives every call.
+            .pointer =
+                [&server_ref](const PointerUpdate& pointer) {
+                    if (auto* const server = server_ref.load(); server != nullptr) {
+                        send_pointer(*server, pointer);
+                    }
+                },
         }
     );
     if (!media) {
@@ -206,13 +236,13 @@ int run_broker(int show_command) {
         ui::show_error(view.handle(), k_title, server.error().describe());
         return 1;
     }
-    server_ref = server->get();
+    server_ref.store(server->get());
     view.show_pin((*server)->pin());
 
     view.show(show_command);
     const int exit_code = run_message_loop(view.handle());
 
-    server_ref = nullptr;
+    server_ref.store(nullptr);
     server->reset(); // stops the network thread before the window object goes away
     log::info("Viewport Host stopped");
     log::stop_file_logging();

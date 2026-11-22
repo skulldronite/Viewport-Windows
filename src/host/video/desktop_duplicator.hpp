@@ -3,6 +3,10 @@
 // Each new desktop image is copied into a texture owned by this object and the duplication frame
 // is released immediately, so Windows is never held waiting for us. The copy can be read by
 // shaders. Desktop Duplication delivers an image only when something changed.
+//
+// The mouse pointer is not part of the image. Its shape and visibility are collected from the
+// same frames and handed out through take_pointer_update(); the first report of a new duplicator
+// always includes visibility, so a client learns the pointer state after every rebuild.
 
 #pragma once
 
@@ -12,11 +16,16 @@
 #include <wil/com.h>
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <utility>
+#include <vector>
 
 #include "common/error.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/video/gpu_device.hpp"
+#include "host/video/pointer_shape.hpp"
 
 namespace viewport::host {
 
@@ -36,13 +45,24 @@ public:
 
     [[nodiscard]] SourceSize size() const noexcept { return m_size; }
 
+    /// Pointer changes seen by acquire() since the last call.
+    [[nodiscard]] PointerUpdate take_pointer_update() noexcept {
+        return std::exchange(m_pointer, {});
+    }
+
 private:
     DesktopDuplicator() = default;
+
+    void collect_pointer(const DXGI_OUTDUPL_FRAME_INFO& info);
 
     wil::com_ptr_nothrow<ID3D11DeviceContext> m_context;
     wil::com_ptr_nothrow<IDXGIOutputDuplication> m_duplication;
     wil::com_ptr_nothrow<ID3D11Texture2D> m_image;
     SourceSize m_size;
+
+    PointerUpdate m_pointer;                 ///< Not yet taken.
+    std::optional<bool> m_pointer_visible;   ///< As last reported.
+    std::vector<std::byte> m_pointer_buffer; ///< Reused for shape data.
 };
 
 } // namespace viewport::host

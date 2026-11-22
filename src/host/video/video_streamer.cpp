@@ -108,6 +108,10 @@ public:
 
     [[nodiscard]] bool has_image() const noexcept { return m_has_image; }
 
+    [[nodiscard]] PointerUpdate take_pointer_update() noexcept {
+        return m_duplicator ? m_duplicator->take_pointer_update() : PointerUpdate{};
+    }
+
     [[nodiscard]] Result<EncodedFrame> encode(bool keyframe) {
         if (!m_duplicator || !m_converter || !m_encoder) {
             return make_unexpected(ErrorKind::Closed, "the video pipeline is not running");
@@ -135,16 +139,21 @@ private:
     bool m_has_image = false;
 };
 
-VideoStreamer::VideoStreamer(const protocol::StreamStarted& stream, FrameSink sink)
-    : m_stream{stream}, m_sink{std::move(sink)} {}
+VideoStreamer::VideoStreamer(
+    const protocol::StreamStarted& stream, FrameSink sink, PointerSink pointer_sink
+)
+    : m_stream{stream}, m_sink{std::move(sink)}, m_pointer_sink{std::move(pointer_sink)} {}
 
-Result<std::unique_ptr<VideoStreamer>>
-VideoStreamer::start(const protocol::StreamStarted& stream, FrameSink sink) {
+Result<std::unique_ptr<VideoStreamer>> VideoStreamer::start(
+    const protocol::StreamStarted& stream, FrameSink sink, PointerSink pointer_sink
+) {
     if (stream.frame_rate == 0 || !sink) {
         return make_unexpected(ErrorKind::InvalidArgument, "invalid stream or sink");
     }
     // Private constructor, so std::make_unique cannot be used.
-    std::unique_ptr<VideoStreamer> streamer{new VideoStreamer{stream, std::move(sink)}};
+    std::unique_ptr<VideoStreamer> streamer{
+        new VideoStreamer{stream, std::move(sink), std::move(pointer_sink)}
+    };
     std::promise<Status> started;
     auto outcome = started.get_future();
     streamer->m_thread = std::jthread{
@@ -199,6 +208,10 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
             m_keyframe_requested.store(true, std::memory_order_release);
             image_pending = false;
             continue;
+        }
+        if (const auto pointer = pipeline.take_pointer_update();
+            !pointer.empty() && m_pointer_sink) {
+            m_pointer_sink(pointer);
         }
         if (*captured) {
             image_time_us = monotonic_microseconds();

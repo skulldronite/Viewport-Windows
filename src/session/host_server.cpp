@@ -142,6 +142,14 @@ void HostServer::new_pin() {
     rotate_pin();
 }
 
+Status HostServer::send_to_client(const protocol::ControlMessage& message) {
+    const std::scoped_lock lock{m_session_mutex};
+    if (m_active_control == nullptr) {
+        return make_unexpected(ErrorKind::Closed, "no client is connected");
+    }
+    return m_active_control->send(message);
+}
+
 void HostServer::disconnect_client() noexcept {
     m_disconnect_requested.store(true, std::memory_order_release);
 }
@@ -196,6 +204,10 @@ void HostServer::run_session(
 ) {
     ControlChannel& control = *session.control;
     const net::Endpoint peer = control.peer();
+    {
+        const std::scoped_lock lock{m_session_mutex};
+        m_active_control = &control;
+    }
     log::info("client {} connected", net::to_string(peer));
     if (m_events.client_connected) {
         m_events.client_connected(
@@ -239,6 +251,10 @@ void HostServer::run_session(
         }
     }
 
+    {
+        const std::scoped_lock lock{m_session_mutex};
+        m_active_control = nullptr; // waits for a send in progress on another thread
+    }
     control.close();
     log::info("client {} disconnected: {}", net::to_string(peer), reason);
     notify(m_events.client_disconnected, reason);

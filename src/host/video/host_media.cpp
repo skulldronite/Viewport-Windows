@@ -42,11 +42,11 @@ constexpr auto k_input_ack = static_cast<std::uint8_t>(protocol::DatagramType::I
 
 } // namespace
 
-HostMedia::HostMedia(net::UdpSocket socket, InputHandler on_input)
-    : m_socket{std::move(socket)}, m_on_input{std::move(on_input)} {}
+HostMedia::HostMedia(net::UdpSocket socket, Handlers handlers)
+    : m_socket{std::move(socket)}, m_handlers{std::move(handlers)} {}
 
 Result<std::unique_ptr<HostMedia>>
-HostMedia::start(net::BindScope scope, std::uint16_t port, InputHandler on_input) {
+HostMedia::start(net::BindScope scope, std::uint16_t port, Handlers handlers) {
     auto socket = net::UdpSocket::bind(scope, port);
     if (!socket) {
         return std::unexpected{std::move(socket.error())};
@@ -56,7 +56,7 @@ HostMedia::start(net::BindScope scope, std::uint16_t port, InputHandler on_input
         log::warning("could not enlarge UDP buffers: {}", sized.error().describe());
     }
     // Private constructor, so std::make_unique cannot be used.
-    std::unique_ptr<HostMedia> media{new HostMedia{std::move(*socket), std::move(on_input)}};
+    std::unique_ptr<HostMedia> media{new HostMedia{std::move(*socket), std::move(handlers)}};
     media->m_receiver =
         std::jthread{[raw = media.get()](const std::stop_token& stop) { raw->receive_loop(stop); }};
     return media;
@@ -90,9 +90,11 @@ void HostMedia::begin_session(
 
 Status HostMedia::start_video(const protocol::StreamStarted& stream) {
     stop_video();
-    auto streamer = VideoStreamer::start(stream, [this](const auto& info, auto encoded) {
-        send_frame(info, encoded);
-    });
+    auto streamer = VideoStreamer::start(
+        stream,
+        [this](const auto& info, auto encoded) { send_frame(info, encoded); },
+        m_handlers.pointer
+    );
     if (!streamer) {
         return std::unexpected{std::move(streamer.error())};
     }
@@ -197,8 +199,8 @@ void HostMedia::handle_input(const net::Endpoint& from, std::span<const std::byt
         }
         const auto fresh = m_inbox->accept(*packet);
         ack = m_inbox->acknowledgement();
-        if (!fresh.empty() && m_on_input) {
-            m_on_input(fresh);
+        if (!fresh.empty() && m_handlers.input) {
+            m_handlers.input(fresh);
         }
     }
 

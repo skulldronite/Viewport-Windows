@@ -15,6 +15,7 @@
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "host/video/gpu_device.hpp"
+#include "host/video/pointer_shape.hpp"
 
 namespace viewport::host {
 
@@ -106,6 +107,8 @@ Result<bool> DesktopDuplicator::acquire(std::chrono::milliseconds timeout) {
         return std::unexpected{hresult_error("AcquireNextFrame", result)};
     }
 
+    collect_pointer(info);
+
     // LastPresentTime is zero when only the mouse pointer changed: no new image to copy.
     const bool image_changed = info.LastPresentTime.QuadPart != 0;
     if (image_changed) {
@@ -115,6 +118,38 @@ Result<bool> DesktopDuplicator::acquire(std::chrono::milliseconds timeout) {
     }
     m_duplication->ReleaseFrame();
     return image_changed;
+}
+
+void DesktopDuplicator::collect_pointer(const DXGI_OUTDUPL_FRAME_INFO& info) {
+    // LastMouseUpdateTime is zero when the frame says nothing about the pointer.
+    if (info.LastMouseUpdateTime.QuadPart != 0) {
+        const bool visible = info.PointerPosition.Visible != FALSE;
+        if (m_pointer_visible != visible) {
+            m_pointer_visible = visible;
+            m_pointer.visible = visible;
+        }
+    }
+    if (info.PointerShapeBufferSize == 0) {
+        return; // the shape did not change
+    }
+    m_pointer_buffer.resize(info.PointerShapeBufferSize);
+    UINT required = 0;
+    DXGI_OUTDUPL_POINTER_SHAPE_INFO shape{};
+    const HRESULT result = m_duplication->GetFramePointerShape(
+        static_cast<UINT>(m_pointer_buffer.size()), m_pointer_buffer.data(), &required, &shape
+    );
+    if (FAILED(result)) {
+        log::debug(
+            "pointer shape unavailable: {}",
+            hresult_error("GetFramePointerShape", result).describe()
+        );
+        return;
+    }
+    if (auto converted = to_cursor_shape(shape, m_pointer_buffer)) {
+        m_pointer.shape = std::move(*converted);
+    } else {
+        log::debug("pointer shape of type {} ignored", shape.Type);
+    }
 }
 
 } // namespace viewport::host
