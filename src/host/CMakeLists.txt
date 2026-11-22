@@ -89,6 +89,7 @@ target_link_libraries(
     PRIVATE
         viewport::options
         viewport::host_broker
+        viewport::host_input
         viewport::host_video
         viewport::session
         viewport::ui

@@ -5,12 +5,16 @@
 // decryption and is ignored, so nobody can redirect the stream. When the client's endpoint first
 // registers, a keyframe is requested so the picture appears at once.
 //
+// Input datagrams from the client are sequenced by an InputInbox (each event applied once, in
+// order), handed to the input handler on the receiver thread, and acknowledged at once.
+//
 // Sending (streamer thread) and receiving (receiver thread) use separate locks, so a keyframe
 // burst never delays incoming datagrams.
 
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -24,14 +28,19 @@
 #include "net/endpoint.hpp"
 #include "net/udp.hpp"
 #include "protocol/control_messages.hpp"
+#include "protocol/input_events.hpp"
+#include "protocol/input_sequencing.hpp"
 #include "protocol/video_framing.hpp"
 
 namespace viewport::host {
 
 class HostMedia {
 public:
+    /// Receives each client input event once, in order, on the receiver thread.
+    using InputHandler = std::function<void(std::span<const protocol::InputEvent>)>;
+
     [[nodiscard]] static Result<std::unique_ptr<HostMedia>>
-    start(net::BindScope scope, std::uint16_t port);
+    start(net::BindScope scope, std::uint16_t port, InputHandler on_input);
 
     HostMedia(const HostMedia&) = delete;
     HostMedia& operator=(const HostMedia&) = delete;
@@ -49,24 +58,33 @@ public:
 
     void request_keyframe() noexcept;
 
-    /// Stops video and forgets the session's keys and endpoint.
+    /// Stops video and forgets the session's keys and endpoint. On return the input handler is
+    /// not running and will not be called for this session again.
     void end_session();
 
     [[nodiscard]] std::uint16_t port() const noexcept { return m_socket.port(); }
 
 private:
-    explicit HostMedia(net::UdpSocket socket);
+    HostMedia(net::UdpSocket socket, InputHandler on_input);
 
     void receive_loop(const std::stop_token& stop);
     void handle_datagram(const net::Endpoint& from, std::span<const std::byte> datagram);
+    void register_endpoint(const net::Endpoint& from);
+    void handle_input(const net::Endpoint& from, std::span<const std::byte> payload);
     void send_frame(const protocol::FrameInfo& info, std::span<const std::byte> encoded);
     void stop_video();
 
     net::UdpSocket m_socket;
+    InputHandler m_on_input;
 
     std::mutex m_receive_mutex; ///< Guards the fields below (receiver thread side).
     std::optional<net::Ipv4Address> m_client;
     std::optional<crypto::DatagramOpener> m_opener;
+
+    /// Guards m_inbox and is held while the input handler runs, so once end_session() returns
+    /// no event of the old session can still be injected (it would undo a release_all()).
+    std::mutex m_input_mutex;
+    std::optional<protocol::InputInbox> m_inbox;
 
     std::mutex m_send_mutex; ///< Guards the fields below (streamer thread side).
     std::optional<crypto::DatagramSealer> m_sealer;

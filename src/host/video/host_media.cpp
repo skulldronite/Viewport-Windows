@@ -22,6 +22,9 @@
 #include "net/udp.hpp"
 #include "protocol/constants.hpp"
 #include "protocol/datagram.hpp"
+#include "protocol/input_events.hpp"
+#include "protocol/input_packet.hpp"
+#include "protocol/input_sequencing.hpp"
 #include "protocol/video_framing.hpp"
 
 namespace viewport::host {
@@ -34,12 +37,16 @@ constexpr int k_receive_buffer_bytes = 1024 * 1024;
 
 constexpr auto k_video = static_cast<std::uint8_t>(protocol::DatagramType::Video);
 constexpr auto k_hello = static_cast<std::uint8_t>(protocol::DatagramType::Hello);
+constexpr auto k_input = static_cast<std::uint8_t>(protocol::DatagramType::Input);
+constexpr auto k_input_ack = static_cast<std::uint8_t>(protocol::DatagramType::InputAck);
 
 } // namespace
 
-HostMedia::HostMedia(net::UdpSocket socket) : m_socket{std::move(socket)} {}
+HostMedia::HostMedia(net::UdpSocket socket, InputHandler on_input)
+    : m_socket{std::move(socket)}, m_on_input{std::move(on_input)} {}
 
-Result<std::unique_ptr<HostMedia>> HostMedia::start(net::BindScope scope, std::uint16_t port) {
+Result<std::unique_ptr<HostMedia>>
+HostMedia::start(net::BindScope scope, std::uint16_t port, InputHandler on_input) {
     auto socket = net::UdpSocket::bind(scope, port);
     if (!socket) {
         return std::unexpected{std::move(socket.error())};
@@ -49,7 +56,7 @@ Result<std::unique_ptr<HostMedia>> HostMedia::start(net::BindScope scope, std::u
         log::warning("could not enlarge UDP buffers: {}", sized.error().describe());
     }
     // Private constructor, so std::make_unique cannot be used.
-    std::unique_ptr<HostMedia> media{new HostMedia{std::move(*socket)}};
+    std::unique_ptr<HostMedia> media{new HostMedia{std::move(*socket), std::move(on_input)}};
     media->m_receiver =
         std::jthread{[raw = media.get()](const std::stop_token& stop) { raw->receive_loop(stop); }};
     return media;
@@ -71,6 +78,10 @@ void HostMedia::begin_session(
         const std::scoped_lock lock{m_send_mutex};
         m_sealer.emplace(std::move(send_key));
         m_endpoint.reset();
+    }
+    {
+        const std::scoped_lock lock{m_input_mutex};
+        m_inbox.emplace();
     }
     const std::scoped_lock lock{m_receive_mutex};
     m_client = client;
@@ -103,6 +114,10 @@ void HostMedia::end_session() {
         const std::scoped_lock lock{m_receive_mutex};
         m_client.reset();
         m_opener.reset();
+    }
+    {
+        const std::scoped_lock lock{m_input_mutex};
+        m_inbox.reset();
     }
     const std::scoped_lock lock{m_send_mutex};
     m_sealer.reset();
@@ -143,10 +158,17 @@ void HostMedia::handle_datagram(const net::Endpoint& from, std::span<const std::
         }
         opened = m_opener->open(datagram);
     }
-    if (!opened || opened->type != k_hello) {
-        return; // forged, replayed, or (until input exists) not something we handle
+    if (!opened) {
+        return; // forged or replayed
     }
+    if (opened->type == k_hello) {
+        register_endpoint(from);
+    } else if (opened->type == k_input) {
+        handle_input(from, opened->payload);
+    }
+}
 
+void HostMedia::register_endpoint(const net::Endpoint& from) {
     bool newly_registered = false;
     {
         const std::scoped_lock lock{m_send_mutex};
@@ -158,6 +180,41 @@ void HostMedia::handle_datagram(const net::Endpoint& from, std::span<const std::
     if (newly_registered) {
         log::info("client media endpoint {}", net::to_string(from));
         request_keyframe(); // so the first picture does not wait for a desktop change
+    }
+}
+
+void HostMedia::handle_input(const net::Endpoint& from, std::span<const std::byte> payload) {
+    const auto packet = protocol::decode_input_packet(payload);
+    if (!packet) {
+        log::debug("malformed input datagram ignored");
+        return;
+    }
+    protocol::InputAck ack{};
+    {
+        const std::scoped_lock lock{m_input_mutex};
+        if (!m_inbox) {
+            return; // the session ended while this datagram was being opened
+        }
+        const auto fresh = m_inbox->accept(*packet);
+        ack = m_inbox->acknowledgement();
+        if (!fresh.empty() && m_on_input) {
+            m_on_input(fresh);
+        }
+    }
+
+    // Acknowledge every input datagram, even a duplicate: the previous ack may have been lost.
+    const auto encoded = protocol::encode_input_ack(ack);
+    const std::scoped_lock lock{m_send_mutex};
+    if (!m_sealer) {
+        return;
+    }
+    auto sealed = m_sealer->seal(k_input_ack, encoded);
+    if (!sealed) {
+        log::error("could not seal an input acknowledgement: {}", sealed.error().describe());
+        return;
+    }
+    if (auto sent = m_socket.send_to(from, *sealed); !sent) {
+        log::debug("input acknowledgement not sent: {}", sent.error().describe());
     }
 }
 

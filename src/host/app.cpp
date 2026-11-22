@@ -11,6 +11,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "common/log.hpp"
 #include "host/broker/firewall.hpp"
 #include "host/broker/stream_config.hpp"
+#include "host/input/input_injector.hpp"
 #include "host/ui/host_window.hpp"
 #include "host/video/host_media.hpp"
 #include "net/endpoint.hpp"
@@ -148,9 +150,15 @@ int run_broker(int show_command) {
 
     const net::BindScope scope =
         k_development_build ? net::BindScope::LoopbackOnly : net::BindScope::AnyInterface;
+    // Input from the client lands here; declared before the media socket that feeds it.
+    InputInjector injector;
     // Video and other datagrams. Declared before the server, so it outlives the server's
     // callbacks that drive it.
-    auto media = HostMedia::start(scope, protocol::k_default_port);
+    auto media = HostMedia::start(
+        scope, protocol::k_default_port, [&injector](std::span<const protocol::InputEvent> input) {
+            injector.apply(input);
+        }
+    );
     if (!media) {
         ui::show_error(view.handle(), k_title, media.error().describe());
         return 1;
@@ -161,13 +169,17 @@ int run_broker(int show_command) {
     session::HostServerEvents events{
         .pin_changed = [&view](const crypto::Pin& pin) { view.show_pin(pin); },
         .client_connected =
-            [&view, &video](const net::Endpoint& client, session::SessionDatagramKeys keys) {
+            [&view,
+             &video,
+             &injector](const net::Endpoint& client, session::SessionDatagramKeys keys) {
                 video.begin_session(client.address, std::move(keys.send), std::move(keys.receive));
+                injector.release_all(); // nothing held over from an earlier session
                 view.show_connected(client);
             },
         .client_disconnected =
-            [&view, &video](const std::string& reason) {
-                video.end_session();
+            [&view, &video, &injector](const std::string& reason) {
+                video.end_session(); // no further input from this session after this
+                injector.release_all();
                 view.show_disconnected(reason);
             },
         .wrong_pin =

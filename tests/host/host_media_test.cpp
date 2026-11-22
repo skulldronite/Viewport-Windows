@@ -68,7 +68,7 @@ TEST(HostMediaTest, StreamsEncryptedVideoOnlyToTheAuthenticatedClient) {
     ASSERT_TRUE(winsock.has_value());
     ASSERT_TRUE(crypto::initialise().has_value());
 
-    auto media = HostMedia::start(net::BindScope::LoopbackOnly, 0);
+    auto media = HostMedia::start(net::BindScope::LoopbackOnly, 0, {});
     ASSERT_TRUE(media.has_value()) << media.error().describe();
     const auto host_to_client = random_key_bytes();
     const auto client_to_host = random_key_bytes();
