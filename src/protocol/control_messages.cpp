@@ -27,6 +27,14 @@ constexpr std::uint8_t k_known_decoder_bits = k_decodes_h264_bit | k_decodes_hev
 template <typename T>
 using Tag = std::type_identity<T>;
 
+// The largest cursor (type, header fields, colour and mask) must fit one control message.
+constexpr std::size_t k_cursor_header_size = 2 + (4 * sizeof(std::uint16_t)) + 1;
+static_assert(
+    k_cursor_header_size + (std::size_t{k_max_cursor_dimension} * k_max_cursor_dimension * 4U)
+        + (cursor_mask_stride(k_max_cursor_dimension) * k_max_cursor_dimension)
+    <= k_max_control_message_size
+);
+
 // --- Field validation -------------------------------------------------------------------------
 
 [[nodiscard]] constexpr bool valid_dimension(std::uint16_t value) noexcept {
@@ -151,6 +159,20 @@ void write_payload(ByteWriter& writer, const Disconnect& message) {
 
 void write_payload(ByteWriter& /*writer*/, const SecureAttention& /*message*/) {}
 
+void write_payload(ByteWriter& writer, const CursorShape& message) {
+    writer.write(message.width);
+    writer.write(message.height);
+    writer.write(message.hotspot_x);
+    writer.write(message.hotspot_y);
+    writer.write_bool(message.has_alpha);
+    writer.write_bytes(message.color);
+    writer.write_bytes(message.mask);
+}
+
+void write_payload(ByteWriter& writer, const CursorVisibility& message) {
+    writer.write_bool(message.visible);
+}
+
 // --- Payload readers --------------------------------------------------------------------------
 
 [[nodiscard]] std::optional<StreamRequest> read_payload(
@@ -255,6 +277,47 @@ void write_payload(ByteWriter& /*writer*/, const SecureAttention& /*message*/) {
     return SecureAttention{};
 }
 
+[[nodiscard]] std::optional<CursorShape>
+read_payload(ByteReader& reader, Tag<CursorShape> /*tag*/) {
+    const auto width = reader.read<std::uint16_t>();
+    const auto height = reader.read<std::uint16_t>();
+    const auto hotspot_x = reader.read<std::uint16_t>();
+    const auto hotspot_y = reader.read<std::uint16_t>();
+    const auto has_alpha = reader.read_bool();
+    if (!width || !height || !hotspot_x || !hotspot_y || !has_alpha) {
+        return std::nullopt;
+    }
+    const auto fits = [](std::uint16_t side) {
+        return side >= 1 && side <= k_max_cursor_dimension;
+    };
+    if (!fits(*width) || !fits(*height) || *hotspot_x >= *width || *hotspot_y >= *height) {
+        return std::nullopt;
+    }
+    const auto color = reader.read_bytes(std::size_t{*width} * *height * 4U);
+    const auto mask = reader.read_bytes(cursor_mask_stride(*width) * *height);
+    if (!color || !mask) {
+        return std::nullopt;
+    }
+    return CursorShape{
+        .width = *width,
+        .height = *height,
+        .hotspot_x = *hotspot_x,
+        .hotspot_y = *hotspot_y,
+        .has_alpha = *has_alpha,
+        .color = {color->begin(), color->end()},
+        .mask = {mask->begin(), mask->end()},
+    };
+}
+
+[[nodiscard]] std::optional<CursorVisibility>
+read_payload(ByteReader& reader, Tag<CursorVisibility> /*tag*/) {
+    const auto visible = reader.read_bool();
+    if (!visible) {
+        return std::nullopt;
+    }
+    return CursorVisibility{.visible = *visible};
+}
+
 template <typename T>
 [[nodiscard]] std::optional<ControlMessage> decode_as(ByteReader& reader) {
     auto payload = read_payload(reader, Tag<T>{});
@@ -318,6 +381,12 @@ Result<ControlMessage> decode_control_message(std::span<const std::byte> bytes) 
             break;
         case std::to_underlying(MessageType::SecureAttention):
             message = decode_as<SecureAttention>(reader);
+            break;
+        case std::to_underlying(MessageType::CursorShape):
+            message = decode_as<CursorShape>(reader);
+            break;
+        case std::to_underlying(MessageType::CursorVisibility):
+            message = decode_as<CursorVisibility>(reader);
             break;
         default:
             return protocol_error(std::format("unknown control message type 0x{:04X}", *type));

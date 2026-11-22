@@ -43,6 +43,19 @@ namespace {
     };
 }
 
+/// A 3x2 cursor with its hotspot at the bottom right.
+[[nodiscard]] CursorShape small_cursor() {
+    return CursorShape{
+        .width = 3,
+        .height = 2,
+        .hotspot_x = 2,
+        .hotspot_y = 1,
+        .has_alpha = true,
+        .color = std::vector<std::byte>(std::size_t{24}, std::byte{0x7F}), // 3 x 2 x BGRA
+        .mask = std::vector<std::byte>(std::size_t{2}, std::byte{0xE0}),   // 2 rows of 1 byte
+    };
+}
+
 void expect_rejected(std::span<const std::byte> bytes) {
     const auto decoded = decode_control_message(bytes);
     ASSERT_FALSE(decoded.has_value());
@@ -62,6 +75,8 @@ TEST(ControlMessagesTest, EveryMessageRoundTrips) {
         Pong{.sequence = 7, .ping_sent_at_us = 123'456'789, .replied_at_us = 987'654'321},
         Disconnect{.reason = DisconnectReason::HostShuttingDown},
         SecureAttention{},
+        small_cursor(),
+        CursorVisibility{.visible = false},
     };
     for (const auto& message : messages) {
         const auto decoded = decode_control_message(encode_control_message(message));
@@ -172,6 +187,51 @@ TEST(ControlMessagesTest, AcceptsBoundaryValues) {
     request.bitrate_kbps = k_max_bitrate_kbps;
     const auto decoded = decode_control_message(encode_control_message(request));
     ASSERT_TRUE(decoded.has_value()) << decoded.error().describe();
+}
+
+TEST(ControlMessagesTest, LargestCursorFitsAndLargerIsRejected) {
+    CursorShape cursor{
+        .width = k_max_cursor_dimension,
+        .height = k_max_cursor_dimension,
+        .hotspot_x = 0,
+        .hotspot_y = 0,
+        .has_alpha = false,
+        .color = std::vector<std::byte>(
+            std::size_t{k_max_cursor_dimension} * k_max_cursor_dimension * 4
+        ),
+        .mask = std::vector<std::byte>(
+            cursor_mask_stride(k_max_cursor_dimension) * k_max_cursor_dimension
+        ),
+    };
+    const auto bytes = encode_control_message(cursor);
+    EXPECT_LE(bytes.size(), k_max_control_message_size);
+    EXPECT_TRUE(decode_control_message(bytes).has_value());
+
+    cursor.width = k_max_cursor_dimension + 1;
+    cursor.color.resize(std::size_t{cursor.width} * cursor.height * 4);
+    cursor.mask.resize(cursor_mask_stride(cursor.width) * cursor.height);
+    expect_rejected(cursor);
+}
+
+TEST(ControlMessagesTest, RejectsInconsistentCursors) {
+    CursorShape outside = small_cursor();
+    outside.hotspot_x = 3; // past the right edge
+    expect_rejected(outside);
+
+    CursorShape short_color = small_cursor();
+    short_color.color.pop_back();
+    expect_rejected(short_color);
+
+    CursorShape long_mask = small_cursor();
+    long_mask.mask.push_back(std::byte{0}); // shows up as a trailing byte
+    expect_rejected(long_mask);
+
+    CursorShape empty = small_cursor();
+    empty.width = 0;
+    empty.hotspot_x = 0;
+    empty.color.clear();
+    empty.mask.clear();
+    expect_rejected(empty);
 }
 
 } // namespace

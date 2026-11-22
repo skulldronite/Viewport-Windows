@@ -25,6 +25,8 @@ enum class MessageType : std::uint16_t {
     Pong = 0x0005,
     Disconnect = 0x0006,
     SecureAttention = 0x0007,
+    CursorShape = 0x0008,
+    CursorVisibility = 0x0009,
 };
 
 enum class Codec : std::uint8_t {
@@ -116,8 +118,51 @@ struct SecureAttention {
     bool operator==(const SecureAttention&) const = default;
 };
 
-using ControlMessage = std::
-    variant<StreamRequest, StreamStarted, KeyframeRequest, Ping, Pong, Disconnect, SecureAttention>;
+/// Largest cursor sent, per side; the host shrinks bigger ones (large accessibility cursors).
+inline constexpr std::uint16_t k_max_cursor_dimension = 96;
+
+/// Host -> client: the mouse pointer's new shape, in the form Windows cursors take: a 32-bit
+/// colour image plus a 1-bit AND mask. Shown as (screen AND mask) XOR colour unless
+/// `has_alpha`, in which case the colour's alpha blends it and the mask is ignored.
+struct CursorShape {
+    static constexpr MessageType k_type = MessageType::CursorShape;
+
+    std::uint16_t width = 0; ///< 1..k_max_cursor_dimension, as is height.
+    std::uint16_t height = 0;
+    std::uint16_t hotspot_x = 0; ///< Inside the image.
+    std::uint16_t hotspot_y = 0;
+    bool has_alpha = false;
+    std::vector<std::byte> color; ///< BGRA, top row first, width * height * 4 bytes.
+    std::vector<std::byte> mask;  ///< Rows of ceil(width / 8) bytes, top row first, MSB first.
+
+    bool operator==(const CursorShape&) const = default;
+};
+
+/// Host -> client: the mouse pointer was hidden or shown (e.g. while typing in some editors).
+struct CursorVisibility {
+    static constexpr MessageType k_type = MessageType::CursorVisibility;
+
+    bool visible = true;
+
+    bool operator==(const CursorVisibility&) const = default;
+};
+
+/// Bytes in one row of a CursorShape mask.
+[[nodiscard]] constexpr std::size_t cursor_mask_stride(std::uint16_t width) noexcept {
+    constexpr std::size_t k_bits_per_byte = 8;
+    return (std::size_t{width} + k_bits_per_byte - 1) / k_bits_per_byte;
+}
+
+using ControlMessage = std::variant<
+    StreamRequest,
+    StreamStarted,
+    KeyframeRequest,
+    Ping,
+    Pong,
+    Disconnect,
+    SecureAttention,
+    CursorShape,
+    CursorVisibility>;
 
 /// Serialises a message. The message must be valid (as decode_control_message would accept).
 [[nodiscard]] std::vector<std::byte> encode_control_message(const ControlMessage& message);
