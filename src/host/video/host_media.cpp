@@ -1,5 +1,6 @@
 #include "host/video/host_media.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -11,6 +12,7 @@
 #include <stop_token>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "common/clock.hpp"
@@ -204,9 +206,14 @@ void HostMedia::handle_input(const net::Endpoint& from, std::span<const std::byt
         if (!fresh.empty() && m_handlers.input) {
             m_handlers.input(fresh);
             m_input_activity.events.fetch_add(fresh.size(), std::memory_order_relaxed);
-            m_input_activity.last_injected_us.store(
-                monotonic_microseconds(), std::memory_order_relaxed
-            );
+            const bool visible = std::ranges::any_of(fresh, [](const protocol::InputEvent& event) {
+                return !std::holds_alternative<protocol::MouseMove>(event);
+            });
+            if (visible) {
+                m_input_activity.last_injected_us.store(
+                    monotonic_microseconds(), std::memory_order_relaxed
+                );
+            }
         }
     }
 

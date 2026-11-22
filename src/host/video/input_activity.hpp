@@ -10,7 +10,9 @@
 namespace viewport::host {
 
 struct InputActivity {
-    /// Host monotonic time (microseconds) of the latest injection; 0 = none yet.
+    /// Host monotonic time (microseconds) of the latest key, button or wheel injection; 0 = none
+    /// yet. Mouse moves do not count: the pointer is not part of the captured image, so they
+    /// usually change nothing on it.
     std::atomic<std::uint64_t> last_injected_us{0};
     /// Events injected so far.
     std::atomic<std::uint64_t> events{0};

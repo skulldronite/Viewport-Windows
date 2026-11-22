@@ -7,7 +7,10 @@
 // - network: time from a frame's first packet to its last (how long Wi-Fi took to deliver it);
 // - display: gaps between presented frames (judder), and the time from Present until the frame
 //   was actually on screen according to DXGI's frame statistics (the compositor's and the
-//   display's share of the latency).
+//   display's share of the latency);
+// - end to end: from the moment Windows registered a key, click or wheel on this laptop until
+//   the next frame was presented (everything but the display itself), and how long such input
+//   waited in the stream window's message queue before it was sent.
 //
 // Thread-safe; every method takes a short lock.
 
@@ -30,6 +33,9 @@ public:
     void on_input_acknowledged(std::uint64_t waited_us) noexcept;
     void on_frame_assembled(std::uint64_t assembly_us) noexcept;
 
+    // UI thread: a key, click or wheel that Windows registered `queued_us` ago, sent at `now_us`.
+    void on_visible_input(std::uint64_t now_us, std::uint64_t queued_us) noexcept;
+
     // Video thread.
     void on_present(std::uint64_t now_us) noexcept;
     void on_displayed(std::uint64_t present_to_screen_us) noexcept;
@@ -47,6 +53,9 @@ private:
     std::uint64_t m_input_resends = 0;
     SampleSummary m_input_ack_us;
     SampleSummary m_assembly_us;
+    SampleSummary m_queue_us;
+    std::optional<std::uint64_t> m_input_waiting_since; ///< Oldest input not yet answered.
+    SampleSummary m_input_to_present_us;
     std::optional<std::uint64_t> m_last_present_us; ///< Kept across periods.
     SampleSummary m_present_gap_us;
     SampleSummary m_display_us;

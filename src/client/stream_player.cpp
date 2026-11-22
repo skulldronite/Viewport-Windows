@@ -2,12 +2,15 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <format>
 #include <functional>
 #include <memory>
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 
 #include "client/stats_reporter.hpp"
 #include "client/ui/stream_window.hpp"
@@ -42,6 +45,25 @@ namespace {
         return 0;
     }
     return mode.dmDisplayFrequency;
+}
+
+/// Diagnostics: a key, click or wheel (not a mouse move, which rarely changes the picture) starts
+/// the "input to next frame" clock, backdated by the time Windows says the message waited in
+/// this thread's queue. Called while that message is being handled, so GetMessageTime is its.
+void note_visible_input(Diagnostics& diagnostics, std::span<const protocol::InputEvent> events) {
+    const bool visible = std::ranges::any_of(events, [](const protocol::InputEvent& event) {
+        return !std::holds_alternative<protocol::MouseMove>(event);
+    });
+    if (!visible) {
+        return;
+    }
+    // Both are milliseconds of the same tick count; unsigned subtraction survives its wrap.
+    const auto queued_ms =
+        static_cast<DWORD>(GetTickCount()) - static_cast<DWORD>(GetMessageTime());
+    constexpr std::uint64_t k_us_per_ms = 1000;
+    constexpr DWORD k_implausible_ms = 10'000; // e.g. input from the keyboard hook's own timing
+    const std::uint64_t queued_us = queued_ms < k_implausible_ms ? queued_ms * k_us_per_ms : 0;
+    diagnostics.on_visible_input(monotonic_microseconds(), queued_us);
 }
 
 /// Logs (and sends to the host's log) what the stream is shown on: useful when one laptop
@@ -137,9 +159,11 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
         StreamWindow::Events{
             .close_requested = std::move(close_requested),
             .resized = [video](UINT width, UINT height) { video->resize(width, height); },
-            .input = [media](
-                         std::span<const protocol::InputEvent> events
-                     ) { media->send_input(events); },
+            .input =
+                [media, diagnostics](std::span<const protocol::InputEvent> events) {
+                    note_visible_input(*diagnostics, events);
+                    media->send_input(events);
+                },
         }
     );
 
