@@ -12,6 +12,8 @@ target_sources(
         input_events.hpp
         input_packet.cpp
         input_packet.hpp
+        input_sequencing.cpp
+        input_sequencing.hpp
         video_framing.cpp
         video_framing.hpp
         video_packet.cpp
