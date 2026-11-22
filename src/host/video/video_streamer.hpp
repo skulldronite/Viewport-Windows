@@ -9,6 +9,7 @@
 // rebuilding the capture, followed by a keyframe.
 //
 // Mouse pointer changes seen by the capture go to a separate sink, on the streamer thread.
+// Every k_stats_interval the streamer logs what it sent (SendStatistics).
 
 #pragma once
 

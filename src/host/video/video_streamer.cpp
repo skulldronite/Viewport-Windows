@@ -22,6 +22,7 @@
 #include "host/video/nv12_converter.hpp"
 #include "host/video/nvenc_encoder.hpp"
 #include "host/video/nvenc_library.hpp"
+#include "host/video/send_statistics.hpp"
 
 namespace viewport::host {
 
@@ -195,8 +196,12 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
     bool image_pending = false;
     std::uint64_t image_time_us = 0; // when the latest desktop image arrived
     std::uint32_t frame_number = 0;
+    SendStatistics statistics{monotonic_microseconds()};
 
     while (!stop.stop_requested()) {
+        if (auto report = statistics.report_if_due(monotonic_microseconds())) {
+            log::info("stream stats: {}", *report);
+        }
         const auto wait = image_pending ? until(next_allowed) : k_idle_wait;
         auto captured = pipeline.capture(wait);
         if (!captured) {
@@ -242,6 +247,9 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
         };
         m_sink(info, encoded->data);
         m_frames_sent.fetch_add(1, std::memory_order_relaxed);
+        statistics.on_frame_sent(
+            monotonic_microseconds(), info.encode_duration_us, encoded->data.size(), info.keyframe
+        );
         image_pending = false;
         next_allowed = Clock::now() + interval;
     }

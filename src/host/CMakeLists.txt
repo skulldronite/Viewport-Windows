@@ -45,6 +45,8 @@ target_sources(
         video/nvenc_library.hpp
         video/pointer_shape.cpp
         video/pointer_shape.hpp
+        video/send_statistics.cpp
+        video/send_statistics.hpp
         video/video_streamer.cpp
         video/video_streamer.hpp
 )

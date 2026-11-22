@@ -89,6 +89,7 @@ viewport_add_test(
         host/nv12_converter_test.cpp
         host/nvenc_encoder_test.cpp
         host/pointer_shape_test.cpp
+        host/send_statistics_test.cpp
         host/video_streamer_test.cpp
         host/stream_config_test.cpp
     LIBRARIES viewport::host_broker viewport::host_input viewport::host_video ole32
