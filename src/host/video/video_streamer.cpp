@@ -2,8 +2,6 @@
 
 #include <windows.h>
 
-#include <avrt.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -17,6 +15,7 @@
 #include "common/clock.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
+#include "common/mmcss.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/video/desktop_duplicator.hpp"
 #include "host/video/gpu_device.hpp"
@@ -168,8 +167,7 @@ VideoStreamer::~VideoStreamer() {
 
 void VideoStreamer::run(const std::stop_token& stop, const std::function<void(Status)>& started) {
     // Tell the scheduler this is time-critical media work (MMCSS "Capture" profile).
-    DWORD task_index = 0;
-    auto* const mmcss = AvSetMmThreadCharacteristicsW(L"Capture", &task_index);
+    const MmcssScope priority{L"Capture"};
 
     auto pipeline = Pipeline::create(m_stream);
     if (!pipeline) {
@@ -178,10 +176,6 @@ void VideoStreamer::run(const std::stop_token& stop, const std::function<void(St
     } else {
         started({});
         stream_loop(*pipeline, stop);
-    }
-
-    if (mmcss != nullptr) {
-        AvRevertMmThreadCharacteristics(mmcss);
     }
 }
 

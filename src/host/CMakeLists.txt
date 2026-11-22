@@ -46,7 +46,7 @@ target_include_directories(viewport_host_video SYSTEM PUBLIC "${VIEWPORT_FFNVCOD
 
 target_link_libraries(
     viewport_host_video
-    PUBLIC viewport::host_broker viewport::crypto viewport::net d3d11 dxgi avrt
+    PUBLIC viewport::host_broker viewport::crypto viewport::net d3d11 dxgi
 )
 
 viewport_add_shader(
