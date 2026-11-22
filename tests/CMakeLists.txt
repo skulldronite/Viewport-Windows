@@ -26,3 +26,9 @@ viewport_add_test(
         common/text_test.cpp
     LIBRARIES viewport::common
 )
+
+viewport_add_test(
+    viewport_protocol_tests
+    SOURCES protocol/control_messages_test.cpp
+    LIBRARIES viewport::protocol
+)
