@@ -1,0 +1,141 @@
+// GPU test: encodes real frames with NVENC and checks the bitstream's structure (NAL unit types).
+// Skips itself on machines without an NVIDIA encoder.
+
+#include "host/video/nvenc_encoder.hpp"
+
+#include <d3d11.h>
+
+#include <wil/com.h>
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <set>
+#include <span>
+#include <vector>
+
+#include "host/broker/stream_config.hpp"
+#include "host/video/gpu_device.hpp"
+#include "host/video/nv12_converter.hpp"
+#include "host/video/nvenc_library.hpp"
+#include "protocol/control_messages.hpp"
+
+namespace viewport::host {
+namespace {
+
+constexpr SourceSize k_size{.width = 640, .height = 360};
+
+/// NAL unit types found after each Annex B start code.
+[[nodiscard]] std::set<unsigned>
+nal_types(const std::vector<std::byte>& stream, protocol::Codec codec) {
+    std::set<unsigned> types;
+    for (std::size_t index = 0; index + 3 < stream.size(); ++index) {
+        const bool start = stream.at(index) == std::byte{0} && stream.at(index + 1) == std::byte{0}
+                           && stream.at(index + 2) == std::byte{1};
+        if (!start) {
+            continue;
+        }
+        const auto header = std::to_integer<unsigned>(stream.at(index + 3));
+        types.insert(codec == protocol::Codec::Hevc ? (header >> 1U) & 0x3FU : header & 0x1FU);
+        index += 3;
+    }
+    return types;
+}
+
+class NvencEncoderTest : public ::testing::TestWithParam<protocol::Codec> {
+protected:
+    void SetUp() override {
+        auto gpu = create_device_for_primary_output();
+        if (!gpu) {
+            GTEST_SKIP() << "no graphics adapter";
+        }
+        auto library = NvencLibrary::load();
+        if (!library) {
+            GTEST_SKIP() << library.error().describe();
+        }
+        m_gpu = std::move(*gpu);
+        m_library = std::move(*library);
+
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = k_size.width;
+        desc.Height = k_size.height;
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        ASSERT_TRUE(SUCCEEDED(m_gpu.device->CreateTexture2D(&desc, nullptr, m_source.put())));
+        auto converter = Nv12Converter::create(m_gpu, k_size, k_size);
+        ASSERT_TRUE(converter.has_value());
+        m_converter.emplace(std::move(*converter));
+        ASSERT_TRUE(m_converter->convert(*m_source).has_value());
+    }
+
+    [[nodiscard]] std::unique_ptr<NvencEncoder> make_encoder() {
+        const EncoderSettings settings{
+            .codec = GetParam(),
+            .width = k_size.width,
+            .height = k_size.height,
+            .frame_rate = 60,
+            .bitrate_kbps = 10'000,
+        };
+        auto encoder = NvencEncoder::create(m_library, m_gpu, settings, *m_converter->output());
+        EXPECT_TRUE(encoder.has_value()) << encoder.error().describe();
+        return encoder ? std::move(*encoder) : nullptr;
+    }
+
+    GpuDevice m_gpu;
+    std::shared_ptr<const NvencLibrary> m_library;
+    wil::com_ptr_nothrow<ID3D11Texture2D> m_source;
+    std::optional<Nv12Converter> m_converter;
+};
+
+TEST_P(NvencEncoderTest, FirstFrameIsAKeyframeWithParameterSets) {
+    const auto encoder = make_encoder();
+    ASSERT_NE(encoder, nullptr);
+    const auto frame = encoder->encode(true);
+    ASSERT_TRUE(frame.has_value()) << frame.error().describe();
+    EXPECT_TRUE(frame->keyframe);
+    const auto types = nal_types(frame->data, GetParam());
+    if (GetParam() == protocol::Codec::Hevc) {
+        EXPECT_TRUE(
+            types.contains(32U) && types.contains(33U) && types.contains(34U)
+        );                                                       // VPS SPS PPS
+        EXPECT_TRUE(types.contains(19U) || types.contains(20U)); // IDR
+    } else {
+        EXPECT_TRUE(types.contains(7U) && types.contains(8U)); // SPS PPS
+        EXPECT_TRUE(types.contains(5U));                       // IDR
+    }
+}
+
+TEST_P(NvencEncoderTest, FollowingFramesArePredictedAndSmall) {
+    const auto encoder = make_encoder();
+    ASSERT_NE(encoder, nullptr);
+    const auto key = encoder->encode(true);
+    const auto next = encoder->encode(false);
+    ASSERT_TRUE(key.has_value() && next.has_value());
+    EXPECT_FALSE(next->keyframe);
+    EXPECT_LT(next->data.size(), key->data.size());
+    const auto types = nal_types(next->data, GetParam());
+    EXPECT_FALSE(types.contains(GetParam() == protocol::Codec::Hevc ? 32U : 7U)); // no headers
+}
+
+TEST_P(NvencEncoderTest, KeyframesCanBeForcedMidStream) {
+    const auto encoder = make_encoder();
+    ASSERT_NE(encoder, nullptr);
+    ASSERT_TRUE(encoder->encode(true).has_value());
+    ASSERT_TRUE(encoder->encode(false).has_value());
+    const auto forced = encoder->encode(true);
+    ASSERT_TRUE(forced.has_value());
+    EXPECT_TRUE(forced->keyframe);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Codecs, NvencEncoderTest, ::testing::Values(protocol::Codec::Hevc, protocol::Codec::H264)
+);
+
+} // namespace
+} // namespace viewport::host

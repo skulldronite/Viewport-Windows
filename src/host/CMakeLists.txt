@@ -30,7 +30,15 @@ target_sources(
         video/gpu_device.hpp
         video/nv12_converter.cpp
         video/nv12_converter.hpp
+        video/nvenc_encoder.cpp
+        video/nvenc_encoder.hpp
+        video/nvenc_library.cpp
+        video/nvenc_library.hpp
 )
+
+# NVENC headers (MIT, from the vcpkg ffnvcodec port); the DLL comes with the NVIDIA driver.
+find_path(VIEWPORT_FFNVCODEC_INCLUDE_DIR "ffnvcodec/nvEncodeAPI.h" REQUIRED)
+target_include_directories(viewport_host_video SYSTEM PUBLIC "${VIEWPORT_FFNVCODEC_INCLUDE_DIR}")
 
 target_link_libraries(viewport_host_video PUBLIC viewport::host_broker d3d11 dxgi)
 

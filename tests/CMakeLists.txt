@@ -68,6 +68,7 @@ viewport_add_test(
         host/desktop_capture_test.cpp
         host/firewall_test.cpp
         host/nv12_converter_test.cpp
+        host/nvenc_encoder_test.cpp
         host/stream_config_test.cpp
     LIBRARIES viewport::host_broker viewport::host_video ole32
 )

@@ -1,0 +1,270 @@
+#include "host/video/nvenc_encoder.hpp"
+
+#include <d3d11.h>
+
+#include <ffnvcodec/nvEncodeAPI.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "common/error.hpp"
+#include "common/log.hpp"
+#include "host/video/gpu_device.hpp"
+#include "host/video/nvenc_library.hpp"
+#include "protocol/control_messages.hpp"
+
+namespace viewport::host {
+
+namespace {
+
+constexpr std::uint32_t k_bits_per_kilobit = 1000;
+
+[[nodiscard]] GUID codec_guid(protocol::Codec codec) noexcept {
+    return codec == protocol::Codec::Hevc ? NV_ENC_CODEC_HEVC_GUID : NV_ENC_CODEC_H264_GUID;
+}
+
+/// BT.709, limited range: what Nv12Converter produces.
+template <typename Vui>
+void describe_colour(Vui& vui) noexcept {
+    vui.videoSignalTypePresentFlag = 1;
+    vui.videoFullRangeFlag = 0;
+    vui.colourDescriptionPresentFlag = 1;
+    vui.colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+    vui.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
+    vui.colourMatrix = NV_ENC_VUI_MATRIX_COEFFS_BT709;
+}
+
+/// Applies the low-latency settings on top of NVIDIA's ultra-low-latency preset.
+void configure(NV_ENC_CONFIG& config, const EncoderSettings& settings) noexcept {
+    const std::uint32_t bitrate = settings.bitrate_kbps * k_bits_per_kilobit;
+    config.gopLength = NVENC_INFINITE_GOPLENGTH;
+    config.frameIntervalP = 1; // I and P frames only: no B-frames, no reordering delay
+
+    NV_ENC_RC_PARAMS& rate = config.rcParams;
+    rate.rateControlMode = NV_ENC_PARAMS_RC_CBR;
+    rate.averageBitRate = bitrate;
+    rate.maxBitRate = bitrate;
+    // One frame's worth of bits: rate control never holds a frame back to smooth the rate.
+    rate.vbvBufferSize = bitrate / settings.frame_rate;
+    rate.vbvInitialDelay = rate.vbvBufferSize;
+    rate.enableLookahead = 0;
+    rate.zeroReorderDelay = 1;
+
+    // NVENC's per-codec settings live in a C union selected by the codec GUID.
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access)
+    if (settings.codec == protocol::Codec::Hevc) {
+        config.profileGUID = NV_ENC_HEVC_PROFILE_MAIN_GUID;
+        NV_ENC_CONFIG_HEVC& hevc = config.encodeCodecConfig.hevcConfig;
+        hevc.idrPeriod = NVENC_INFINITE_GOPLENGTH;
+        hevc.repeatSPSPPS = 1;
+        hevc.chromaFormatIDC = 1; // 4:2:0
+        hevc.inputBitDepth = NV_ENC_BIT_DEPTH_8;
+        hevc.outputBitDepth = NV_ENC_BIT_DEPTH_8; // Main profile: what the laptop decodes
+        describe_colour(hevc.hevcVUIParameters);
+    } else {
+        config.profileGUID = NV_ENC_H264_PROFILE_HIGH_GUID;
+        NV_ENC_CONFIG_H264& h264 = config.encodeCodecConfig.h264Config;
+        h264.idrPeriod = NVENC_INFINITE_GOPLENGTH;
+        h264.repeatSPSPPS = 1;
+        h264.chromaFormatIDC = 1;
+        h264.inputBitDepth = NV_ENC_BIT_DEPTH_8;
+        h264.outputBitDepth = NV_ENC_BIT_DEPTH_8;
+        describe_colour(h264.h264VUIParameters);
+    }
+    // NOLINTEND(cppcoreguidelines-pro-type-union-access)
+}
+
+} // namespace
+
+// NVENC's API contract is that every parameter struct starts zero-initialised (the SDK samples
+// memset them) and only the relevant fields are set; some of its enums have no zero value.
+// NOLINTBEGIN(bugprone-invalid-enum-default-initialization)
+
+NvencEncoder::NvencEncoder(
+    std::shared_ptr<const NvencLibrary> library, const EncoderSettings& settings
+)
+    : m_library{std::move(library)}, m_settings{settings} {}
+
+Result<std::unique_ptr<NvencEncoder>> NvencEncoder::create(
+    std::shared_ptr<const NvencLibrary> library,
+    const GpuDevice& gpu,
+    const EncoderSettings& settings,
+    ID3D11Texture2D& input
+) {
+    if (settings.width == 0 || settings.height == 0 || settings.frame_rate == 0
+        || settings.bitrate_kbps == 0) {
+        return make_unexpected(ErrorKind::InvalidArgument, "invalid encoder settings");
+    }
+    // Private constructor, so std::make_unique cannot be used.
+    std::unique_ptr<NvencEncoder> encoder{new NvencEncoder{std::move(library), settings}};
+    if (auto status = encoder->open(gpu); !status) {
+        return std::unexpected{std::move(status.error())};
+    }
+    if (auto status = encoder->initialise(); !status) {
+        return std::unexpected{std::move(status.error())};
+    }
+    if (auto status = encoder->register_input(input); !status) {
+        return std::unexpected{std::move(status.error())};
+    }
+    log::info(
+        "encoder ready: {} {}x{} at {} fps, {} kbps",
+        settings.codec == protocol::Codec::Hevc ? "HEVC" : "H.264",
+        settings.width,
+        settings.height,
+        settings.frame_rate,
+        settings.bitrate_kbps
+    );
+    return encoder;
+}
+
+NvencEncoder::~NvencEncoder() {
+    const auto& api = m_library->api();
+    if (m_input != nullptr) {
+        api.nvEncUnregisterResource(m_session, m_input);
+    }
+    if (m_bitstream != nullptr) {
+        api.nvEncDestroyBitstreamBuffer(m_session, m_bitstream);
+    }
+    if (m_session != nullptr) {
+        api.nvEncDestroyEncoder(m_session);
+    }
+}
+
+Status NvencEncoder::open(const GpuDevice& gpu) {
+    NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS params{};
+    params.version = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER;
+    params.deviceType = NV_ENC_DEVICE_TYPE_DIRECTX;
+    params.device = gpu.device.get();
+    params.apiVersion = NVENCAPI_VERSION;
+    const NVENCSTATUS status = m_library->api().nvEncOpenEncodeSessionEx(&params, &m_session);
+    if (status != NV_ENC_SUCCESS) {
+        m_session = nullptr;
+        return std::unexpected{m_library->error("Opening the NVENC session", status, nullptr)};
+    }
+    return {};
+}
+
+Status NvencEncoder::initialise() {
+    const auto& api = m_library->api();
+    const GUID codec = codec_guid(m_settings.codec);
+
+    NV_ENC_PRESET_CONFIG preset{};
+    preset.version = NV_ENC_PRESET_CONFIG_VER;
+    preset.presetCfg.version = NV_ENC_CONFIG_VER;
+    NVENCSTATUS status = api.nvEncGetEncodePresetConfigEx(
+        m_session, codec, NV_ENC_PRESET_P4_GUID, NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY, &preset
+    );
+    if (status != NV_ENC_SUCCESS) {
+        return std::unexpected{m_library->error("Reading the encoder preset", status, m_session)};
+    }
+    NV_ENC_CONFIG config = preset.presetCfg;
+    config.version = NV_ENC_CONFIG_VER;
+    configure(config, m_settings);
+
+    NV_ENC_INITIALIZE_PARAMS init{};
+    init.version = NV_ENC_INITIALIZE_PARAMS_VER;
+    init.encodeGUID = codec;
+    init.presetGUID = NV_ENC_PRESET_P4_GUID;
+    init.tuningInfo = NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY;
+    init.encodeWidth = m_settings.width;
+    init.encodeHeight = m_settings.height;
+    init.darWidth = m_settings.width;
+    init.darHeight = m_settings.height;
+    init.maxEncodeWidth = m_settings.width;
+    init.maxEncodeHeight = m_settings.height;
+    init.frameRateNum = m_settings.frame_rate;
+    init.frameRateDen = 1;
+    init.enablePTD = 1;
+    init.enableEncodeAsync = 0;
+    init.bufferFormat = NV_ENC_BUFFER_FORMAT_NV12;
+    init.encodeConfig = &config;
+    status = api.nvEncInitializeEncoder(m_session, &init);
+    if (status != NV_ENC_SUCCESS) {
+        return std::unexpected{m_library->error("Starting the encoder", status, m_session)};
+    }
+
+    NV_ENC_CREATE_BITSTREAM_BUFFER buffer{};
+    buffer.version = NV_ENC_CREATE_BITSTREAM_BUFFER_VER;
+    status = api.nvEncCreateBitstreamBuffer(m_session, &buffer);
+    if (status != NV_ENC_SUCCESS) {
+        return std::unexpected{m_library->error("Creating the output buffer", status, m_session)};
+    }
+    m_bitstream = buffer.bitstreamBuffer;
+    return {};
+}
+
+Status NvencEncoder::register_input(ID3D11Texture2D& input) {
+    NV_ENC_REGISTER_RESOURCE resource{};
+    resource.version = NV_ENC_REGISTER_RESOURCE_VER;
+    resource.resourceType = NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX;
+    resource.width = m_settings.width;
+    resource.height = m_settings.height;
+    resource.resourceToRegister = &input;
+    resource.bufferFormat = NV_ENC_BUFFER_FORMAT_NV12;
+    resource.bufferUsage = NV_ENC_INPUT_IMAGE;
+    const NVENCSTATUS status = m_library->api().nvEncRegisterResource(m_session, &resource);
+    if (status != NV_ENC_SUCCESS) {
+        return std::unexpected{m_library->error("Registering the input frame", status, m_session)};
+    }
+    m_input = resource.registeredResource;
+    return {};
+}
+
+Result<EncodedFrame> NvencEncoder::encode(bool keyframe) {
+    const auto& api = m_library->api();
+    NV_ENC_MAP_INPUT_RESOURCE map{};
+    map.version = NV_ENC_MAP_INPUT_RESOURCE_VER;
+    map.registeredResource = m_input;
+    NVENCSTATUS status = api.nvEncMapInputResource(m_session, &map);
+    if (status != NV_ENC_SUCCESS) {
+        return std::unexpected{m_library->error("Mapping the input frame", status, m_session)};
+    }
+
+    NV_ENC_PIC_PARAMS picture{};
+    picture.version = NV_ENC_PIC_PARAMS_VER;
+    picture.inputWidth = m_settings.width;
+    picture.inputHeight = m_settings.height;
+    picture.inputBuffer = map.mappedResource;
+    picture.bufferFmt = map.mappedBufferFmt;
+    picture.outputBitstream = m_bitstream;
+    picture.pictureStruct = NV_ENC_PIC_STRUCT_FRAME;
+    picture.inputTimeStamp = m_frame_index++;
+    if (keyframe) {
+        picture.encodePicFlags = static_cast<std::uint32_t>(NV_ENC_PIC_FLAG_FORCEIDR)
+                                 | static_cast<std::uint32_t>(NV_ENC_PIC_FLAG_OUTPUT_SPSPPS);
+    }
+    status = api.nvEncEncodePicture(m_session, &picture);
+
+    Result<EncodedFrame> result = make_unexpected(ErrorKind::Internal, "encode not attempted");
+    if (status != NV_ENC_SUCCESS) {
+        result = std::unexpected{m_library->error("Encoding a frame", status, m_session)};
+    } else {
+        NV_ENC_LOCK_BITSTREAM lock{};
+        lock.version = NV_ENC_LOCK_BITSTREAM_VER;
+        lock.outputBitstream = m_bitstream;
+        status = api.nvEncLockBitstream(m_session, &lock);
+        if (status != NV_ENC_SUCCESS) {
+            result =
+                std::unexpected{m_library->error("Reading the encoded frame", status, m_session)};
+        } else {
+            const std::span bytes{
+                static_cast<const std::byte*>(lock.bitstreamBufferPtr), lock.bitstreamSizeInBytes
+            };
+            result = EncodedFrame{
+                .data = std::vector<std::byte>(bytes.begin(), bytes.end()),
+                .keyframe = lock.pictureType == NV_ENC_PIC_TYPE_IDR,
+            };
+            api.nvEncUnlockBitstream(m_session, m_bitstream);
+        }
+    }
+    api.nvEncUnmapInputResource(m_session, map.mappedResource);
+    return result;
+}
+
+// NOLINTEND(bugprone-invalid-enum-default-initialization)
+
+} // namespace viewport::host
