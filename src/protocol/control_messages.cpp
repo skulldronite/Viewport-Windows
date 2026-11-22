@@ -14,6 +14,7 @@
 #include "common/byte_io.hpp"
 #include "common/error.hpp"
 #include "protocol/constants.hpp"
+#include "protocol/stream_stats.hpp"
 
 namespace viewport::protocol {
 
@@ -173,6 +174,10 @@ void write_payload(ByteWriter& writer, const CursorVisibility& message) {
     writer.write_bool(message.visible);
 }
 
+void write_payload(ByteWriter& writer, const ClientStats& message) {
+    write_client_stats(writer, message);
+}
+
 // --- Payload readers --------------------------------------------------------------------------
 
 [[nodiscard]] std::optional<StreamRequest> read_payload(
@@ -318,6 +323,11 @@ read_payload(ByteReader& reader, Tag<CursorVisibility> /*tag*/) {
     return CursorVisibility{.visible = *visible};
 }
 
+[[nodiscard]] std::optional<ClientStats>
+read_payload(ByteReader& reader, Tag<ClientStats> /*tag*/) {
+    return read_client_stats(reader);
+}
+
 template <typename T>
 [[nodiscard]] std::optional<ControlMessage> decode_as(ByteReader& reader) {
     auto payload = read_payload(reader, Tag<T>{});
@@ -387,6 +397,9 @@ Result<ControlMessage> decode_control_message(std::span<const std::byte> bytes) 
             break;
         case std::to_underlying(MessageType::CursorVisibility):
             message = decode_as<CursorVisibility>(reader);
+            break;
+        case std::to_underlying(MessageType::ClientStats):
+            message = decode_as<ClientStats>(reader);
             break;
         default:
             return protocol_error(std::format("unknown control message type 0x{:04X}", *type));

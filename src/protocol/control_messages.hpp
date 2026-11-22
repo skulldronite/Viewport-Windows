@@ -27,6 +27,7 @@ enum class MessageType : std::uint16_t {
     SecureAttention = 0x0007,
     CursorShape = 0x0008,
     CursorVisibility = 0x0009,
+    ClientStats = 0x000A,
 };
 
 enum class Codec : std::uint8_t {
@@ -147,6 +148,38 @@ struct CursorVisibility {
     bool operator==(const CursorVisibility&) const = default;
 };
 
+/// Client -> host, every k_stats_interval while video plays: how the stream fared since the last
+/// report, so the host's log shows the laptop's side too. Counts cover the period only. Lags are
+/// relative: the time since capture minus the smallest such time seen this session (the two
+/// clocks are unrelated), so 0 means "as fast as the best frame so far".
+/// Encoding and formatting live in protocol/stream_stats.hpp.
+struct ClientStats {
+    static constexpr MessageType k_type = MessageType::ClientStats;
+
+    std::uint32_t period_ms = 0;        ///< Time this report covers.
+    std::uint32_t packets_received = 0; ///< Authenticated video datagrams.
+    std::uint32_t packets_lost = 0;     ///< Missing from frames that never completed.
+    std::uint32_t packets_ignored = 0;  ///< Duplicate, stale or malformed.
+    std::uint32_t frames_received = 0;  ///< Completely reassembled.
+    std::uint32_t frames_lost = 0;      ///< Never completed (skipped by a newer frame).
+    std::uint32_t frames_discarded = 0; ///< Complete but undecodable (waiting for a keyframe).
+    std::uint32_t frames_decoded = 0;
+    std::uint32_t frames_superseded = 0; ///< Decoded, never shown (a newer one was ready).
+    std::uint32_t frames_presented = 0;
+    std::uint32_t keyframe_requests = 0;
+    std::uint32_t decode_avg_us = 0;
+    std::uint32_t decode_max_us = 0;
+    std::uint32_t present_wait_avg_us = 0; ///< Waiting for the display to take a frame.
+    std::uint32_t present_wait_max_us = 0;
+    std::uint32_t arrival_lag_avg_us = 0; ///< Relative lag when a frame completed.
+    std::uint32_t arrival_lag_max_us = 0;
+    std::uint32_t display_lag_avg_us = 0; ///< Relative lag when a frame was presented.
+    std::uint32_t display_lag_max_us = 0;
+    std::uint32_t round_trip_us = 0; ///< Latest control-channel ping.
+
+    bool operator==(const ClientStats&) const = default;
+};
+
 /// Bytes in one row of a CursorShape mask.
 [[nodiscard]] constexpr std::size_t cursor_mask_stride(std::uint16_t width) noexcept {
     constexpr std::size_t k_bits_per_byte = 8;
@@ -162,7 +195,8 @@ using ControlMessage = std::variant<
     Disconnect,
     SecureAttention,
     CursorShape,
-    CursorVisibility>;
+    CursorVisibility,
+    ClientStats>;
 
 /// Serialises a message. The message must be valid (as decode_control_message would accept).
 [[nodiscard]] std::vector<std::byte> encode_control_message(const ControlMessage& message);

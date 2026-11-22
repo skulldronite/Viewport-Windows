@@ -77,6 +77,7 @@ TEST(ControlMessagesTest, EveryMessageRoundTrips) {
         SecureAttention{},
         small_cursor(),
         CursorVisibility{.visible = false},
+        ClientStats{.period_ms = 5000, .frames_presented = 300},
     };
     for (const auto& message : messages) {
         const auto decoded = decode_control_message(encode_control_message(message));
