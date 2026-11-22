@@ -40,6 +40,16 @@ struct Endpoint {
     bool operator==(const Endpoint&) const = default;
 };
 
+/// Which local interfaces a listening socket accepts traffic on.
+enum class BindScope : std::uint8_t {
+    AnyInterface, ///< 0.0.0.0: reachable from the LAN.
+    LoopbackOnly, ///< 127.0.0.1: this PC only (used by tests).
+};
+
+[[nodiscard]] constexpr Ipv4Address bind_address(BindScope scope) noexcept {
+    return scope == BindScope::LoopbackOnly ? Ipv4Address::loopback() : Ipv4Address{};
+}
+
 /// Parses "192.168.1.20": exactly four decimal octets 0-255, no leading zeros (so "010" cannot
 /// be mistaken for octal), surrounding spaces ignored.
 [[nodiscard]] std::optional<Ipv4Address> parse_ipv4(std::string_view text);

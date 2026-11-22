@@ -49,4 +49,8 @@ viewport_add_test(
     LIBRARIES viewport::crypto viewport::protocol
 )
 
-viewport_add_test(viewport_net_tests SOURCES net/endpoint_test.cpp LIBRARIES viewport::net)
+viewport_add_test(
+    viewport_net_tests
+    SOURCES net/endpoint_test.cpp net/tcp_test.cpp net/udp_test.cpp
+    LIBRARIES viewport::net
+)

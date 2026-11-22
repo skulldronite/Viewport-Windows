@@ -6,10 +6,17 @@ target_sources(
     PRIVATE
         detail/sockaddr.cpp
         detail/sockaddr.hpp
+        detail/socket_util.cpp
+        detail/socket_util.hpp
         endpoint.cpp
         endpoint.hpp
+        tcp.cpp
+        tcp.hpp
+        udp.cpp
+        udp.hpp
         winsock.cpp
         winsock.hpp
 )
 
-target_link_libraries(viewport_net PUBLIC viewport::common PRIVATE iphlpapi ws2_32)
+# WIL comes in publicly through viewport::common.
+target_link_libraries(viewport_net PUBLIC viewport::common ws2_32 PRIVATE iphlpapi)
