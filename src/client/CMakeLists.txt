@@ -7,6 +7,7 @@ target_sources(
     PRIVATE
         video/keyframe_gate.cpp
         video/keyframe_gate.hpp
+        video/letterbox.hpp
         video/media_receiver.cpp
         video/media_receiver.hpp
         video/video_decoder.cpp
@@ -41,6 +42,13 @@ viewport_add_shader(
     PROFILE ps_5_0
     VARIABLE g_nv12_to_rgb_ps
 )
+
+# Translation of window messages into input events.
+add_library(viewport_client_input STATIC)
+add_library(viewport::client_input ALIAS viewport_client_input)
+
+target_sources(viewport_client_input PRIVATE input/input_mapping.cpp input/input_mapping.hpp)
+target_link_libraries(viewport_client_input PUBLIC viewport::protocol user32)
 
 add_executable(ViewportClient WIN32)
 

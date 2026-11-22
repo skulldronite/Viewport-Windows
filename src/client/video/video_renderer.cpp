@@ -11,10 +11,10 @@
 #include <array>
 #include <chrono>
 #include <memory>
-#include <numeric>
 #include <span>
 #include <utility>
 
+#include "client/video/letterbox.hpp"
 #include "client/video/video_decoder.hpp"
 #include "client/video/video_device.hpp"
 #include "common/error.hpp"
@@ -32,19 +32,19 @@ constexpr std::array k_black{0.0F, 0.0F, 0.0F, 1.0F};
 /// Half a luma texel; the last chroma texel centre is a whole luma texel in from the edge.
 constexpr float k_half_texel = 0.5F;
 
-/// The largest rectangle with the picture's aspect ratio that fits the window, centred.
+/// The viewport that draws the picture letterboxed in the window.
 [[nodiscard]] D3D11_VIEWPORT letterbox(UINT window_w, UINT window_h, int picture_w, int picture_h) {
-    const float scale = std::min(
-        static_cast<float>(window_w) / static_cast<float>(picture_w),
-        static_cast<float>(window_h) / static_cast<float>(picture_h)
+    const PictureRect rect = fit_picture(
+        static_cast<float>(window_w),
+        static_cast<float>(window_h),
+        static_cast<float>(picture_w),
+        static_cast<float>(picture_h)
     );
-    const float width = static_cast<float>(picture_w) * scale;
-    const float height = static_cast<float>(picture_h) * scale;
     return D3D11_VIEWPORT{
-        .TopLeftX = std::midpoint(0.0F, static_cast<float>(window_w) - width),
-        .TopLeftY = std::midpoint(0.0F, static_cast<float>(window_h) - height),
-        .Width = width,
-        .Height = height,
+        .TopLeftX = rect.left,
+        .TopLeftY = rect.top,
+        .Width = rect.width,
+        .Height = rect.height,
         .MinDepth = 0.0F,
         .MaxDepth = 1.0F,
     };
