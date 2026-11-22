@@ -18,6 +18,7 @@
 #include <string>
 #include <thread>
 
+#include "client/session_mailbox.hpp"
 #include "client/stream_player.hpp"
 #include "client/video/video_device.hpp"
 #include "common/error.hpp"
@@ -55,7 +56,7 @@ private:
         VideoDevice device;
     };
 
-    ConnectWindow() = default;
+    ConnectWindow();
 
     /// Runs on the connect worker: finds the decoders, then connects and authenticates.
     [[nodiscard]] static Result<Connection> open_connection(
@@ -69,6 +70,8 @@ private:
     void on_connect_finished();
     void on_session_event();
     void start_stream(const protocol::StreamStarted& stream);
+    /// Applies the host's latest cursor news to the stream window.
+    void update_cursor(SessionMailbox::Mail& mail);
     /// Stops the stream and the session, and shows this window again.
     void end_session();
     void set_stage(Stage stage);
@@ -76,18 +79,20 @@ private:
     void post(UINT message) const noexcept;
 
     Stage m_stage = Stage::Idle;
+    /// Where other threads post notifications; cleared when the window is destroyed.
+    std::atomic<HWND> m_post_target{nullptr};
+    SessionMailbox m_mailbox; ///< Before the session, which reports into it.
     VideoDevice m_device;
     std::unique_ptr<session::ClientSession> m_session;
     std::unique_ptr<StreamPlayer> m_player; ///< After m_session: it must be destroyed first.
     std::jthread m_connect_worker;
 
-    std::mutex m_mutex; ///< Guards the fields below, written by the worker and session threads.
+    std::mutex m_mutex; ///< Guards m_connect_result, written by the connect worker.
     std::optional<Result<Connection>> m_connect_result;
-    std::optional<std::string> m_session_status;
-    std::optional<protocol::StreamStarted> m_stream_started;
-    bool m_session_ended = false;
-    /// Where other threads post notifications; cleared when the window is destroyed.
-    std::atomic<HWND> m_post_target{nullptr};
+
+    /// The host's cursor as last reported, applied to each new stream window.
+    std::optional<protocol::CursorShape> m_cursor;
+    bool m_cursor_visible = true;
 
     HWND m_title = nullptr;
     HWND m_address_label = nullptr;

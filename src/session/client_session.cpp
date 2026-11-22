@@ -174,6 +174,18 @@ std::string ClientSession::handle_message(const protocol::ControlMessage& messag
     if (const auto* goodbye = std::get_if<protocol::Disconnect>(&message)) {
         return std::string{describe_host_disconnect(goodbye->reason)};
     }
+    if (const auto* cursor = std::get_if<protocol::CursorShape>(&message)) {
+        if (m_events.cursor_shape) {
+            m_events.cursor_shape(*cursor);
+        }
+        return {};
+    }
+    if (const auto* visibility = std::get_if<protocol::CursorVisibility>(&message)) {
+        if (m_events.cursor_visibility) {
+            m_events.cursor_visibility(visibility->visible);
+        }
+        return {};
+    }
     log::debug("ignoring control message type {}", message.index());
     return {};
 }

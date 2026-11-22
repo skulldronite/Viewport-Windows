@@ -32,6 +32,9 @@ inline constexpr std::chrono::seconds k_default_connect_timeout{3};
 struct ClientSessionEvents {
     std::function<void(const protocol::StreamStarted&)> stream_started;
     std::function<void(const std::string& reason)> disconnected;
+    /// The host's mouse pointer changed shape, or was hidden or shown.
+    std::function<void(const protocol::CursorShape&)> cursor_shape;
+    std::function<void(bool visible)> cursor_visibility;
 };
 
 class ClientSession {

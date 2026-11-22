@@ -58,10 +58,14 @@ target_sources(
         app.cpp
         app.hpp
         main.cpp
+        session_mailbox.cpp
+        session_mailbox.hpp
         stream_player.cpp
         stream_player.hpp
         ui/connect_window.cpp
         ui/connect_window.hpp
+        ui/cursor_image.cpp
+        ui/cursor_image.hpp
         ui/input_capture.cpp
         ui/input_capture.hpp
         ui/keyboard_hook.cpp

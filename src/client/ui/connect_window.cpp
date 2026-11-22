@@ -61,6 +61,8 @@ constexpr std::uint8_t k_default_frame_rate = 60;
 
 } // namespace
 
+ConnectWindow::ConnectWindow() : m_mailbox{[this] { post(k_session_event); }} {}
+
 Result<std::unique_ptr<ConnectWindow>> ConnectWindow::create() {
     // Private constructor, so std::make_unique cannot be used.
     std::unique_ptr<ConnectWindow> window{new ConnectWindow{}};
@@ -85,8 +87,8 @@ ConnectWindow::~ConnectWindow() {
     if (m_connect_worker.joinable()) {
         m_connect_worker.join();
     }
-    // A session that finished connecting but was never collected reports into m_mutex and
-    // m_session_status when destroyed; do it now, before those members are destroyed.
+    // A session that finished connecting but was never collected reports into the mailbox when
+    // destroyed; do it now, while the mailbox and the post target are certainly alive.
     m_connect_result.reset();
 }
 
@@ -246,32 +248,9 @@ void ConnectWindow::on_connect_clicked() {
         m_connect_worker.join();
     }
     const net::Endpoint host{.address = *address, .port = protocol::k_default_port};
-    session::ClientSessionEvents events{
-        .stream_started =
-            [this](const protocol::StreamStarted& started) {
-                {
-                    const std::scoped_lock lock{m_mutex};
-                    m_stream_started = started;
-                }
-                post(k_session_event);
-            },
-        .disconnected =
-            [this](const std::string& reason) {
-                {
-                    const std::scoped_lock lock{m_mutex};
-                    m_session_status = reason;
-                    m_session_ended = true;
-                }
-                post(k_session_event);
-            },
-    };
-    {
-        // The previous session is gone, so nothing it reported may apply to the next one.
-        const std::scoped_lock lock{m_mutex};
-        m_session_status.reset();
-        m_stream_started.reset();
-        m_session_ended = false;
-    }
+    // The previous session is gone, so nothing it reported may apply to the next one.
+    m_mailbox.clear();
+    auto events = m_mailbox.events();
     m_connect_worker = std::jthread{[this, host, pin = *pin, events = std::move(events)] mutable {
         auto result = open_connection(host, pin, std::move(events));
         {
@@ -337,22 +316,32 @@ void ConnectWindow::on_session_event() {
     if (m_stage == Stage::Connecting) {
         return; // keep it for on_connect_finished, which has the session
     }
-    std::optional<std::string> status;
-    std::optional<protocol::StreamStarted> started;
-    bool ended = false;
-    {
-        const std::scoped_lock lock{m_mutex};
-        status.swap(m_session_status);
-        started.swap(m_stream_started);
-        ended = std::exchange(m_session_ended, false);
-    }
-    if (ended) {
+    auto mail = m_mailbox.take();
+    if (mail.ended) {
         end_session();
-    } else if (started && m_stage == Stage::Connected && !m_player) {
-        start_stream(*started);
+    } else {
+        if (mail.stream_started && m_stage == Stage::Connected && !m_player) {
+            start_stream(*mail.stream_started);
+        }
+        update_cursor(mail);
     }
-    if (status) {
-        set_status(*status);
+    if (mail.status) {
+        set_status(*mail.status);
+    }
+}
+
+void ConnectWindow::update_cursor(SessionMailbox::Mail& mail) {
+    if (mail.cursor_shape) {
+        m_cursor = std::move(mail.cursor_shape);
+        if (m_player) {
+            m_player->set_cursor(*m_cursor);
+        }
+    }
+    if (mail.cursor_visible) {
+        m_cursor_visible = *mail.cursor_visible;
+        if (m_player) {
+            m_player->set_cursor_visible(m_cursor_visible);
+        }
     }
 }
 
@@ -364,15 +353,15 @@ void ConnectWindow::start_stream(const protocol::StreamStarted& stream) {
     if (!player) {
         log::error("cannot play the stream: {}", player.error().describe());
         end_session();
-        {
-            // Ending the session reported a generic reason; this one is more useful.
-            const std::scoped_lock lock{m_mutex};
-            m_session_status.reset();
-        }
+        m_mailbox.discard_status(); // ending reported a generic reason; this one is more useful
         set_status("The video stream could not be shown. Details are in the log.");
         return;
     }
     m_player = std::move(*player);
+    if (m_cursor) {
+        m_player->set_cursor(*m_cursor);
+    }
+    m_player->set_cursor_visible(m_cursor_visible);
     set_status(
         std::format(
             "Showing {} video, {} x {} at {} fps.",
@@ -389,6 +378,8 @@ void ConnectWindow::end_session() {
     m_player.reset();
     m_session.reset();
     m_device = {};
+    m_cursor.reset();
+    m_cursor_visible = true;
     set_stage(Stage::Idle);
     if (IsWindowVisible(handle()) == FALSE) {
         ShowWindow(handle(), SW_SHOW);

@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "client/ui/cursor_image.hpp"
 #include "client/ui/keyboard_hook.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
@@ -71,6 +72,40 @@ void StreamWindow::set_events(Events events) {
             .toggle_full_screen = [this] { PostMessageW(handle(), k_toggle_full_screen, 0, 0); },
         }
     );
+}
+
+void StreamWindow::set_cursor(const protocol::CursorShape& shape) {
+    auto cursor = create_cursor(shape);
+    if (!cursor) {
+        log::warning("host cursor not shown: {}", cursor.error().describe());
+        return;
+    }
+    m_cursor = std::move(*cursor);
+    refresh_cursor();
+}
+
+void StreamWindow::set_cursor_visible(bool visible) {
+    m_cursor_visible = visible;
+    refresh_cursor();
+}
+
+HCURSOR StreamWindow::current_cursor() const noexcept {
+    if (!m_cursor_visible) {
+        return nullptr;
+    }
+    return m_cursor ? m_cursor.get() : LoadCursorW(nullptr, IDC_ARROW);
+}
+
+void StreamWindow::refresh_cursor() const noexcept {
+    POINT point{};
+    if (GetCursorPos(&point) == FALSE || WindowFromPoint(point) != handle()) {
+        return;
+    }
+    RECT client{};
+    GetClientRect(handle(), &client);
+    if (ScreenToClient(handle(), &point) != FALSE && PtInRect(&client, point) != FALSE) {
+        SetCursor(current_cursor());
+    }
 }
 
 void StreamWindow::toggle_full_screen() {
@@ -177,6 +212,12 @@ std::optional<LRESULT> StreamWindow::on_message(UINT message, WPARAM wparam, LPA
         case k_toggle_full_screen:
             toggle_full_screen();
             return 0;
+        case WM_SETCURSOR:
+            if (LOWORD(lparam) == HTCLIENT) {
+                SetCursor(current_cursor());
+                return TRUE;
+            }
+            return std::nullopt; // the frame's resize arrows and so on
         case WM_ERASEBKGND:
             return 1; // the swap chain covers the whole client area
         case WM_PAINT: {

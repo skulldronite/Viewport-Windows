@@ -10,6 +10,8 @@
 
 #include <windows.h>
 
+#include <wil/resource.h>
+
 #include <functional>
 #include <memory>
 #include <optional>
@@ -20,6 +22,7 @@
 #include "client/ui/input_capture.hpp"
 #include "client/ui/keyboard_hook.hpp"
 #include "common/error.hpp"
+#include "protocol/control_messages.hpp"
 #include "protocol/input_events.hpp"
 #include "ui/window.hpp"
 
@@ -52,6 +55,11 @@ public:
     /// Shows and activates the window.
     void show() const noexcept;
 
+    /// Shows the host's pointer shape over the picture (the arrow until the first one).
+    void set_cursor(const protocol::CursorShape& shape);
+    /// Hides or shows the pointer over the picture, as the host does.
+    void set_cursor_visible(bool visible);
+
     void toggle_full_screen();
     [[nodiscard]] bool full_screen() const noexcept { return m_full_screen; }
 
@@ -63,11 +71,17 @@ private:
 
     /// Centres the window on its monitor's work area, as large as fits at the stream's size.
     void fit_to_work_area(int stream_width, int stream_height) const;
+    /// The cursor to show over the client area right now (nullptr: hidden).
+    [[nodiscard]] HCURSOR current_cursor() const noexcept;
+    /// Applies a changed cursor at once if the pointer is over the client area.
+    void refresh_cursor() const noexcept;
 
     Events m_events;
     InputCapture m_input;
     std::unique_ptr<KeyboardHook> m_hook; ///< Installed only while full screen.
     bool m_full_screen = false;
+    wil::unique_hcursor m_cursor; ///< The host's pointer shape; empty until it arrives.
+    bool m_cursor_visible = true;
     WINDOWPLACEMENT m_windowed_placement{}; ///< Where to return from full screen.
 };
 

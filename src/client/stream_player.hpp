@@ -41,6 +41,9 @@ public:
     StreamPlayer& operator=(StreamPlayer&&) = delete;
     ~StreamPlayer();
 
+    void set_cursor(const protocol::CursorShape& shape) { m_window->set_cursor(shape); }
+    void set_cursor_visible(bool visible) { m_window->set_cursor_visible(visible); }
+
     [[nodiscard]] std::uint64_t frames_presented() const noexcept {
         return m_pipeline->frames_presented();
     }
