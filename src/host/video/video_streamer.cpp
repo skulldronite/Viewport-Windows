@@ -16,8 +16,10 @@
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "common/mmcss.hpp"
+#include "common/timer_resolution.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/video/desktop_duplicator.hpp"
+#include "host/video/frame_pacer.hpp"
 #include "host/video/gpu_device.hpp"
 #include "host/video/nv12_converter.hpp"
 #include "host/video/nvenc_encoder.hpp"
@@ -35,9 +37,10 @@ constexpr std::chrono::milliseconds k_idle_wait{50};
 /// Pause between attempts to re-establish lost desktop capture.
 constexpr std::chrono::milliseconds k_recapture_delay{200};
 
-[[nodiscard]] std::chrono::milliseconds until(Clock::time_point deadline) {
-    const auto left =
-        std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+/// How long to wait for a desktop change before the next frame may start (rounded up, so the
+/// wait never ends just before the slot).
+[[nodiscard]] std::chrono::milliseconds until_ready(const FramePacer& pacer) {
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(pacer.wait(Clock::now()));
     return std::clamp(left, std::chrono::milliseconds{0}, k_idle_wait);
 }
 
@@ -178,6 +181,10 @@ VideoStreamer::~VideoStreamer() {
 void VideoStreamer::run(const std::stop_token& stop, const std::function<void(Status)>& started) {
     // Tell the scheduler this is time-critical media work (MMCSS "Capture" profile).
     const MmcssScope priority{L"Capture"};
+    const TimerResolutionScope timer_resolution;
+    if (!timer_resolution.active()) {
+        log::warning("the 1 ms timer resolution is unavailable; frame pacing may be uneven");
+    }
 
     auto pipeline = Pipeline::create(m_stream);
     if (!pipeline) {
@@ -192,7 +199,7 @@ void VideoStreamer::run(const std::stop_token& stop, const std::function<void(St
 void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop) {
     const auto interval =
         std::chrono::duration_cast<Clock::duration>(std::chrono::seconds{1}) / m_stream.frame_rate;
-    auto next_allowed = Clock::now();
+    FramePacer pacer{interval};
     bool image_pending = false;
     std::uint64_t image_time_us = 0; // when the latest desktop image arrived
     std::uint32_t frame_number = 0;
@@ -202,7 +209,7 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
         if (auto report = statistics.report_if_due(monotonic_microseconds())) {
             log::info("stream stats: {}", *report);
         }
-        const auto wait = image_pending ? until(next_allowed) : k_idle_wait;
+        const auto wait = image_pending ? until_ready(pacer) : k_idle_wait;
         auto captured = pipeline.capture(wait);
         if (!captured) {
             log::info("desktop capture lost ({}); rebuilding", captured.error().describe());
@@ -225,10 +232,12 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
 
         const bool keyframe = m_keyframe_requested.load(std::memory_order_acquire);
         const bool wanted = image_pending || keyframe;
-        if (!wanted || !pipeline.has_image() || Clock::now() < next_allowed) {
+        const auto frame_start = Clock::now();
+        if (!wanted || !pipeline.has_image() || !pacer.ready(frame_start)) {
             continue;
         }
         m_keyframe_requested.store(false, std::memory_order_release);
+        pacer.on_frame(frame_start);
 
         const std::uint64_t encode_started = monotonic_microseconds();
         auto encoded = pipeline.encode(keyframe);
@@ -251,7 +260,6 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
             monotonic_microseconds(), info.encode_duration_us, encoded->data.size(), info.keyframe
         );
         image_pending = false;
-        next_allowed = Clock::now() + interval;
     }
 }
 

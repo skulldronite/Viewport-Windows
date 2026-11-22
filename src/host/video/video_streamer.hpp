@@ -1,15 +1,16 @@
 // Captures, converts and encodes the desktop on its own thread and hands each encoded frame to a
 // sink (which packetises, encrypts and sends it).
 //
-// Latency rules: a new desktop image is encoded immediately as long as one frame interval has
-// passed since the previous frame (so a 144 Hz desktop is capped at the stream's rate without
-// waiting); images arriving faster are replaced by newer ones, never queued; an unchanged desktop
-// sends nothing; a keyframe request re-encodes the latest image even if nothing changed. Lost
-// capture access (mode change, full-screen exclusive app, secure desktop) is recovered by
+// Latency rules: a new desktop image is encoded immediately once its slot on the stream's frame
+// grid has come (FramePacer: a 144 Hz desktop is capped at the stream's rate without drifting
+// below it); images arriving faster are replaced by newer ones, never queued; an unchanged
+// desktop sends nothing; a keyframe request re-encodes the latest image even if nothing changed.
+// Lost capture access (mode change, full-screen exclusive app, secure desktop) is recovered by
 // rebuilding the capture, followed by a keyframe.
 //
 // Mouse pointer changes seen by the capture go to a separate sink, on the streamer thread.
-// Every k_stats_interval the streamer logs what it sent (SendStatistics).
+// Every k_stats_interval the streamer logs what it sent (SendStatistics). While streaming, the
+// process runs with Windows' 1 ms timer resolution so short waits end on time.
 
 #pragma once
 
