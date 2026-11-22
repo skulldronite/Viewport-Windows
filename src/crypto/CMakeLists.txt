@@ -1,0 +1,8 @@
+find_package(unofficial-sodium CONFIG REQUIRED)
+
+add_library(viewport_crypto STATIC)
+add_library(viewport::crypto ALIAS viewport_crypto)
+
+target_sources(viewport_crypto PRIVATE secret.hpp sodium.cpp sodium.hpp)
+
+target_link_libraries(viewport_crypto PUBLIC viewport::common PRIVATE unofficial-sodium::sodium)

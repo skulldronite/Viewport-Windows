@@ -35,3 +35,5 @@ viewport_add_test(
         protocol/video_packet_test.cpp
     LIBRARIES viewport::protocol
 )
+
+viewport_add_test(viewport_crypto_tests SOURCES crypto/sodium_test.cpp LIBRARIES viewport::crypto)
