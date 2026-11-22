@@ -1,0 +1,93 @@
+// GPU test: runs the real capture -> convert -> encode loop against the live desktop.
+// Skips itself on machines without an NVIDIA encoder.
+
+#include "host/video/video_streamer.hpp"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <mutex>
+#include <span>
+#include <vector>
+
+#include "host/video/nvenc_library.hpp"
+#include "protocol/control_messages.hpp"
+#include "protocol/video_framing.hpp"
+
+namespace viewport::host {
+namespace {
+
+using namespace std::chrono_literals;
+
+/// Collects frames from the streamer thread.
+class FrameLog {
+public:
+    void add(const protocol::FrameInfo& info, std::span<const std::byte> data) {
+        {
+            const std::scoped_lock lock{m_mutex};
+            m_frames.push_back(info);
+            m_sizes.push_back(data.size());
+        }
+        m_changed.notify_all();
+    }
+
+    /// Waits until at least `count` frames have arrived.
+    [[nodiscard]] bool wait_for(std::size_t count, std::chrono::milliseconds timeout) {
+        std::unique_lock lock{m_mutex};
+        return m_changed.wait_for(lock, timeout, [&] { return m_frames.size() >= count; });
+    }
+
+    [[nodiscard]] std::vector<protocol::FrameInfo> frames() {
+        const std::scoped_lock lock{m_mutex};
+        return m_frames;
+    }
+
+private:
+    std::mutex m_mutex;
+    std::condition_variable m_changed;
+    std::vector<protocol::FrameInfo> m_frames;
+    std::vector<std::size_t> m_sizes;
+};
+
+TEST(VideoStreamerTest, StreamsTheDesktopStartingWithAKeyframe) {
+    if (!NvencLibrary::load()) {
+        GTEST_SKIP() << "no NVIDIA encoder";
+    }
+    const protocol::StreamStarted stream{
+        .codec = protocol::Codec::Hevc,
+        .width = 1280,
+        .height = 720,
+        .frame_rate = 60,
+        .bitrate_kbps = 10'000,
+    };
+    FrameLog log;
+    auto streamer =
+        VideoStreamer::start(stream, [&log](const auto& info, auto data) { log.add(info, data); });
+    ASSERT_TRUE(streamer.has_value()) << streamer.error().describe();
+
+    ASSERT_TRUE(log.wait_for(1, 3s));
+    const auto first = log.frames().front();
+    EXPECT_TRUE(first.keyframe);
+    EXPECT_EQ(first.frame_number, 0U);
+    EXPECT_GT(first.capture_time_us, 0U);
+
+    // Even with an unchanged desktop, a keyframe request produces a keyframe promptly.
+    const std::size_t before = log.frames().size();
+    (*streamer)->request_keyframe();
+    ASSERT_TRUE(log.wait_for(before + 1, 2s));
+    bool keyframe_after_request = false;
+    const auto frames = log.frames();
+    for (std::size_t index = before; index < frames.size(); ++index) {
+        keyframe_after_request = keyframe_after_request || frames.at(index).keyframe;
+    }
+    EXPECT_TRUE(keyframe_after_request);
+
+    for (std::size_t index = 1; index < frames.size(); ++index) {
+        EXPECT_EQ(frames.at(index).frame_number, frames.at(index - 1).frame_number + 1);
+    }
+}
+
+} // namespace
+} // namespace viewport::host
