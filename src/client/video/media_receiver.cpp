@@ -1,0 +1,131 @@
+#include "client/video/media_receiver.hpp"
+
+#include <windows.h>
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <stop_token>
+#include <thread>
+#include <utility>
+
+#include "common/error.hpp"
+#include "common/log.hpp"
+#include "common/mmcss.hpp"
+#include "crypto/secure_channel.hpp"
+#include "net/endpoint.hpp"
+#include "net/tcp.hpp"
+#include "net/udp.hpp"
+#include "protocol/constants.hpp"
+#include "protocol/datagram.hpp"
+#include "protocol/video_framing.hpp"
+
+namespace viewport::client {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+/// Room for a keyframe burst (hundreds of datagrams) while the receiver thread is busy.
+constexpr int k_receive_buffer_bytes = 8 * 1024 * 1024;
+constexpr int k_send_buffer_bytes = 64 * 1024;
+
+constexpr auto k_hello = static_cast<std::uint8_t>(protocol::DatagramType::Hello);
+constexpr auto k_video = static_cast<std::uint8_t>(protocol::DatagramType::Video);
+
+} // namespace
+
+MediaReceiver::MediaReceiver(
+    net::UdpSocket socket,
+    const net::Endpoint& host,
+    crypto::Key send_key,
+    crypto::Key receive_key,
+    FrameHandler on_frame
+)
+    : m_socket{std::move(socket)},
+      m_host{host},
+      m_sealer{std::move(send_key)},
+      m_opener{std::move(receive_key)},
+      m_on_frame{std::move(on_frame)} {}
+
+Result<std::unique_ptr<MediaReceiver>> MediaReceiver::start(
+    const net::Endpoint& host, crypto::Key send_key, crypto::Key receive_key, FrameHandler on_frame
+) {
+    // Loopback hosts are reached through the loopback interface; everything else through LAN.
+    const auto scope =
+        host.address.is_loopback() ? net::BindScope::LoopbackOnly : net::BindScope::AnyInterface;
+    auto socket = net::UdpSocket::bind(scope, 0);
+    if (!socket) {
+        return std::unexpected{std::move(socket.error())};
+    }
+    if (auto sized = socket->set_buffer_sizes(k_receive_buffer_bytes, k_send_buffer_bytes);
+        !sized) {
+        log::warning("could not enlarge UDP buffers: {}", sized.error().describe());
+    }
+    // Private constructor, so std::make_unique cannot be used.
+    std::unique_ptr<MediaReceiver> receiver{new MediaReceiver{
+        std::move(*socket), host, std::move(send_key), std::move(receive_key), std::move(on_frame)
+    }};
+    receiver->m_thread =
+        std::jthread{[raw = receiver.get()](const std::stop_token& stop) { raw->run(stop); }};
+    return receiver;
+}
+
+MediaReceiver::~MediaReceiver() {
+    m_thread.request_stop();
+    if (m_thread.joinable()) {
+        m_thread.join();
+    }
+}
+
+void MediaReceiver::send_hello() {
+    auto sealed = m_sealer.seal(k_hello, {});
+    if (!sealed) {
+        log::error("could not seal Hello: {}", sealed.error().describe());
+        return;
+    }
+    if (auto sent = m_socket.send_to(m_host, *sealed); !sent) {
+        log::debug("Hello not sent: {}", sent.error().describe());
+    }
+}
+
+void MediaReceiver::run(const std::stop_token& stop) {
+    // Time-critical media work: MMCSS "Playback" profile.
+    const MmcssScope priority{L"Playback"};
+
+    std::array<std::byte, protocol::k_max_datagram_size> buffer{};
+    auto next_hello = Clock::now();
+    while (!stop.stop_requested()) {
+        if (Clock::now() >= next_hello) {
+            send_hello();
+            next_hello = Clock::now() + k_hello_interval;
+        }
+        auto received = m_socket.receive_from(buffer, net::k_poll_slice);
+        if (!received) {
+            log::warning("UDP receive failed: {}", received.error().describe());
+            std::this_thread::sleep_for(net::k_poll_slice);
+            continue;
+        }
+        if (!received->has_value()) {
+            continue;
+        }
+        if ((*received)->from != m_host) {
+            m_rejected.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+        const auto opened = m_opener.open(std::span{buffer}.first((*received)->size));
+        if (!opened || opened->type != k_video) {
+            m_rejected.fetch_add(1, std::memory_order_relaxed);
+            continue;
+        }
+        m_datagrams.fetch_add(1, std::memory_order_relaxed);
+        if (auto frame = m_reassembler.add(opened->payload)) {
+            m_on_frame(std::move(*frame));
+        }
+    }
+}
+
+} // namespace viewport::client

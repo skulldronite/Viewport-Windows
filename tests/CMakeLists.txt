@@ -63,6 +63,14 @@ viewport_add_test(
 )
 
 viewport_add_test(
+    viewport_client_tests
+    SOURCES
+        client/keyframe_gate_test.cpp
+        client/media_receiver_test.cpp
+    LIBRARIES viewport::client_video
+)
+
+viewport_add_test(
     viewport_host_tests
     SOURCES
         host/desktop_capture_test.cpp
