@@ -1,11 +1,16 @@
 # Viewport static-analysis rules (clang-tidy 23), modelled on the C++ Core Guidelines.
 # Every enabled diagnostic is an error. Suppressions must be local NOLINT comments with a reason.
+#
+# Globally disabled, with reasons:
+# - clang-analyzer-optin.core.EnumCastOutOfRange: reports every combination of bitmask flags
+#   (`a | b`) as an out-of-range enum value, including inside the MSVC STL's <filesystem>.
 ---
 Checks: >
   -*,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
   clang-analyzer-*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
   concurrency-*,
   cppcoreguidelines-*,
   -cppcoreguidelines-avoid-magic-numbers,

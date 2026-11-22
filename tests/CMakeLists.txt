@@ -19,6 +19,10 @@ endfunction()
 
 viewport_add_test(
     viewport_common_tests
-    SOURCES common/byte_io_test.cpp common/error_test.cpp common/text_test.cpp
+    SOURCES
+        common/byte_io_test.cpp
+        common/error_test.cpp
+        common/log_test.cpp
+        common/text_test.cpp
     LIBRARIES viewport::common
 )
