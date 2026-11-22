@@ -60,3 +60,9 @@ viewport_add_test(
     SOURCES session/handshake_io_test.cpp session/session_flow_test.cpp
     LIBRARIES viewport::session
 )
+
+viewport_add_test(
+    viewport_host_tests
+    SOURCES host/firewall_test.cpp
+    LIBRARIES viewport::host_broker ole32
+)
