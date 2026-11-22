@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <string_view>
+#include <vector>
 
 #include "net/winsock.hpp"
 
@@ -59,6 +60,35 @@ TEST(EndpointTest, LocalAddressesExcludeLoopback) {
         EXPECT_FALSE(local.address.is_loopback()) << to_string(local.address);
         EXPECT_FALSE(local.adapter_name.empty());
     }
+}
+
+TEST(EndpointTest, PreferredAddressesDropAdaptersWithoutAGateway) {
+    const std::vector<LocalAddress> all{
+        LocalAddress{
+            .address = {.octets = {192, 168, 1, 4}},
+            .adapter_name = "Ethernet",
+            .has_gateway = true,
+        },
+        LocalAddress{
+            .address = {.octets = {172, 25, 0, 1}},
+            .adapter_name = "vEthernet (WSL)",
+            .has_gateway = false,
+        },
+    };
+    const auto preferred = preferred_addresses(all);
+    ASSERT_EQ(preferred.size(), 1U);
+    EXPECT_EQ(preferred.front().adapter_name, "Ethernet");
+}
+
+TEST(EndpointTest, PreferredAddressesFallBackToAllWithoutAnyGateway) {
+    const std::vector<LocalAddress> isolated{
+        LocalAddress{
+            .address = {.octets = {10, 0, 0, 2}},
+            .adapter_name = "Ethernet",
+            .has_gateway = false,
+        },
+    };
+    EXPECT_EQ(preferred_addresses(isolated).size(), 1U);
 }
 
 } // namespace

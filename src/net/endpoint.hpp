@@ -61,7 +61,13 @@ enum class BindScope : std::uint8_t {
 struct LocalAddress {
     Ipv4Address address;
     std::string adapter_name; ///< e.g. "Ethernet" or "Wi-Fi"
+    /// True for adapters with a default gateway (a router): the real LAN connections. Virtual
+    /// adapters such as WSL's or Hyper-V's usually have none.
+    bool has_gateway = false;
 };
+
+/// The addresses worth showing the user: those with a gateway, or all if none has one.
+[[nodiscard]] std::vector<LocalAddress> preferred_addresses(const std::vector<LocalAddress>& all);
 
 /// The IPv4 addresses of every adapter that is up, excluding loopback. Requires Winsock.
 [[nodiscard]] Result<std::vector<LocalAddress>> local_ipv4_addresses();

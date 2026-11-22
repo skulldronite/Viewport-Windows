@@ -5,9 +5,11 @@
 
 #include <iphlpapi.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -60,8 +62,8 @@ constexpr int k_adapter_query_attempts = 4;
 
 /// Calls GetAdaptersAddresses, growing the buffer as the API asks.
 [[nodiscard]] Result<std::vector<std::byte>> query_adapters() {
-    constexpr ULONG k_flags =
-        GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    constexpr ULONG k_flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST
+                              | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_INCLUDE_GATEWAYS;
     ULONG size = k_initial_adapter_buffer;
     for (int attempt = 0; attempt < k_adapter_query_attempts; ++attempt) {
         std::vector<std::byte> buffer(size);
@@ -122,17 +124,28 @@ Result<std::vector<LocalAddress>> local_ipv4_addresses() {
             continue;
         }
         const std::string name = to_utf8(adapter->FriendlyName).value_or("Network adapter");
+        const bool has_gateway = adapter->FirstGatewayAddress != nullptr;
         for (const auto* unicast = adapter->FirstUnicastAddress; unicast != nullptr;
              unicast = unicast->Next) {
             const auto endpoint = detail::from_socket_address(unicast->Address);
             if (endpoint && !endpoint->address.is_loopback()) {
                 addresses.push_back(
-                    LocalAddress{.address = endpoint->address, .adapter_name = name}
+                    LocalAddress{
+                        .address = endpoint->address,
+                        .adapter_name = name,
+                        .has_gateway = has_gateway,
+                    }
                 );
             }
         }
     }
     return addresses;
+}
+
+std::vector<LocalAddress> preferred_addresses(const std::vector<LocalAddress>& all) {
+    std::vector<LocalAddress> routed;
+    std::ranges::copy_if(all, std::back_inserter(routed), &LocalAddress::has_gateway);
+    return routed.empty() ? all : routed;
 }
 
 } // namespace viewport::net

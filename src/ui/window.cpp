@@ -25,7 +25,7 @@ UINT Window::dpi() const noexcept {
     return m_window != nullptr ? GetDpiForWindow(m_window) : GetDpiForSystem();
 }
 
-Status Window::create(const Creation& creation) {
+Status Window::create_window(const Creation& creation) {
     auto* const instance = GetModuleHandleW(nullptr);
     const std::wstring class_name{creation.class_name};
 

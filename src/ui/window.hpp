@@ -45,7 +45,7 @@ protected:
 
     /// Registers the class (once) and creates the window; on_message starts receiving messages
     /// during this call.
-    [[nodiscard]] Status create(const Creation& creation);
+    [[nodiscard]] Status create_window(const Creation& creation);
 
     /// Handles a message; std::nullopt passes it to DefWindowProcW.
     virtual std::optional<LRESULT> on_message(UINT message, WPARAM wparam, LPARAM lparam) = 0;
