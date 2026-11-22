@@ -30,9 +30,11 @@ TEST(DesktopCaptureTest, CapturesThePrimaryMonitorAtItsNativeSize) {
     EXPECT_EQ(duplicator->size().width, GetSystemMetrics(SM_CXSCREEN));
     EXPECT_EQ(duplicator->size().height, GetSystemMetrics(SM_CYSCREEN));
 
-    // The first acquire after starting duplication delivers the current desktop at once.
+    // The current desktop arrives promptly after duplication starts, though frames that only
+    // move the mouse pointer (no new image) may come first: wait by time, not by attempts.
     std::optional<bool> captured;
-    for (int attempt = 0; attempt < 5 && captured != true; ++attempt) {
+    const auto deadline = std::chrono::steady_clock::now() + 3s;
+    while (captured != true && std::chrono::steady_clock::now() < deadline) {
         auto result = duplicator->acquire(500ms);
         ASSERT_TRUE(result.has_value()) << result.error().describe();
         captured = *result;
