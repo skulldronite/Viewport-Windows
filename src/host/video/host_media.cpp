@@ -206,10 +206,7 @@ void HostMedia::handle_input(const net::Endpoint& from, std::span<const std::byt
         if (!fresh.empty() && m_handlers.input) {
             m_handlers.input(fresh);
             m_input_activity.events.fetch_add(fresh.size(), std::memory_order_relaxed);
-            const bool visible = std::ranges::any_of(fresh, [](const protocol::InputEvent& event) {
-                return !std::holds_alternative<protocol::MouseMove>(event);
-            });
-            if (visible) {
+            if (std::ranges::any_of(fresh, protocol::is_press)) {
                 m_input_activity.last_injected_us.store(
                     monotonic_microseconds(), std::memory_order_relaxed
                 );

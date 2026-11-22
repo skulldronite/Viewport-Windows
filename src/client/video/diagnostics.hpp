@@ -33,8 +33,9 @@ public:
     void on_input_acknowledged(std::uint64_t waited_us) noexcept;
     void on_frame_assembled(std::uint64_t assembly_us) noexcept;
 
-    // UI thread: a key, click or wheel that Windows registered `queued_us` ago, sent at `now_us`.
-    void on_visible_input(std::uint64_t now_us, std::uint64_t queued_us) noexcept;
+    // UI thread: a key or button press or wheel step, sent at `now_us`, which Windows registered
+    // `queued_us` earlier (std::nullopt: unknown, e.g. from the keyboard hook).
+    void on_visible_input(std::uint64_t now_us, std::optional<std::uint64_t> queued_us) noexcept;
 
     // Video thread.
     void on_present(std::uint64_t now_us) noexcept;
@@ -47,6 +48,8 @@ public:
 private:
     /// Gaps longer than this are pauses (nothing changed on the host), not judder.
     static constexpr std::uint64_t k_idle_gap_us = 250'000;
+    /// Presses at least this slow to reach the screen are counted and logged one by one.
+    static constexpr std::uint64_t k_slow_input_us = 150'000;
 
     std::mutex m_mutex;
     std::uint64_t m_input_events = 0;
@@ -54,8 +57,10 @@ private:
     SampleSummary m_input_ack_us;
     SampleSummary m_assembly_us;
     SampleSummary m_queue_us;
-    std::optional<std::uint64_t> m_input_waiting_since; ///< Oldest input not yet answered.
+    std::uint64_t m_queue_unknown = 0;
+    std::optional<std::uint64_t> m_input_waiting_since; ///< Oldest press not yet answered.
     SampleSummary m_input_to_present_us;
+    std::uint64_t m_slow_inputs = 0;                ///< Presses that took k_slow_input_us or more.
     std::optional<std::uint64_t> m_last_present_us; ///< Kept across periods.
     SampleSummary m_present_gap_us;
     SampleSummary m_display_us;

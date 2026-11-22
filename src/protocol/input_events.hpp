@@ -56,6 +56,30 @@ struct MouseWheel {
 
 using InputEvent = std::variant<KeyEvent, MouseMove, MouseButtonEvent, MouseWheel>;
 
+/// A key (other than Ctrl, Shift, Alt or Win) or button going down, or a wheel step: the input
+/// that visibly changes the host's screen. Releases, modifiers and pointer moves usually change
+/// nothing in the picture, so a latency measurement started by them would wait for an unrelated
+/// change. For latency diagnostics only.
+[[nodiscard]] inline bool is_press(const InputEvent& event) noexcept {
+    if (const auto* key = std::get_if<KeyEvent>(&event)) {
+        // Set 1 scan codes: Ctrl, left and right Shift, Alt (each side), left and right Win.
+        constexpr std::uint8_t k_ctrl = 0x1D;
+        constexpr std::uint8_t k_left_shift = 0x2A;
+        constexpr std::uint8_t k_right_shift = 0x36;
+        constexpr std::uint8_t k_alt = 0x38;
+        constexpr std::uint8_t k_left_win = 0x5B;
+        constexpr std::uint8_t k_right_win = 0x5C;
+        const std::uint8_t code = key->scan_code;
+        const bool modifier = code == k_ctrl || code == k_left_shift || code == k_right_shift
+                              || code == k_alt || code == k_left_win || code == k_right_win;
+        return key->pressed && !modifier;
+    }
+    if (const auto* button = std::get_if<MouseButtonEvent>(&event)) {
+        return button->pressed;
+    }
+    return std::holds_alternative<MouseWheel>(event);
+}
+
 /// Appends one event. The event must be valid (as decode_input_event would accept).
 void encode_input_event(ByteWriter& writer, const InputEvent& event);
 

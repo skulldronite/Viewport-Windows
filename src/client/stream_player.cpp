@@ -7,6 +7,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -47,22 +48,22 @@ namespace {
     return mode.dmDisplayFrequency;
 }
 
-/// Diagnostics: a key, click or wheel (not a mouse move, which rarely changes the picture) starts
-/// the "input to next frame" clock, backdated by the time Windows says the message waited in
-/// this thread's queue. Called while that message is being handled, so GetMessageTime is its.
+/// Diagnostics: a key or button press or a wheel step (releases and mouse moves rarely change the
+/// picture) starts the "input to next frame" clock, backdated by the time Windows says the
+/// message waited in this thread's queue. Called while that message is being handled.
 void note_visible_input(Diagnostics& diagnostics, std::span<const protocol::InputEvent> events) {
-    const bool visible = std::ranges::any_of(events, [](const protocol::InputEvent& event) {
-        return !std::holds_alternative<protocol::MouseMove>(event);
-    });
-    if (!visible) {
+    if (!std::ranges::any_of(events, protocol::is_press)) {
         return;
     }
     // Both are milliseconds of the same tick count; unsigned subtraction survives its wrap.
+    // Keys from the full-screen keyboard hook are not messages: GetMessageTime then belongs to
+    // an older message, so long "waits" are not believed (the input then counts from now).
     const auto queued_ms =
         static_cast<DWORD>(GetTickCount()) - static_cast<DWORD>(GetMessageTime());
     constexpr std::uint64_t k_us_per_ms = 1000;
-    constexpr DWORD k_implausible_ms = 10'000; // e.g. input from the keyboard hook's own timing
-    const std::uint64_t queued_us = queued_ms < k_implausible_ms ? queued_ms * k_us_per_ms : 0;
+    constexpr DWORD k_believable_ms = 250;
+    const std::optional<std::uint64_t> queued_us =
+        queued_ms <= k_believable_ms ? std::optional{queued_ms * k_us_per_ms} : std::nullopt;
     diagnostics.on_visible_input(monotonic_microseconds(), queued_us);
 }
 

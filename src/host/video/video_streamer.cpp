@@ -50,6 +50,9 @@ constexpr std::chrono::milliseconds k_recapture_delay{200};
 /// latest one. Lives on the streamer thread; `input` may be null (no injector).
 class InputTimer {
 public:
+    /// Reactions at least this slow are logged one by one.
+    static constexpr std::uint64_t k_slow_response_us = 100'000;
+
     explicit InputTimer(const InputActivity* input) noexcept : m_input{input} {}
 
     /// Adds the events injected since the last call to `statistics`.
@@ -70,8 +73,16 @@ public:
         }
         const std::uint64_t input_us = m_input->last_injected_us.load(std::memory_order_relaxed);
         if (input_us > m_input_seen_us && shown_us >= input_us) {
-            statistics.on_input_response(shown_us - input_us);
+            const std::uint64_t response_us = shown_us - input_us;
+            statistics.on_input_response(response_us);
             m_input_seen_us = input_us;
+            if (response_us >= k_slow_response_us) {
+                constexpr std::uint64_t k_us_per_ms = 1000;
+                log::info(
+                    "slow reaction: the desktop changed {} ms after an input",
+                    response_us / k_us_per_ms
+                );
+            }
         }
     }
 
