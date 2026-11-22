@@ -10,6 +10,8 @@
 #include <cstddef>
 #include <mutex>
 #include <optional>
+#include <span>
+#include <thread>
 #include <vector>
 
 #include "crypto/secure_channel.hpp"
@@ -19,6 +21,8 @@
 #include "net/winsock.hpp"
 #include "protocol/constants.hpp"
 #include "protocol/datagram.hpp"
+#include "protocol/input_events.hpp"
+#include "protocol/input_packet.hpp"
 #include "protocol/video_framing.hpp"
 
 namespace viewport::client {
@@ -28,6 +32,8 @@ using namespace std::chrono_literals;
 
 constexpr auto k_hello = static_cast<std::uint8_t>(protocol::DatagramType::Hello);
 constexpr auto k_video = static_cast<std::uint8_t>(protocol::DatagramType::Video);
+constexpr auto k_input = static_cast<std::uint8_t>(protocol::DatagramType::Input);
+constexpr auto k_input_ack = static_cast<std::uint8_t>(protocol::DatagramType::InputAck);
 
 [[nodiscard]] std::array<std::byte, crypto::k_key_size> key_bytes() {
     std::array<std::byte, crypto::k_key_size> bytes{};
@@ -122,6 +128,78 @@ TEST(MediaReceiverTest, RegistersWithHelloAndReassemblesAuthenticVideo) {
     EXPECT_EQ(delivered->info.frame_number, 2U);
     EXPECT_EQ(delivered->data, frame);
     EXPECT_GT((*receiver)->datagrams_rejected(), 0U);
+}
+
+/// The next input packet the fake host receives (Hellos are skipped), with its sender.
+struct ReceivedInput {
+    protocol::InputPacket packet;
+    net::Endpoint from;
+};
+
+[[nodiscard]] std::optional<ReceivedInput> receive_input(
+    const net::UdpSocket& host, crypto::DatagramOpener& opener, std::chrono::milliseconds timeout
+) {
+    std::array<std::byte, protocol::k_max_datagram_size> buffer{};
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        auto received = host.receive_from(buffer, 50ms);
+        if (!received || !received->has_value()) {
+            continue;
+        }
+        const auto opened = opener.open(std::span{buffer}.first((*received)->size));
+        if (!opened || opened->type != k_input) {
+            continue;
+        }
+        auto packet = protocol::decode_input_packet(opened->payload);
+        if (packet) {
+            return ReceivedInput{.packet = std::move(*packet), .from = (*received)->from};
+        }
+    }
+    return std::nullopt;
+}
+
+TEST(MediaReceiverTest, SendsInputUntilTheHostAcknowledgesIt) {
+    const auto winsock = net::WinsockSession::start();
+    ASSERT_TRUE(winsock.has_value());
+    ASSERT_TRUE(crypto::initialise().has_value());
+
+    auto host = net::UdpSocket::bind(net::BindScope::LoopbackOnly, 0);
+    ASSERT_TRUE(host.has_value());
+    const net::Endpoint host_endpoint{
+        .address = net::Ipv4Address::loopback(),
+        .port = host->port(),
+    };
+    const auto client_to_host = key_bytes();
+    const auto host_to_client = key_bytes();
+    auto receiver = MediaReceiver::start(
+        host_endpoint, crypto::Key{client_to_host}, crypto::Key{host_to_client}, {}
+    );
+    ASSERT_TRUE(receiver.has_value()) << receiver.error().describe();
+    crypto::DatagramOpener opener{crypto::Key{client_to_host}};
+
+    const std::vector<protocol::InputEvent> events{
+        protocol::KeyEvent{.scan_code = 0x1E, .extended = false, .pressed = true},
+        protocol::KeyEvent{.scan_code = 0x1E, .extended = false, .pressed = false},
+    };
+    (*receiver)->send_input(events);
+    const auto first = receive_input(*host, opener, 2s);
+    ASSERT_TRUE(first.has_value());
+    EXPECT_EQ(first->packet.first_sequence, 0U);
+    EXPECT_EQ(first->packet.events, events);
+
+    // No acknowledgement yet: the same events come again.
+    const auto resent = receive_input(*host, opener, 1s);
+    ASSERT_TRUE(resent.has_value());
+    EXPECT_EQ(resent->packet, first->packet);
+
+    // Once acknowledged, nothing more is sent.
+    crypto::DatagramSealer sealer{crypto::Key{host_to_client}};
+    const auto ack = sealer.seal(k_input_ack, protocol::encode_input_ack({.next_sequence = 2}));
+    ASSERT_TRUE(host->send_to(first->from, ack.value()).has_value());
+    std::this_thread::sleep_for(100ms); // let the ack land and any in-flight resend drain
+    while (receive_input(*host, opener, 50ms)) {
+    }
+    EXPECT_FALSE(receive_input(*host, opener, 300ms).has_value());
 }
 
 } // namespace
