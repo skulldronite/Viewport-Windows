@@ -1,6 +1,16 @@
 add_library(viewport_protocol STATIC)
 add_library(viewport::protocol ALIAS viewport_protocol)
 
-target_sources(viewport_protocol PRIVATE constants.hpp control_messages.cpp control_messages.hpp)
+target_sources(
+    viewport_protocol
+    PRIVATE
+        constants.hpp
+        control_messages.cpp
+        control_messages.hpp
+        input_events.cpp
+        input_events.hpp
+        video_packet.cpp
+        video_packet.hpp
+)
 
 target_link_libraries(viewport_protocol PUBLIC viewport::common)

@@ -29,6 +29,9 @@ viewport_add_test(
 
 viewport_add_test(
     viewport_protocol_tests
-    SOURCES protocol/control_messages_test.cpp
+    SOURCES
+        protocol/control_messages_test.cpp
+        protocol/input_events_test.cpp
+        protocol/video_packet_test.cpp
     LIBRARIES viewport::protocol
 )
