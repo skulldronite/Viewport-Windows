@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -28,6 +29,7 @@ enum class MessageType : std::uint16_t {
     CursorShape = 0x0008,
     CursorVisibility = 0x0009,
     ClientStats = 0x000A,
+    ClientLog = 0x000B,
 };
 
 enum class Codec : std::uint8_t {
@@ -180,6 +182,21 @@ struct ClientStats {
     bool operator==(const ClientStats&) const = default;
 };
 
+/// Longest ClientLog text, in bytes.
+inline constexpr std::size_t k_max_client_log_size = 2000;
+
+/// Client -> host: a line of diagnostics for the host's log (e.g. display timing, Wi-Fi link),
+/// so a laptop's measurements can be read on the host PC. Printable ASCII only (no control
+/// characters, so it cannot forge log lines), 1..k_max_client_log_size bytes. Encoding lives in
+/// protocol/stream_stats.hpp.
+struct ClientLog {
+    static constexpr MessageType k_type = MessageType::ClientLog;
+
+    std::string text;
+
+    bool operator==(const ClientLog&) const = default;
+};
+
 /// Bytes in one row of a CursorShape mask.
 [[nodiscard]] constexpr std::size_t cursor_mask_stride(std::uint16_t width) noexcept {
     constexpr std::size_t k_bits_per_byte = 8;
@@ -196,7 +213,8 @@ using ControlMessage = std::variant<
     SecureAttention,
     CursorShape,
     CursorVisibility,
-    ClientStats>;
+    ClientStats,
+    ClientLog>;
 
 /// Serialises a message. The message must be valid (as decode_control_message would accept).
 [[nodiscard]] std::vector<std::byte> encode_control_message(const ControlMessage& message);

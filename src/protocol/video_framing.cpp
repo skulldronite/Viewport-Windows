@@ -72,7 +72,8 @@ bool FrameReassembler::is_stale(std::uint32_t frame_number) const noexcept {
     return m_last_delivered.has_value() && !is_newer(frame_number, *m_last_delivered);
 }
 
-FrameReassembler::PartialFrame* FrameReassembler::find_or_create(const VideoPacketHeader& header) {
+FrameReassembler::PartialFrame*
+FrameReassembler::find_or_create(const VideoPacketHeader& header, std::uint64_t now_us) {
     const auto existing = std::ranges::find_if(m_partial, [&header](const PartialFrame& frame) {
         return frame.header.frame_number == header.frame_number;
     });
@@ -97,10 +98,12 @@ FrameReassembler::PartialFrame* FrameReassembler::find_or_create(const VideoPack
     frame.header = header;
     frame.data.resize(header.frame_size);
     frame.received.assign(header.packet_count, false);
+    frame.first_packet_us = now_us;
     return &frame;
 }
 
-std::optional<AssembledFrame> FrameReassembler::add(std::span<const std::byte> payload) {
+std::optional<AssembledFrame>
+FrameReassembler::add(std::span<const std::byte> payload, std::uint64_t now_us) {
     ByteReader reader{payload};
     const auto header = decode_video_packet_header(reader);
     const auto slice = reader.read_remaining();
@@ -110,7 +113,7 @@ std::optional<AssembledFrame> FrameReassembler::add(std::span<const std::byte> p
         return std::nullopt;
     }
 
-    PartialFrame* frame = find_or_create(*header);
+    PartialFrame* frame = find_or_create(*header, now_us);
     if (frame == nullptr || frame->received.at(header->packet_index)) {
         ++m_ignored;
         return std::nullopt;
@@ -134,6 +137,7 @@ std::optional<AssembledFrame> FrameReassembler::add(std::span<const std::byte> p
             },
         .data = std::move(frame->data),
         .frames_skipped = m_last_delivered ? number - *m_last_delivered - 1 : 0,
+        .first_packet_us = frame->first_packet_us,
     };
     m_last_delivered = number;
     // This frame and every older one are done: delivered, or now too late to be useful.
