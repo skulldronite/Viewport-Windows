@@ -45,70 +45,6 @@ nal_types(const std::vector<std::byte>& stream, protocol::Codec codec) {
     return types;
 }
 
-/// The first H.264 SPS's max_num_ref_frames (ITU-T H.264 7.3.2.1.1), or -1 if not found.
-[[nodiscard]] int h264_max_reference_frames(const std::vector<std::byte>& stream) {
-    // Find the SPS (NAL type 7) and copy its payload without emulation-prevention bytes.
-    std::vector<std::uint8_t> sps;
-    for (std::size_t index = 0; index + 4 < stream.size() && sps.empty(); ++index) {
-        const bool start = stream.at(index) == std::byte{0} && stream.at(index + 1) == std::byte{0}
-                           && stream.at(index + 2) == std::byte{1};
-        if (!start || (std::to_integer<unsigned>(stream.at(index + 3)) & 0x1FU) != 7U) {
-            continue;
-        }
-        int zeros = 0;
-        for (std::size_t at = index + 4; at < stream.size(); ++at) {
-            const auto byte = std::to_integer<std::uint8_t>(stream.at(at));
-            if (zeros >= 2 && byte <= 1U) {
-                break; // the next start code
-            }
-            if (zeros < 2 || byte != 3U) {
-                sps.push_back(byte);
-            }
-            zeros = byte == 0U ? zeros + 1 : 0;
-        }
-    }
-    if (sps.empty()) {
-        return -1;
-    }
-    std::size_t bit = 0;
-    const auto read_bit = [&sps, &bit] {
-        const unsigned value = (static_cast<unsigned>(sps.at(bit / 8)) >> (7U - (bit % 8))) & 1U;
-        ++bit;
-        return value;
-    };
-    const auto read_bits = [&read_bit](int count) {
-        unsigned value = 0;
-        for (int index = 0; index < count; ++index) {
-            value = (value << 1U) | read_bit();
-        }
-        return value;
-    };
-    const auto read_ue = [&read_bit, &read_bits] {
-        int zeros = 0;
-        while (read_bit() == 0U) {
-            ++zeros;
-        }
-        return (1U << static_cast<unsigned>(zeros)) - 1U + read_bits(zeros);
-    };
-    const unsigned profile = read_bits(8);
-    read_bits(16); // constraint flags, level
-    read_ue();     // seq_parameter_set_id
-    if (profile == 100U) {
-        EXPECT_EQ(read_ue(), 1U); // 4:2:0
-        read_ue();                // bit depths
-        read_ue();
-        read_bit();                // qpprime_y_zero_transform_bypass_flag
-        EXPECT_EQ(read_bit(), 0U); // no scaling matrices
-    }
-    read_ue(); // log2_max_frame_num_minus4
-    const unsigned order_type = read_ue();
-    if (order_type == 0U) {
-        read_ue(); // log2_max_pic_order_cnt_lsb_minus4
-    }
-    EXPECT_NE(order_type, 1U); // not used by NVENC; not parsed here
-    return static_cast<int>(read_ue());
-}
-
 class NvencEncoderTest : public ::testing::TestWithParam<protocol::Codec> {
 protected:
     void SetUp() override {
@@ -212,17 +148,6 @@ TEST_P(NvencEncoderTest, ABigChangeMayUseMoreThanOneFramesShare) {
     EXPECT_GT(busy->data.size(), k_one_frame_bytes * 2);
     // NVENC treats the buffer as a target, not a hard limit: pure noise overshoots it a little.
     EXPECT_LE(busy->data.size() * 8U, std::size_t{vbv_buffer_bits(10'000, 60)} * 2U);
-}
-
-TEST_P(NvencEncoderTest, H264PredictsFromThePreviousFrameOnly) {
-    if (GetParam() != protocol::Codec::H264) {
-        GTEST_SKIP() << "H.264 only";
-    }
-    const auto encoder = make_encoder();
-    ASSERT_NE(encoder, nullptr);
-    const auto key = encoder->encode(true);
-    ASSERT_TRUE(key.has_value());
-    EXPECT_EQ(h264_max_reference_frames(key->data), 1);
 }
 
 TEST(NvencVbvTest, BufferIsSeveralFramesOfTheBitrate) {

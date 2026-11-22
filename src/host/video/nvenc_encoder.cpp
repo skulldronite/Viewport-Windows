@@ -70,8 +70,6 @@ void configure(NV_ENC_CONFIG& config, const EncoderSettings& settings) noexcept 
         NV_ENC_CONFIG_H264& h264 = config.encodeCodecConfig.h264Config;
         h264.idrPeriod = NVENC_INFINITE_GOPLENGTH;
         h264.repeatSPSPPS = 1;
-        h264.maxNumRefFrames = 1; // previous frame only (see header)
-        h264.numRefL0 = NV_ENC_NUM_REF_FRAMES_1;
         h264.chromaFormatIDC = 1;
         h264.inputBitDepth = NV_ENC_BIT_DEPTH_8;
         h264.outputBitDepth = NV_ENC_BIT_DEPTH_8;
