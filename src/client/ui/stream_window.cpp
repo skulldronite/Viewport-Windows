@@ -8,7 +8,9 @@
 #include <string_view>
 #include <utility>
 
+#include "client/ui/keyboard_hook.hpp"
 #include "common/error.hpp"
+#include "common/log.hpp"
 #include "common/text.hpp"
 #include "ui/window.hpp"
 
@@ -17,6 +19,8 @@ namespace viewport::client {
 namespace {
 
 constexpr DWORD k_style = WS_OVERLAPPEDWINDOW;
+/// Posted to toggle full screen: never toggled from inside the keyboard hook's callback.
+constexpr UINT k_toggle_full_screen = WM_APP + 1;
 /// Smallest client area, in DIPs; below this the picture is too small to be of use.
 constexpr int k_min_width = 320;
 constexpr int k_min_height = 180;
@@ -64,7 +68,7 @@ void StreamWindow::set_events(Events events) {
     m_input.set_events(
         InputCapture::Events{
             .send = m_events.input,
-            .toggle_full_screen = [this] { toggle_full_screen(); },
+            .toggle_full_screen = [this] { PostMessageW(handle(), k_toggle_full_screen, 0, 0); },
         }
     );
 }
@@ -72,6 +76,7 @@ void StreamWindow::set_events(Events events) {
 void StreamWindow::toggle_full_screen() {
     m_input.release_all(); // the window changes shape under any drag in progress
     if (m_full_screen) {
+        m_hook.reset();
         SetWindowLongPtrW(
             handle(), GWL_STYLE, static_cast<LONG_PTR>(k_style | static_cast<DWORD>(WS_VISIBLE))
         );
@@ -112,6 +117,16 @@ void StreamWindow::toggle_full_screen() {
         SWP_NOOWNERZORDER | SWP_FRAMECHANGED
     );
     m_full_screen = true;
+
+    // Win, Alt+Tab and the like now go to the host, but only while this window is in front.
+    auto hook = KeyboardHook::install([this](const KBDLLHOOKSTRUCT& key) {
+        return GetForegroundWindow() == handle() && m_input.on_hook_key(key);
+    });
+    if (hook) {
+        m_hook = std::move(*hook);
+    } else {
+        log::warning("full screen without the keyboard hook: {}", hook.error().describe());
+    }
 }
 
 void StreamWindow::show() const noexcept {
@@ -159,6 +174,9 @@ std::optional<LRESULT> StreamWindow::on_message(UINT message, WPARAM wparam, LPA
         return handled;
     }
     switch (message) {
+        case k_toggle_full_screen:
+            toggle_full_screen();
+            return 0;
         case WM_ERASEBKGND:
             return 1; // the swap chain covers the whole client area
         case WM_PAINT: {

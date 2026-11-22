@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "client/ui/input_capture.hpp"
+#include "client/ui/keyboard_hook.hpp"
 #include "common/error.hpp"
 #include "protocol/input_events.hpp"
 #include "ui/window.hpp"
@@ -65,6 +66,7 @@ private:
 
     Events m_events;
     InputCapture m_input;
+    std::unique_ptr<KeyboardHook> m_hook; ///< Installed only while full screen.
     bool m_full_screen = false;
     WINDOWPLACEMENT m_windowed_placement{}; ///< Where to return from full screen.
 };

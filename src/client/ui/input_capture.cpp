@@ -18,6 +18,10 @@ namespace viewport::client {
 
 namespace {
 
+constexpr std::uint8_t k_ctrl_scan_code = 0x1D;
+constexpr std::uint8_t k_alt_scan_code = 0x38;
+constexpr DWORD k_scan_code_mask = 0xFF;
+
 [[nodiscard]] bool is_down(int virtual_key) noexcept {
     return GetKeyState(virtual_key) < 0;
 }
@@ -111,6 +115,39 @@ LRESULT InputCapture::on_key(UINT message, WPARAM wparam, LPARAM lparam) {
     }
     forward_key(*key);
     return 0;
+}
+
+bool InputCapture::on_hook_key(const KBDLLHOOKSTRUCT& key) {
+    if ((key.flags & static_cast<DWORD>(LLKHF_INJECTED)) != 0) {
+        return false; // synthesised by some program on this laptop; leave it alone
+    }
+    const protocol::KeyEvent event{
+        .scan_code = static_cast<std::uint8_t>(key.scanCode & k_scan_code_mask),
+        .extended = (key.flags & static_cast<DWORD>(LLKHF_EXTENDED)) != 0,
+        .pressed = (key.flags & static_cast<DWORD>(LLKHF_UP)) == 0,
+    };
+    if (event.scan_code == 0) {
+        return false;
+    }
+    if (key.vkCode == VK_RETURN) {
+        // The hook swallows Ctrl and Alt, so Windows' key state cannot be asked: use ours.
+        if (event.pressed && host_holds(k_ctrl_scan_code) && host_holds(k_alt_scan_code)) {
+            m_swallow_enter_release = true;
+            if (m_events.toggle_full_screen) {
+                m_events.toggle_full_screen();
+            }
+            return true;
+        }
+        if (!event.pressed && std::exchange(m_swallow_enter_release, false)) {
+            return true;
+        }
+    }
+    forward_key(event);
+    return true;
+}
+
+bool InputCapture::host_holds(std::uint8_t scan_code) const {
+    return m_keys_down.contains({scan_code, false}) || m_keys_down.contains({scan_code, true});
 }
 
 void InputCapture::forward_key(const protocol::KeyEvent& key) {

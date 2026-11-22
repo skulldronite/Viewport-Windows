@@ -64,6 +64,8 @@ target_sources(
         ui/connect_window.hpp
         ui/input_capture.cpp
         ui/input_capture.hpp
+        ui/keyboard_hook.cpp
+        ui/keyboard_hook.hpp
         ui/stream_window.cpp
         ui/stream_window.hpp
 )
