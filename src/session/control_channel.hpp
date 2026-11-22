@@ -30,6 +30,11 @@ public:
     /// Unblocks receive() in another thread and closes the connection for both directions.
     void shutdown() const noexcept { m_connection.shutdown(); }
 
+    /// Ends the session from the owning thread so the last message sent is delivered.
+    void close() const { m_connection.close_gracefully(k_close_timeout); }
+
+    static constexpr std::chrono::milliseconds k_close_timeout{500};
+
     [[nodiscard]] const net::Endpoint& peer() const noexcept { return m_connection.peer(); }
 
 private:

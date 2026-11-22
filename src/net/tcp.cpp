@@ -176,6 +176,26 @@ void TcpConnection::shutdown() const noexcept {
     ::shutdown(m_socket.get(), SD_BOTH); // also tells the peer we are gone
 }
 
+void TcpConnection::close_gracefully(std::chrono::milliseconds timeout) const {
+    constexpr std::size_t k_drain_chunk = 512;
+    ::shutdown(m_socket.get(), SD_SEND);
+    const auto deadline = Clock::now() + timeout;
+    std::array<char, k_drain_chunk> sink{};
+    while (true) {
+        const auto wait = remaining(deadline);
+        if (wait.count() <= 0) {
+            return;
+        }
+        auto events = detail::poll_one(m_socket.get(), POLLRDNORM, wait);
+        if (!events || *events == 0) {
+            return;
+        }
+        if (::recv(m_socket.get(), sink.data(), static_cast<int>(sink.size()), 0) <= 0) {
+            return; // the peer closed too (or the connection failed): done
+        }
+    }
+}
+
 Status TcpConnection::send_all(std::span<const std::byte> bytes) const {
     while (!bytes.empty()) {
         const std::size_t chunk = std::min(bytes.size(), k_max_chunk);

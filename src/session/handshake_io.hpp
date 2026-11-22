@@ -36,7 +36,4 @@ struct EstablishedSession {
 [[nodiscard]] Result<EstablishedSession>
 accept_client(net::TcpConnection connection, const crypto::Pin& pin);
 
-/// Host: answers the client's hello with a rejection (e.g. Busy, LockedOut), then closes.
-void reject_client(const net::TcpConnection& connection, crypto::RejectReason reason);
-
 } // namespace viewport::session

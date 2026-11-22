@@ -54,6 +54,12 @@ public:
     /// concurrently with others.
     void shutdown() const noexcept;
 
+    /// Ends the connection so that everything already sent is delivered: stops sending, then
+    /// drains incoming data until the peer closes or `timeout` passes. (Closing with unread
+    /// data makes TCP send a reset, which can destroy the last message in transit.) Call from
+    /// the thread that owns the connection.
+    void close_gracefully(std::chrono::milliseconds timeout) const;
+
     [[nodiscard]] const Endpoint& peer() const noexcept { return m_peer; }
 
 private:

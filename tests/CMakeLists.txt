@@ -57,6 +57,6 @@ viewport_add_test(
 
 viewport_add_test(
     viewport_session_tests
-    SOURCES session/handshake_io_test.cpp
+    SOURCES session/handshake_io_test.cpp session/session_flow_test.cpp
     LIBRARIES viewport::session
 )

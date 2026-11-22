@@ -110,17 +110,6 @@ TEST_F(HandshakeIoTest, WrongPinFailsOnBothSides) {
     EXPECT_EQ(host.error().kind(), ErrorKind::Authentication);
 }
 
-TEST_F(HandshakeIoTest, BusyHostRejectsTheClient) {
-    auto host_future = serve([](net::TcpConnection connection) {
-        reject_client(connection, crypto::RejectReason::Busy);
-        return true;
-    });
-    const auto client = connect_to_host(host_endpoint(), pin_of("123123"), 2s);
-    EXPECT_TRUE(host_future.get());
-    ASSERT_FALSE(client.has_value());
-    EXPECT_EQ(client.error().kind(), ErrorKind::Closed);
-}
-
 TEST_F(HandshakeIoTest, SilentClientTimesOutInsteadOfHanging) {
     auto host_future = serve([](net::TcpConnection connection) {
         return accept_client(std::move(connection), pin_of("123123"));

@@ -25,8 +25,6 @@ using Clock = std::chrono::steady_clock;
 
 /// Every handshake message is far below this.
 constexpr std::size_t k_max_handshake_frame = 128;
-/// Short so a client that never speaks cannot hold the host for long.
-constexpr std::chrono::seconds k_reject_read_timeout{2};
 
 [[nodiscard]] Result<std::vector<std::byte>>
 receive_before(const net::TcpConnection& connection, Clock::time_point deadline) {
@@ -140,18 +138,6 @@ Result<EstablishedSession> accept_client(net::TcpConnection connection, const cr
         .send_datagram_key = std::move(keys.host_to_client_datagram),
         .receive_datagram_key = std::move(keys.client_to_host_datagram),
     };
-}
-
-void reject_client(const net::TcpConnection& connection, crypto::RejectReason reason) {
-    // Read the hello first so the client is waiting for a reply when the rejection arrives.
-    const auto deadline = Clock::now() + k_reject_read_timeout;
-    if (!receive_before(connection, deadline)) {
-        return;
-    }
-    if (auto sent = connection.send_frame(crypto::encode_reject(reason)); !sent) {
-        log::debug("could not send rejection: {}", sent.error().describe());
-    }
-    connection.shutdown();
 }
 
 } // namespace viewport::session
