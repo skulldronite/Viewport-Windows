@@ -62,13 +62,20 @@ target_sources(
         stream_player.hpp
         ui/connect_window.cpp
         ui/connect_window.hpp
+        ui/input_capture.cpp
+        ui/input_capture.hpp
         ui/stream_window.cpp
         ui/stream_window.hpp
 )
 
 target_link_libraries(
     ViewportClient
-    PRIVATE viewport::options viewport::client_video viewport::session viewport::ui
+    PRIVATE
+        viewport::options
+        viewport::client_input
+        viewport::client_video
+        viewport::session
+        viewport::ui
 )
 
 # The client never needs administrator rights.

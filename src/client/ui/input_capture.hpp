@@ -1,0 +1,69 @@
+// Turns the stream window's keyboard and mouse messages into input events for the host.
+//
+// Keys go by scan code, including Alt combinations (which therefore never open the window's menu
+// or close it with Alt+F4: those reach the host, as they would at its own keyboard). The mouse is
+// mapped through the letterboxed picture; while a button is held the window captures the mouse,
+// so drags that leave the window keep going, pinned to the picture's edge. Everything held is
+// released when the window loses focus, so no key or button stays down on the host.
+//
+// Ctrl+Alt+Enter is the one combination kept local: it toggles full screen.
+
+#pragma once
+
+#include <windows.h>
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <set>
+#include <span>
+#include <utility>
+
+#include "client/video/letterbox.hpp"
+#include "protocol/input_events.hpp"
+
+namespace viewport::client {
+
+class InputCapture {
+public:
+    struct Events {
+        /// Input for the host, in order. Called on the window's thread.
+        std::function<void(std::span<const protocol::InputEvent>)> send;
+        /// Ctrl+Alt+Enter was pressed.
+        std::function<void()> toggle_full_screen;
+    };
+
+    InputCapture(int picture_width, int picture_height);
+
+    void set_events(Events events) { m_events = std::move(events); }
+
+    /// The window's client area changed size (physical pixels).
+    void set_window_size(UINT width, UINT height) noexcept;
+
+    /// Handles an input message for `window`; std::nullopt for messages it does not own.
+    [[nodiscard]] std::optional<LRESULT>
+    handle(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
+
+    /// Sends a key the window would not otherwise see (from the full-screen keyboard hook).
+    void forward_key(const protocol::KeyEvent& key);
+
+    /// Releases every key and button held on the host and gives up mouse capture.
+    void release_all();
+
+private:
+    [[nodiscard]] LRESULT on_key(UINT message, WPARAM wparam, LPARAM lparam);
+    void on_mouse_move(POINT point);
+    void on_button(HWND window, const protocol::MouseButtonEvent& button, POINT point);
+    void send(const protocol::InputEvent& event);
+
+    Events m_events;
+    float m_picture_width;
+    float m_picture_height;
+    PictureRect m_picture{};
+    std::optional<protocol::MouseMove> m_last_position;
+    std::set<std::pair<std::uint8_t, bool>> m_keys_down; ///< (scan code, extended).
+    std::set<protocol::MouseButton> m_buttons_down;
+    bool m_swallow_enter_release = false; ///< Enter of Ctrl+Alt+Enter: its release stays local.
+};
+
+} // namespace viewport::client

@@ -40,7 +40,7 @@ StreamWindow::create(std::string_view title, int stream_width, int stream_height
         return std::unexpected{std::move(wide_title.error())};
     }
     // Private constructor, so std::make_unique cannot be used.
-    std::unique_ptr<StreamWindow> window{new StreamWindow{}};
+    std::unique_ptr<StreamWindow> window{new StreamWindow{stream_width, stream_height}};
     const Creation creation{
         .class_name = L"Viewport.StreamWindow",
         .title = *wide_title,
@@ -54,6 +54,64 @@ StreamWindow::create(std::string_view title, int stream_width, int stream_height
     }
     window->fit_to_work_area(stream_width, stream_height);
     return window;
+}
+
+StreamWindow::StreamWindow(int stream_width, int stream_height)
+    : m_input{stream_width, stream_height} {}
+
+void StreamWindow::set_events(Events events) {
+    m_events = std::move(events);
+    m_input.set_events(
+        InputCapture::Events{
+            .send = m_events.input,
+            .toggle_full_screen = [this] { toggle_full_screen(); },
+        }
+    );
+}
+
+void StreamWindow::toggle_full_screen() {
+    m_input.release_all(); // the window changes shape under any drag in progress
+    if (m_full_screen) {
+        SetWindowLongPtrW(
+            handle(), GWL_STYLE, static_cast<LONG_PTR>(k_style | static_cast<DWORD>(WS_VISIBLE))
+        );
+        SetWindowPlacement(handle(), &m_windowed_placement);
+        SetWindowPos(
+            handle(),
+            nullptr,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED
+        );
+        m_full_screen = false;
+        return;
+    }
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    m_windowed_placement.length = sizeof(m_windowed_placement);
+    if (GetWindowPlacement(handle(), &m_windowed_placement) == FALSE
+        || GetMonitorInfoW(MonitorFromWindow(handle(), MONITOR_DEFAULTTONEAREST), &monitor)
+               == FALSE) {
+        return;
+    }
+    const RECT& screen = monitor.rcMonitor;
+    SetWindowLongPtrW(
+        handle(),
+        GWL_STYLE,
+        static_cast<LONG_PTR>(static_cast<DWORD>(WS_POPUP) | static_cast<DWORD>(WS_VISIBLE))
+    );
+    SetWindowPos(
+        handle(),
+        HWND_TOP,
+        screen.left,
+        screen.top,
+        screen.right - screen.left,
+        screen.bottom - screen.top,
+        SWP_NOOWNERZORDER | SWP_FRAMECHANGED
+    );
+    m_full_screen = true;
 }
 
 void StreamWindow::show() const noexcept {
@@ -97,6 +155,9 @@ void StreamWindow::fit_to_work_area(int stream_width, int stream_height) const {
 }
 
 std::optional<LRESULT> StreamWindow::on_message(UINT message, WPARAM wparam, LPARAM lparam) {
+    if (auto handled = m_input.handle(handle(), message, wparam, lparam)) {
+        return handled;
+    }
     switch (message) {
         case WM_ERASEBKGND:
             return 1; // the swap chain covers the whole client area
@@ -106,8 +167,11 @@ std::optional<LRESULT> StreamWindow::on_message(UINT message, WPARAM wparam, LPA
             return 0;
         }
         case WM_SIZE:
-            if (wparam != SIZE_MINIMIZED && m_events.resized) {
-                m_events.resized(LOWORD(lparam), HIWORD(lparam));
+            if (wparam != SIZE_MINIMIZED) {
+                m_input.set_window_size(LOWORD(lparam), HIWORD(lparam));
+                if (m_events.resized) {
+                    m_events.resized(LOWORD(lparam), HIWORD(lparam));
+                }
             }
             return 0;
         case WM_GETMINMAXINFO: {

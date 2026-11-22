@@ -5,6 +5,7 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <span>
 #include <utility>
 
 #include "client/ui/stream_window.hpp"
@@ -15,6 +16,7 @@
 #include "common/log.hpp"
 #include "net/endpoint.hpp"
 #include "protocol/control_messages.hpp"
+#include "protocol/input_events.hpp"
 #include "protocol/video_framing.hpp"
 #include "session/client_session.hpp"
 
@@ -48,16 +50,7 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
     }
     player->m_pipeline = std::move(*pipeline);
 
-    // Window events run on this (the window's) thread; the destructor clears them before the
-    // pipeline goes, so `video` is valid whenever they run.
     VideoPipeline* const video = player->m_pipeline.get();
-    player->m_window->set_events(
-        StreamWindow::Events{
-            .close_requested = std::move(close_requested),
-            .resized = [video](UINT width, UINT height) { video->resize(width, height); },
-        }
-    );
-
     auto receiver = MediaReceiver::start(
         session.host(),
         std::move(keys.send),
@@ -68,6 +61,19 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
         return std::unexpected{std::move(receiver.error())};
     }
     player->m_receiver = std::move(*receiver);
+
+    // Window events run on this (the window's) thread; the destructor clears them before the
+    // receiver and the pipeline go, so both pointers are valid whenever they run.
+    MediaReceiver* const media = player->m_receiver.get();
+    player->m_window->set_events(
+        StreamWindow::Events{
+            .close_requested = std::move(close_requested),
+            .resized = [video](UINT width, UINT height) { video->resize(width, height); },
+            .input = [media](
+                         std::span<const protocol::InputEvent> events
+                     ) { media->send_input(events); },
+        }
+    );
 
     player->m_window->show();
     log::info(

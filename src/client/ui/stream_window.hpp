@@ -1,8 +1,10 @@
 // The window the host's screen is shown in.
 //
-// It only hosts the video swap chain: the renderer draws the whole client area, so the window
-// paints nothing itself (no background erase, which would flicker). Closing it does not destroy
-// it; the owner is told and ends the session, which destroys the window.
+// It hosts the video swap chain: the renderer draws the whole client area, so the window paints
+// nothing itself (no background erase, which would flicker). Its keyboard and mouse input goes to
+// the host through an InputCapture. Ctrl+Alt+Enter switches between the window and borderless
+// full screen on its monitor. Closing it does not destroy it; the owner is told and ends the
+// session, which destroys the window.
 
 #pragma once
 
@@ -11,10 +13,13 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
+#include "client/ui/input_capture.hpp"
 #include "common/error.hpp"
+#include "protocol/input_events.hpp"
 #include "ui/window.hpp"
 
 namespace viewport::client {
@@ -26,6 +31,8 @@ public:
         std::function<void()> close_requested;
         /// The client area changed size (physical pixels).
         std::function<void(UINT width, UINT height)> resized;
+        /// Input for the host, in order.
+        std::function<void(std::span<const protocol::InputEvent>)> input;
     };
 
     /// Creates the window hidden, sized so its client area fits the stream on the work area.
@@ -39,21 +46,27 @@ public:
     ~StreamWindow() override = default;
 
     /// Events are delivered on the window's thread from the next message on.
-    void set_events(Events events) { m_events = std::move(events); }
+    void set_events(Events events);
 
     /// Shows and activates the window.
     void show() const noexcept;
+
+    void toggle_full_screen();
+    [[nodiscard]] bool full_screen() const noexcept { return m_full_screen; }
 
 protected:
     std::optional<LRESULT> on_message(UINT message, WPARAM wparam, LPARAM lparam) override;
 
 private:
-    StreamWindow() = default;
+    StreamWindow(int stream_width, int stream_height);
 
     /// Centres the window on its monitor's work area, as large as fits at the stream's size.
     void fit_to_work_area(int stream_width, int stream_height) const;
 
     Events m_events;
+    InputCapture m_input;
+    bool m_full_screen = false;
+    WINDOWPLACEMENT m_windowed_placement{}; ///< Where to return from full screen.
 };
 
 } // namespace viewport::client
