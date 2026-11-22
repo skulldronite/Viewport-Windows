@@ -72,6 +72,7 @@ viewport_add_test(
         client/input_mapping_test.cpp
         client/keyframe_gate_test.cpp
         client/media_receiver_test.cpp
+        client/stream_statistics_test.cpp
         client/video_decoder_test.cpp
     # The host's encoder produces real video for the decoder tests.
     LIBRARIES viewport::client_input viewport::client_video viewport::host_video

@@ -10,6 +10,8 @@ target_sources(
         video/letterbox.hpp
         video/media_receiver.cpp
         video/media_receiver.hpp
+        video/stream_statistics.cpp
+        video/stream_statistics.hpp
         video/video_decoder.cpp
         video/video_decoder.hpp
         video/video_device.cpp
