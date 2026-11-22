@@ -1,0 +1,260 @@
+#include "client/video/video_renderer.hpp"
+
+#include <windows.h>
+
+#include <d3d11.h>
+#include <dxgi1_6.h>
+
+#include <wil/com.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <memory>
+#include <numeric>
+#include <span>
+#include <utility>
+
+#include "client/video/video_decoder.hpp"
+#include "client/video/video_device.hpp"
+#include "common/error.hpp"
+
+// Bytecode generated at build time by cmake/Shaders.cmake.
+#include "g_fullscreen_vs.h"
+#include "g_nv12_to_rgb_ps.h"
+
+namespace viewport::client {
+
+namespace {
+
+constexpr UINT k_buffer_count = 2;
+constexpr std::array k_black{0.0F, 0.0F, 0.0F, 1.0F};
+
+/// The largest rectangle with the picture's aspect ratio that fits the window, centred.
+[[nodiscard]] D3D11_VIEWPORT letterbox(UINT window_w, UINT window_h, int picture_w, int picture_h) {
+    const float scale = std::min(
+        static_cast<float>(window_w) / static_cast<float>(picture_w),
+        static_cast<float>(window_h) / static_cast<float>(picture_h)
+    );
+    const float width = static_cast<float>(picture_w) * scale;
+    const float height = static_cast<float>(picture_h) * scale;
+    return D3D11_VIEWPORT{
+        .TopLeftX = std::midpoint(0.0F, static_cast<float>(window_w) - width),
+        .TopLeftY = std::midpoint(0.0F, static_cast<float>(window_h) - height),
+        .Width = width,
+        .Height = height,
+        .MinDepth = 0.0F,
+        .MaxDepth = 1.0F,
+    };
+}
+
+[[nodiscard]] bool tearing_supported(IDXGIFactory5& factory) noexcept {
+    BOOL allowed = FALSE;
+    return SUCCEEDED(factory.CheckFeatureSupport(
+               DXGI_FEATURE_PRESENT_ALLOW_TEARING, &allowed, sizeof(allowed)
+           ))
+           && allowed != FALSE;
+}
+
+} // namespace
+
+Result<std::unique_ptr<VideoRenderer>>
+VideoRenderer::create(const VideoDevice& device, HWND window) {
+    // Private constructor, so std::make_unique cannot be used.
+    std::unique_ptr<VideoRenderer> renderer{new VideoRenderer{}};
+    renderer->m_device = device.device;
+    renderer->m_context = device.context;
+    if (auto status = renderer->create_swap_chain(device, window); !status) {
+        return std::unexpected{std::move(status.error())};
+    }
+    if (auto status = renderer->create_pipeline_state(); !status) {
+        return std::unexpected{std::move(status.error())};
+    }
+    return renderer;
+}
+
+Status VideoRenderer::create_swap_chain(const VideoDevice& device, HWND window) {
+    wil::com_ptr_nothrow<IDXGIFactory5> factory;
+    if (const HRESULT result = CreateDXGIFactory2(0, IID_PPV_ARGS(factory.put())); FAILED(result)) {
+        return std::unexpected{hresult_error("CreateDXGIFactory2", result)};
+    }
+    m_tearing_supported = tearing_supported(*factory);
+
+    RECT client{};
+    GetClientRect(window, &client);
+    m_width = static_cast<UINT>(std::max(client.right - client.left, LONG{1}));
+    m_height = static_cast<UINT>(std::max(client.bottom - client.top, LONG{1}));
+    m_swap_flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+    if (m_tearing_supported) {
+        m_swap_flags |= static_cast<UINT>(DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING);
+    }
+
+    DXGI_SWAP_CHAIN_DESC1 description{};
+    description.Width = m_width;
+    description.Height = m_height;
+    description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    description.SampleDesc.Count = 1;
+    description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    description.BufferCount = k_buffer_count;
+    description.Scaling = DXGI_SCALING_NONE;
+    description.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    description.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    description.Flags = m_swap_flags;
+
+    wil::com_ptr_nothrow<IDXGISwapChain1> swap_chain;
+    HRESULT result = factory->CreateSwapChainForHwnd(
+        device.device.get(), window, &description, nullptr, nullptr, swap_chain.put()
+    );
+    if (FAILED(result)) {
+        return std::unexpected{hresult_error("Creating the swap chain", result)};
+    }
+    factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+    m_swap_chain = swap_chain.try_query<IDXGISwapChain2>();
+    if (!m_swap_chain) {
+        return make_unexpected(ErrorKind::Unsupported, "DXGI 1.3 is required");
+    }
+    result = m_swap_chain->SetMaximumFrameLatency(1);
+    if (FAILED(result)) {
+        return std::unexpected{hresult_error("Limiting frame latency", result)};
+    }
+    m_frame_ready.reset(m_swap_chain->GetFrameLatencyWaitableObject());
+    return create_back_buffer_view();
+}
+
+Status VideoRenderer::create_pipeline_state() {
+    const std::span vertex_code{g_fullscreen_vs};
+    const std::span pixel_code{g_nv12_to_rgb_ps};
+    HRESULT result = m_device->CreateVertexShader(
+        vertex_code.data(), vertex_code.size(), nullptr, m_vertex_shader.put()
+    );
+    if (SUCCEEDED(result)) {
+        result = m_device->CreatePixelShader(
+            pixel_code.data(), pixel_code.size(), nullptr, m_pixel_shader.put()
+        );
+    }
+    if (FAILED(result)) {
+        return std::unexpected{hresult_error("Creating the display shaders", result)};
+    }
+    const D3D11_SAMPLER_DESC sampler{
+        .Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR,
+        .AddressU = D3D11_TEXTURE_ADDRESS_CLAMP,
+        .AddressV = D3D11_TEXTURE_ADDRESS_CLAMP,
+        .AddressW = D3D11_TEXTURE_ADDRESS_CLAMP,
+        .MipLODBias = 0.0F,
+        .MaxAnisotropy = 1,
+        .ComparisonFunc = D3D11_COMPARISON_NEVER,
+        .BorderColor = {},
+        .MinLOD = 0.0F,
+        .MaxLOD = D3D11_FLOAT32_MAX,
+    };
+    result = m_device->CreateSamplerState(&sampler, m_sampler.put());
+    if (FAILED(result)) {
+        return std::unexpected{hresult_error("Creating the display sampler", result)};
+    }
+    return {};
+}
+
+Status VideoRenderer::create_back_buffer_view() {
+    wil::com_ptr_nothrow<ID3D11Texture2D> back_buffer;
+    HRESULT result = m_swap_chain->GetBuffer(0, IID_PPV_ARGS(back_buffer.put()));
+    if (SUCCEEDED(result)) {
+        result = m_device->CreateRenderTargetView(back_buffer.get(), nullptr, m_back_buffer.put());
+    }
+    if (FAILED(result)) {
+        return std::unexpected{hresult_error("Creating the back buffer view", result)};
+    }
+    return {};
+}
+
+bool VideoRenderer::wait_until_ready(std::chrono::milliseconds timeout) const noexcept {
+    const auto wait =
+        static_cast<DWORD>(std::max<std::chrono::milliseconds::rep>(timeout.count(), 0));
+    return WaitForSingleObjectEx(m_frame_ready.get(), wait, TRUE) == WAIT_OBJECT_0;
+}
+
+Status VideoRenderer::resize(UINT width, UINT height) {
+    width = std::max(width, 1U);
+    height = std::max(height, 1U);
+    if (width == m_width && height == m_height) {
+        return {};
+    }
+    m_context->OMSetRenderTargets(0, nullptr, nullptr);
+    m_back_buffer.reset();
+    const HRESULT result =
+        m_swap_chain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, m_swap_flags);
+    if (FAILED(result)) {
+        return std::unexpected{hresult_error("Resizing the swap chain", result)};
+    }
+    m_width = width;
+    m_height = height;
+    return create_back_buffer_view();
+}
+
+Status VideoRenderer::bind_picture(const DecodedPicture& picture) {
+    const auto key = std::make_pair(picture.texture, picture.slice);
+    auto found = m_views.find(key);
+    if (found == m_views.end()) {
+        PlaneViews views;
+        D3D11_SHADER_RESOURCE_VIEW_DESC description{};
+        description.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+        // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access): D3D11's view description
+        description.Texture2DArray = {
+            .MostDetailedMip = 0,
+            .MipLevels = 1,
+            .FirstArraySlice = picture.slice,
+            .ArraySize = 1,
+        };
+        // NOLINTEND(cppcoreguidelines-pro-type-union-access)
+        description.Format = DXGI_FORMAT_R8_UNORM; // NV12 luma plane
+        HRESULT result =
+            m_device->CreateShaderResourceView(picture.texture, &description, views.luma.put());
+        if (SUCCEEDED(result)) {
+            description.Format = DXGI_FORMAT_R8G8_UNORM; // NV12 chroma plane
+            result = m_device->CreateShaderResourceView(
+                picture.texture, &description, views.chroma.put()
+            );
+        }
+        if (FAILED(result)) {
+            return std::unexpected{hresult_error("Viewing the decoded picture", result)};
+        }
+        found = m_views.emplace(key, std::move(views)).first;
+    }
+    const std::array planes{found->second.luma.get(), found->second.chroma.get()};
+    m_context->PSSetShaderResources(0, static_cast<UINT>(planes.size()), planes.data());
+    return {};
+}
+
+Status VideoRenderer::present(const DecodedPicture& picture) {
+    if (picture.texture == nullptr || picture.width <= 0 || picture.height <= 0) {
+        return make_unexpected(ErrorKind::InvalidArgument, "no picture to present");
+    }
+    if (auto bound = bind_picture(picture); !bound) {
+        return bound;
+    }
+    ID3D11DeviceContext& context = *m_context;
+    const std::array targets{m_back_buffer.get()};
+    context.OMSetRenderTargets(1, targets.data(), nullptr);
+    context.ClearRenderTargetView(m_back_buffer.get(), k_black.data());
+    const D3D11_VIEWPORT viewport = letterbox(m_width, m_height, picture.width, picture.height);
+    context.RSSetViewports(1, &viewport);
+    context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context.IASetInputLayout(nullptr);
+    context.VSSetShader(m_vertex_shader.get(), nullptr, 0);
+    context.PSSetShader(m_pixel_shader.get(), nullptr, 0);
+    const std::array samplers{m_sampler.get()};
+    context.PSSetSamplers(0, 1, samplers.data());
+    context.Draw(3, 0);
+
+    const std::array<ID3D11ShaderResourceView*, 2> unbound{};
+    context.PSSetShaderResources(0, static_cast<UINT>(unbound.size()), unbound.data());
+
+    const UINT interval = m_low_latency ? 0U : 1U;
+    const UINT flags = m_low_latency ? DXGI_PRESENT_ALLOW_TEARING : 0U;
+    const HRESULT result = m_swap_chain->Present(interval, flags);
+    if (FAILED(result)) {
+        return std::unexpected{hresult_error("Presenting", result)};
+    }
+    return {};
+}
+
+} // namespace viewport::client

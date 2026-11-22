@@ -1,0 +1,32 @@
+// The client's Direct3D 11 device: decodes (D3D11VA) and displays on the same GPU, so decoded
+// pictures are shown straight from video memory with no copies.
+
+#pragma once
+
+#include <d3d11.h>
+
+#include <wil/com.h>
+
+#include <string>
+
+#include "common/error.hpp"
+
+namespace viewport::client {
+
+/// Hardware decoders the GPU offers with NV12 output (8-bit 4:2:0).
+struct DecoderSupport {
+    bool h264 = false;
+    bool hevc_main = false;
+};
+
+struct VideoDevice {
+    wil::com_ptr_nothrow<ID3D11Device> device;
+    wil::com_ptr_nothrow<ID3D11DeviceContext> context;
+    DecoderSupport decoders;
+    std::string adapter_name;
+};
+
+/// Creates the device on the default adapter with video support enabled, and probes its decoders.
+[[nodiscard]] Result<VideoDevice> create_video_device();
+
+} // namespace viewport::client

@@ -1,0 +1,84 @@
+// Shows decoded pictures in a window with the lowest presentation latency D3D11 allows.
+//
+// Flip-model swap chain with a maximum frame latency of one: drawing waits on DXGI's waitable
+// object, so a frame never queues behind the display. The picture is letterboxed to keep its
+// aspect ratio. In low-latency mode (where the display supports tearing) frames are presented
+// immediately instead of at the next refresh. DXGI's own Alt+Enter handling is disabled; the
+// window decides about full screen.
+
+#pragma once
+
+#include <windows.h>
+
+#include <d3d11.h>
+#include <dxgi1_6.h>
+
+#include <wil/com.h>
+#include <wil/resource.h>
+
+#include <chrono>
+#include <map>
+#include <memory>
+#include <utility>
+
+#include "client/video/video_decoder.hpp"
+#include "client/video/video_device.hpp"
+#include "common/error.hpp"
+
+namespace viewport::client {
+
+class VideoRenderer {
+public:
+    [[nodiscard]] static Result<std::unique_ptr<VideoRenderer>>
+    create(const VideoDevice& device, HWND window);
+
+    VideoRenderer(const VideoRenderer&) = delete;
+    VideoRenderer& operator=(const VideoRenderer&) = delete;
+    VideoRenderer(VideoRenderer&&) = delete;
+    VideoRenderer& operator=(VideoRenderer&&) = delete;
+    ~VideoRenderer() = default;
+
+    /// Waits (up to `timeout`) until the swap chain can take a frame without queueing.
+    [[nodiscard]] bool wait_until_ready(std::chrono::milliseconds timeout) const noexcept;
+
+    /// Draws `picture` letterboxed and presents it.
+    [[nodiscard]] Status present(const DecodedPicture& picture);
+
+    /// Matches the swap chain to a new window size (physical pixels).
+    [[nodiscard]] Status resize(UINT width, UINT height);
+
+    /// Present without waiting for the display refresh (may tear). Ignored if unsupported.
+    void set_low_latency(bool enabled) noexcept { m_low_latency = enabled && m_tearing_supported; }
+
+private:
+    VideoRenderer() = default;
+
+    [[nodiscard]] Status create_swap_chain(const VideoDevice& device, HWND window);
+    [[nodiscard]] Status create_pipeline_state();
+    [[nodiscard]] Status create_back_buffer_view();
+    [[nodiscard]] Status bind_picture(const DecodedPicture& picture);
+
+    wil::com_ptr_nothrow<ID3D11Device> m_device;
+    wil::com_ptr_nothrow<ID3D11DeviceContext> m_context;
+    wil::com_ptr_nothrow<IDXGISwapChain2> m_swap_chain;
+    wil::unique_handle m_frame_ready; ///< DXGI frame-latency waitable object.
+    wil::com_ptr_nothrow<ID3D11RenderTargetView> m_back_buffer;
+    wil::com_ptr_nothrow<ID3D11VertexShader> m_vertex_shader;
+    wil::com_ptr_nothrow<ID3D11PixelShader> m_pixel_shader;
+    wil::com_ptr_nothrow<ID3D11SamplerState> m_sampler;
+
+    /// Plane views per decoder texture slice (the decoder reuses a small pool).
+    struct PlaneViews {
+        wil::com_ptr_nothrow<ID3D11ShaderResourceView> luma;
+        wil::com_ptr_nothrow<ID3D11ShaderResourceView> chroma;
+    };
+    std::map<std::pair<ID3D11Texture2D*, UINT>, PlaneViews> m_views;
+
+    UINT m_width = 0;
+    UINT m_height = 0;
+    UINT m_swap_flags = 0;
+    bool m_tearing_supported = false;
+    bool m_low_latency = false;
+};
+
+} // namespace viewport::client

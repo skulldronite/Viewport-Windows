@@ -9,11 +9,37 @@ target_sources(
         video/keyframe_gate.hpp
         video/media_receiver.cpp
         video/media_receiver.hpp
+        video/video_decoder.cpp
+        video/video_decoder.hpp
+        video/video_device.cpp
+        video/video_device.hpp
+        video/video_pipeline.cpp
+        video/video_pipeline.hpp
+        video/video_renderer.cpp
+        video/video_renderer.hpp
 )
+
+# FFmpeg's decoders (LGPL, static, from vcpkg with only libavcodec and libavutil built).
+find_package(FFMPEG REQUIRED)
+target_include_directories(viewport_client_video SYSTEM PRIVATE ${FFMPEG_INCLUDE_DIRS})
 
 target_link_libraries(
     viewport_client_video
-    PUBLIC viewport::crypto viewport::net viewport::protocol
+    PUBLIC viewport::crypto viewport::net viewport::protocol d3d11 dxgi dxguid
+    PRIVATE ${FFMPEG_LIBRARIES}
+)
+
+viewport_add_shader(
+    viewport_client_video
+    SOURCE "${PROJECT_SOURCE_DIR}/src/shaders/fullscreen_vs.hlsl"
+    PROFILE vs_5_0
+    VARIABLE g_fullscreen_vs
+)
+viewport_add_shader(
+    viewport_client_video
+    SOURCE video/shaders/nv12_to_rgb_ps.hlsl
+    PROFILE ps_5_0
+    VARIABLE g_nv12_to_rgb_ps
 )
 
 add_executable(ViewportClient WIN32)
