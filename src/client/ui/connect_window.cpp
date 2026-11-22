@@ -39,6 +39,12 @@ constexpr int k_height = 270;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
 constexpr std::uint8_t k_default_frame_rate = 60;
+#ifdef VIEWPORT_DEBUG_FORCE_H264
+/// Debugging build (see VIEWPORT_DEBUG_FORCE_H264): always H.264, to compare codecs.
+constexpr auto k_codec_preference = protocol::CodecPreference::H264;
+#else
+constexpr auto k_codec_preference = protocol::CodecPreference::Automatic;
+#endif
 constexpr std::uint32_t k_kbps_per_mbps = 1000;
 constexpr std::uint32_t k_kbps_per_tenth_mbps = 100;
 
@@ -50,7 +56,7 @@ constexpr std::uint32_t k_kbps_per_tenth_mbps = 100;
 /// DPI aware), in a codec its GPU decodes, at the bitrate the host picks for that stream.
 [[nodiscard]] protocol::StreamRequest default_request(const DecoderSupport& decoders) noexcept {
     return protocol::StreamRequest{
-        .preference = protocol::CodecPreference::Automatic,
+        .preference = k_codec_preference,
         .decodes_h264 = decoders.h264,
         .decodes_hevc = decoders.hevc_main,
         .width = static_cast<std::uint16_t>(GetSystemMetrics(SM_CXSCREEN)),

@@ -93,6 +93,11 @@ target_link_libraries(
         wlanapi
 )
 
+if(VIEWPORT_DEBUG_FORCE_H264)
+    message(WARNING "VIEWPORT_DEBUG_FORCE_H264 is ON: the client always asks for H.264")
+    target_compile_definitions(ViewportClient PRIVATE VIEWPORT_DEBUG_FORCE_H264)
+endif()
+
 # The client never needs administrator rights.
 viewport_add_manifest(ViewportClient DESCRIPTION "Viewport client" LEVEL asInvoker)
 viewport_add_version_resource(ViewportClient DESCRIPTION "Viewport client")
