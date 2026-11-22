@@ -21,6 +21,7 @@
 #include "net/endpoint.hpp"
 #include "net/tcp.hpp"
 #include "protocol/control_messages.hpp"
+#include "protocol/stream_stats.hpp"
 #include "session/control_channel.hpp"
 #include "session/handshake_io.hpp"
 
@@ -284,6 +285,11 @@ HostServer::handle_message(ControlChannel& control, const protocol::ControlMessa
     }
     if (std::holds_alternative<protocol::KeyframeRequest>(message)) {
         notify(m_events.keyframe_requested);
+        return {};
+    }
+    if (const auto* stats = std::get_if<protocol::ClientStats>(&message)) {
+        // The client's view of the stream, next to the host's own "stream stats" lines.
+        log::info("client stats: {}", protocol::describe(*stats));
         return {};
     }
     // Ctrl+Alt+Del (SecureAttention) is wired up with the privilege model.

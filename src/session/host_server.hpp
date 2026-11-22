@@ -5,7 +5,8 @@
 // - shows a fresh PIN after every successful connection;
 // - after `max_failed_attempts` wrong PINs, shows a new PIN and refuses connections for a
 //   cooldown that doubles each time (capped), so guessing stays impractical;
-// - runs the session's control loop and drops clients that stop responding.
+// - runs the session's control loop and drops clients that stop responding;
+// - writes the client's periodic stream statistics to the host's log.
 
 #pragma once
 
