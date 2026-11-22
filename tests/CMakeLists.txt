@@ -83,6 +83,7 @@ viewport_add_test(
     SOURCES
         host/desktop_capture_test.cpp
         host/firewall_test.cpp
+        host/frame_pacer_test.cpp
         host/host_media_input_test.cpp
         host/host_media_test.cpp
         host/input_injector_test.cpp

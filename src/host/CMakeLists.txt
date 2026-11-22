@@ -33,6 +33,8 @@ target_sources(
     PRIVATE
         video/desktop_duplicator.cpp
         video/desktop_duplicator.hpp
+        video/frame_pacer.cpp
+        video/frame_pacer.hpp
         video/host_media.cpp
         video/host_media.hpp
         video/gpu_device.cpp
