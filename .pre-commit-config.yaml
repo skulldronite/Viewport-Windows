@@ -38,3 +38,11 @@ repos:
         entry: python scripts/check_limits.py
         types: [text]
         files: '(\.(cpp|hpp|h|inl|hlsl|cmake|py)|(^|/)CMakeLists\.txt)$'
+
+      # Needs a configured build (python scripts/build.py) for compile_commands.json.
+      - id: clang-tidy
+        name: clang-tidy (changed sources)
+        language: python
+        entry: python scripts/run_clang_tidy.py
+        files: '^(src|tests)/.*\.(cpp|cc|cxx|hpp|h|hh|inl)$'
+        require_serial: true
