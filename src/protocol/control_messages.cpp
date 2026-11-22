@@ -206,10 +206,11 @@ void write_payload(ByteWriter& writer, const ClientStats& message) {
         .frame_rate = *frame_rate,
         .bitrate_kbps = *bitrate,
     };
-    const bool valid = valid_dimension(request.width) && valid_dimension(request.height)
-                       && valid_frame_rate(request.frame_rate)
-                       && valid_bitrate(request.bitrate_kbps)
-                       && supports(request, request.preference);
+    const bool valid =
+        valid_dimension(request.width) && valid_dimension(request.height)
+        && valid_frame_rate(request.frame_rate)
+        && (request.bitrate_kbps == k_automatic_bitrate || valid_bitrate(request.bitrate_kbps))
+        && supports(request, request.preference);
     return valid ? std::optional{request} : std::nullopt;
 }
 

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <span>
+#include <variant>
 #include <vector>
 
 #include "protocol/constants.hpp"
@@ -172,6 +173,18 @@ TEST(ControlMessagesTest, RejectsOutOfRangeStreamParameters) {
     auto starved = valid_request();
     starved.bitrate_kbps = k_min_bitrate_kbps - 1;
     expect_rejected(starved);
+}
+
+TEST(ControlMessagesTest, StreamRequestMayLeaveTheBitrateToTheHost) {
+    auto automatic = valid_request();
+    automatic.bitrate_kbps = k_automatic_bitrate;
+    const auto decoded = decode_control_message(encode_control_message(automatic));
+    ASSERT_TRUE(decoded.has_value()) << decoded.error().describe();
+    EXPECT_EQ(std::get<StreamRequest>(*decoded).bitrate_kbps, k_automatic_bitrate);
+
+    auto started = valid_started();
+    started.bitrate_kbps = k_automatic_bitrate; // the host must always say what it chose
+    expect_rejected(started);
 }
 
 TEST(ControlMessagesTest, RejectsOddStreamStartedDimensions) {

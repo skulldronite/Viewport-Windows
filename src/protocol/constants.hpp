@@ -32,6 +32,8 @@ inline constexpr std::uint8_t k_min_frame_rate = 1;
 inline constexpr std::uint8_t k_max_frame_rate = 240;
 inline constexpr std::uint32_t k_min_bitrate_kbps = 500;
 inline constexpr std::uint32_t k_max_bitrate_kbps = 200'000;
+/// StreamRequest bitrate meaning "let the host choose one for this resolution and codec".
+inline constexpr std::uint32_t k_automatic_bitrate = 0;
 
 // Encoded video frames.
 inline constexpr std::uint32_t k_max_frame_size = 8U * 1024U * 1024U;

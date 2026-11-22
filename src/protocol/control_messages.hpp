@@ -58,7 +58,7 @@ struct StreamRequest {
     std::uint16_t width = 0;   ///< Desired size; the host keeps its aspect ratio within it.
     std::uint16_t height = 0;
     std::uint8_t frame_rate = 0;
-    std::uint32_t bitrate_kbps = 0;
+    std::uint32_t bitrate_kbps = 0; ///< k_automatic_bitrate, or a fixed choice in range.
 
     bool operator==(const StreamRequest&) const = default;
 };
