@@ -31,6 +31,9 @@ Checks: >
 
 WarningsAsErrors: "*"
 HeaderFilterRegex: '.*[/\\](src|tests)[/\\].*'
+# Generated headers (e.g. compiled shaders) live under build/<preset>/src/... and would
+# otherwise match the filter above.
+ExcludeHeaderFilterRegex: '.*[/\\]build[/\\].*'
 SystemHeaders: false
 FormatStyle: file
 
