@@ -1,0 +1,335 @@
+#include "client/ui/connect_window.hpp"
+
+#include <windows.h>
+
+#include <format>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+
+#include "common/error.hpp"
+#include "crypto/pin.hpp"
+#include "net/endpoint.hpp"
+#include "protocol/constants.hpp"
+#include "protocol/control_messages.hpp"
+#include "session/client_session.hpp"
+#include "ui/controls.hpp"
+#include "ui/window.hpp"
+
+namespace viewport::client {
+
+namespace {
+
+constexpr UINT k_connect_finished = WM_APP + 1;
+constexpr UINT k_session_event = WM_APP + 2;
+constexpr int k_connect_id = 101;
+constexpr int k_max_address_length = 15; // "255.255.255.255"
+
+// Layout in device-independent pixels (100% scaling).
+constexpr int k_width = 420;
+constexpr int k_height = 270;
+constexpr int k_title_points = 13;
+constexpr int k_body_points = 10;
+constexpr std::uint32_t k_default_bitrate_kbps = 30'000;
+constexpr std::uint8_t k_default_frame_rate = 60;
+
+[[nodiscard]] std::string_view codec_name(protocol::Codec codec) noexcept {
+    return codec == protocol::Codec::Hevc ? "H.265" : "H.264";
+}
+
+/// What the client asks for: its own screen size (physical pixels; the process is per-monitor
+/// DPI aware). Decoder capabilities are probed once the decoder exists; both are assumed here.
+[[nodiscard]] protocol::StreamRequest default_request() noexcept {
+    return protocol::StreamRequest{
+        .preference = protocol::CodecPreference::Automatic,
+        .decodes_h264 = true,
+        .decodes_hevc = true,
+        .width = static_cast<std::uint16_t>(GetSystemMetrics(SM_CXSCREEN)),
+        .height = static_cast<std::uint16_t>(GetSystemMetrics(SM_CYSCREEN)),
+        .frame_rate = k_default_frame_rate,
+        .bitrate_kbps = k_default_bitrate_kbps,
+    };
+}
+
+} // namespace
+
+Result<std::unique_ptr<ConnectWindow>> ConnectWindow::create() {
+    // Private constructor, so std::make_unique cannot be used.
+    std::unique_ptr<ConnectWindow> window{new ConnectWindow{}};
+    const Creation creation{
+        .class_name = L"Viewport.ConnectWindow",
+        .title = L"Viewport",
+        .style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+        .ex_style = 0,
+        .width_dips = k_width,
+        .height_dips = k_height,
+    };
+    if (auto created = window->create_window(creation); !created) {
+        return std::unexpected{std::move(created.error())};
+    }
+    return window;
+}
+
+ConnectWindow::~ConnectWindow() {
+    // Stop the session and any connect attempt while every member they report into is alive.
+    m_session.reset();
+    if (m_connect_worker.joinable()) {
+        m_connect_worker.join();
+    }
+    // A session that finished connecting but was never collected reports into m_mutex and
+    // m_session_status when destroyed; do it now, before those members are destroyed.
+    m_connect_result.reset();
+}
+
+void ConnectWindow::show(int show_command) const noexcept {
+    ShowWindow(handle(), show_command);
+    UpdateWindow(handle());
+}
+
+std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LPARAM lparam) {
+    switch (message) {
+        case WM_CREATE:
+            m_post_target.store(handle(), std::memory_order_release);
+            create_controls();
+            apply_fonts();
+            layout();
+            set_stage(Stage::Idle);
+            set_status("Enter the address and PIN shown on your PC.");
+            SetFocus(m_address);
+            return 0;
+        case WM_DPICHANGED: {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            const auto* suggested = reinterpret_cast<const RECT*>(lparam);
+            SetWindowPos(
+                handle(),
+                nullptr,
+                suggested->left,
+                suggested->top,
+                suggested->right - suggested->left,
+                suggested->bottom - suggested->top,
+                SWP_NOZORDER | SWP_NOACTIVATE
+            );
+            apply_fonts();
+            layout();
+            return 0;
+        }
+        case WM_CTLCOLORSTATIC: {
+            // Labels sit on the window background. Disabled edit boxes send this message too;
+            // they keep the default (greyed) look.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            const auto* const control = reinterpret_cast<const HWND__*>(lparam);
+            if (control == m_address || control == m_pin) {
+                return std::nullopt;
+            }
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            auto* const device = reinterpret_cast<HDC>(wparam);
+            SetTextColor(device, GetSysColor(COLOR_WINDOWTEXT));
+            SetBkColor(device, GetSysColor(COLOR_WINDOW));
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+        }
+        case WM_COMMAND:
+            if (LOWORD(wparam) == k_connect_id && HIWORD(wparam) == BN_CLICKED) {
+                on_connect_clicked();
+                return 0;
+            }
+            return std::nullopt;
+        case k_connect_finished:
+            on_connect_finished();
+            return 0;
+        case k_session_event:
+            on_session_event();
+            return 0;
+        case WM_CLOSE:
+            DestroyWindow(handle());
+            return 0;
+        case WM_DESTROY:
+            m_post_target.store(nullptr, std::memory_order_release);
+            m_session.reset();
+            PostQuitMessage(0);
+            return 0;
+        default:
+            return std::nullopt;
+    }
+}
+
+void ConnectWindow::create_controls() {
+    auto* const parent = handle();
+    m_title = ui::create_control(parent, L"STATIC", "Connect to your PC", SS_LEFT, 0);
+    m_address_label = ui::create_control(parent, L"STATIC", "PC address", SS_LEFT, 0);
+    m_address = ui::create_control(
+        parent, L"EDIT", "", ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER, 0, WS_EX_CLIENTEDGE
+    );
+    m_pin_label = ui::create_control(parent, L"STATIC", "PIN", SS_LEFT, 0);
+    m_pin = ui::create_control(
+        parent,
+        L"EDIT",
+        "",
+        ES_AUTOHSCROLL | ES_NUMBER | WS_TABSTOP | WS_BORDER,
+        0,
+        WS_EX_CLIENTEDGE
+    );
+    m_connect = ui::create_control(
+        parent, L"BUTTON", "Connect", BS_DEFPUSHBUTTON | WS_TABSTOP, k_connect_id
+    );
+    m_status = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX, 0);
+
+    SendMessageW(m_address, EM_SETLIMITTEXT, k_max_address_length, 0);
+    SendMessageW(m_pin, EM_SETLIMITTEXT, crypto::k_pin_digits, 0);
+}
+
+void ConnectWindow::apply_fonts() {
+    m_title_font = ui::create_font(dpi(), k_title_points, true);
+    m_body_font = ui::create_font(dpi(), k_body_points);
+    ui::set_font(m_title, m_title_font.get());
+    for (HWND control : {m_address_label, m_address, m_pin_label, m_pin, m_connect, m_status}) {
+        ui::set_font(control, m_body_font.get());
+    }
+}
+
+// Layout coordinates in DIPs, top to bottom; naming each would add noise without meaning.
+// NOLINTBEGIN(readability-magic-numbers)
+void ConnectWindow::layout() const {
+    const int left = scale(24);
+    const int field_left = scale(130);
+    const int field_width = scale(k_width - 130 - 24);
+    ui::move(m_title, left, scale(20), scale(k_width - 48), scale(28));
+    ui::move(m_address_label, left, scale(72), scale(100), scale(22));
+    ui::move(m_address, field_left, scale(68), field_width, scale(28));
+    ui::move(m_pin_label, left, scale(112), scale(100), scale(22));
+    ui::move(m_pin, field_left, scale(108), field_width, scale(28));
+    ui::move(m_connect, field_left, scale(154), scale(128), scale(34));
+    ui::move(m_status, left, scale(204), scale(k_width - 48), scale(48));
+}
+// NOLINTEND(readability-magic-numbers)
+
+void ConnectWindow::on_connect_clicked() {
+    if (m_stage == Stage::Connected) {
+        m_session.reset(); // its disconnected event updates the status
+        set_stage(Stage::Idle);
+        return;
+    }
+    if (m_stage != Stage::Idle) {
+        return;
+    }
+
+    const auto address = net::parse_ipv4(ui::get_text(m_address));
+    if (!address) {
+        set_status("That PC address is not valid. It looks like 192.168.1.20.");
+        SetFocus(m_address);
+        return;
+    }
+    const auto pin = crypto::Pin::parse(ui::get_text(m_pin));
+    if (!pin) {
+        set_status("The PIN is the 6-digit number shown on your PC.");
+        SetFocus(m_pin);
+        return;
+    }
+
+    set_stage(Stage::Connecting);
+    set_status(std::format("Connecting to {}...", net::to_string(*address)));
+    if (m_connect_worker.joinable()) {
+        m_connect_worker.join();
+    }
+    const net::Endpoint host{.address = *address, .port = protocol::k_default_port};
+    session::ClientSessionEvents events{
+        .stream_started =
+            [this](const protocol::StreamStarted& started) {
+                {
+                    const std::scoped_lock lock{m_mutex};
+                    m_session_status = std::format(
+                        "Connected. The PC is sending {} video, {} x {} at {} fps.",
+                        codec_name(started.codec),
+                        started.width,
+                        started.height,
+                        started.frame_rate
+                    );
+                }
+                post(k_session_event);
+            },
+        .disconnected =
+            [this](const std::string& reason) {
+                {
+                    const std::scoped_lock lock{m_mutex};
+                    m_session_status = reason;
+                    m_session_ended = true;
+                }
+                post(k_session_event);
+            },
+    };
+    m_connect_worker = std::jthread{[this, host, pin = *pin, events = std::move(events)] mutable {
+        auto result =
+            session::ClientSession::connect(host, pin, default_request(), std::move(events));
+        {
+            const std::scoped_lock lock{m_mutex};
+            m_connect_result = std::move(result);
+        }
+        post(k_connect_finished);
+    }};
+}
+
+void ConnectWindow::on_connect_finished() {
+    std::optional<Result<std::unique_ptr<session::ClientSession>>> result;
+    {
+        const std::scoped_lock lock{m_mutex};
+        result.swap(m_connect_result);
+    }
+    if (!result) {
+        return;
+    }
+    if (!*result) {
+        set_stage(Stage::Idle);
+        set_status(result->error().message());
+        return;
+    }
+    m_session = std::move(**result);
+    set_stage(Stage::Connected);
+    set_status(
+        std::format(
+            "Connected to {}. Waiting for the video stream...",
+            net::to_string(m_session->host().address)
+        )
+    );
+}
+
+void ConnectWindow::on_session_event() {
+    std::optional<std::string> status;
+    bool ended = false;
+    {
+        const std::scoped_lock lock{m_mutex};
+        status.swap(m_session_status);
+        ended = std::exchange(m_session_ended, false);
+    }
+    if (status) {
+        set_status(*status);
+    }
+    if (ended) {
+        m_session.reset();
+        set_stage(Stage::Idle);
+    }
+}
+
+void ConnectWindow::set_stage(Stage stage) {
+    m_stage = stage;
+    const bool idle = stage == Stage::Idle;
+    EnableWindow(m_address, idle ? TRUE : FALSE);
+    EnableWindow(m_pin, idle ? TRUE : FALSE);
+    EnableWindow(m_connect, stage == Stage::Connecting ? FALSE : TRUE);
+    ui::set_text(m_connect, stage == Stage::Connected ? "Disconnect" : "Connect");
+}
+
+void ConnectWindow::set_status(const std::string& text) const {
+    ui::set_text(m_status, text);
+}
+
+void ConnectWindow::post(UINT message) const noexcept {
+    if (HWND target = m_post_target.load(std::memory_order_acquire); target != nullptr) {
+        PostMessageW(target, message, 0, 0);
+    }
+}
+
+} // namespace viewport::client

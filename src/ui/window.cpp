@@ -17,6 +17,9 @@ int scale(int dips, UINT dpi) noexcept {
 
 Window::~Window() {
     if (m_window != nullptr) {
+        // Detach first: the derived part of this object is already destroyed, so the messages
+        // DestroyWindow sends must not reach on_message.
+        SetWindowLongPtrW(m_window, GWLP_USERDATA, 0);
         DestroyWindow(m_window);
     }
 }
