@@ -38,15 +38,16 @@ constexpr int k_width = 420;
 constexpr int k_height = 270;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
-constexpr std::uint32_t k_default_bitrate_kbps = 30'000;
 constexpr std::uint8_t k_default_frame_rate = 60;
+constexpr std::uint32_t k_kbps_per_mbps = 1000;
+constexpr std::uint32_t k_kbps_per_tenth_mbps = 100;
 
 [[nodiscard]] std::string_view codec_name(protocol::Codec codec) noexcept {
     return codec == protocol::Codec::Hevc ? "H.265" : "H.264";
 }
 
 /// What the client asks for: its own screen size (physical pixels; the process is per-monitor
-/// DPI aware), in a codec its GPU decodes.
+/// DPI aware), in a codec its GPU decodes, at the bitrate the host picks for that stream.
 [[nodiscard]] protocol::StreamRequest default_request(const DecoderSupport& decoders) noexcept {
     return protocol::StreamRequest{
         .preference = protocol::CodecPreference::Automatic,
@@ -55,7 +56,7 @@ constexpr std::uint8_t k_default_frame_rate = 60;
         .width = static_cast<std::uint16_t>(GetSystemMetrics(SM_CXSCREEN)),
         .height = static_cast<std::uint16_t>(GetSystemMetrics(SM_CYSCREEN)),
         .frame_rate = k_default_frame_rate,
-        .bitrate_kbps = k_default_bitrate_kbps,
+        .bitrate_kbps = protocol::k_automatic_bitrate,
     };
 }
 
@@ -364,11 +365,13 @@ void ConnectWindow::start_stream(const protocol::StreamStarted& stream) {
     m_player->set_cursor_visible(m_cursor_visible);
     set_status(
         std::format(
-            "Showing {} video, {} x {} at {} fps.",
+            "Showing {} video, {} x {} at {} fps, {}.{} Mbps.",
             codec_name(stream.codec),
             stream.width,
             stream.height,
-            stream.frame_rate
+            stream.frame_rate,
+            stream.bitrate_kbps / k_kbps_per_mbps,
+            stream.bitrate_kbps % k_kbps_per_mbps / k_kbps_per_tenth_mbps
         )
     );
     ShowWindow(handle(), SW_HIDE);
