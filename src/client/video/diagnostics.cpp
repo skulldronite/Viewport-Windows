@@ -77,11 +77,6 @@ void Diagnostics::on_present(std::uint64_t now_us) noexcept {
     m_last_present_us = now_us;
 }
 
-void Diagnostics::on_present_repeated() noexcept {
-    const std::scoped_lock lock{m_mutex};
-    ++m_repeats;
-}
-
 void Diagnostics::on_displayed(std::uint64_t present_to_screen_us) noexcept {
     const std::scoped_lock lock{m_mutex};
     m_display_us.add(present_to_screen_us);
@@ -107,12 +102,10 @@ std::string Diagnostics::take_line() {
         m_queue_unknown
     );
     line += std::format(
-        "decoder output {} pictures, {} of an earlier frame (up to {} behind); {} repeated "
-        "presents; ",
+        "decoder output {} pictures, {} of an earlier frame (up to {} behind); ",
         m_decoded,
         m_decoded_late,
-        m_most_behind,
-        m_repeats
+        m_most_behind
     );
     line += std::format(
         "input {} events, {} resends, ack {}/{} ms; frame arrival spread {}/{} ms; present gap "
@@ -146,7 +139,6 @@ std::string Diagnostics::take_line() {
     m_decoded = 0;
     m_decoded_late = 0;
     m_most_behind = 0;
-    m_repeats = 0;
     return line;
 }
 

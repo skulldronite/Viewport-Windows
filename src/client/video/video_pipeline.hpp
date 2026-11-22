@@ -6,10 +6,6 @@
 // ever falls far behind, the backlog is discarded and a keyframe requested, instead of playing
 // stale frames. A KeyframeGate keeps the decoder from starting or resuming mid-stream.
 //
-// A picture that no newer one follows within about one refresh is presented once more: some old
-// drivers (Intel HD 4000) only show a presented frame once the next one is presented, which made
-// typed text appear only with the next keystroke or caret blink.
-//
 // Decoding and presentation are recorded in an optional StreamStatistics, display timing in
 // optional Diagnostics.
 
@@ -107,8 +103,6 @@ private:
     decode_batch(KeyframeGate& gate, const std::deque<protocol::AssembledFrame>& batch);
     void show(const ReadyPicture& ready);
     void request_keyframe();
-    /// Presents the latest picture a second time (see k_repeat_after in the source).
-    void repeat_last();
     void record_display_timing();
 
     /// Runs `record_into` on the statistics, if there are any.

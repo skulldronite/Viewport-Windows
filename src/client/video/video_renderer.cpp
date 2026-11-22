@@ -303,8 +303,8 @@ Status VideoRenderer::bind_picture(const DecodedPicture& picture) {
         const auto width = static_cast<UINT>(picture.width);
         const auto height = static_cast<UINT>(picture.height);
         set_picture_area(picture, width, height);
-        m_planes = {m_upload.luma(), m_upload.chroma()};
-        m_context->PSSetShaderResources(0, static_cast<UINT>(m_planes.size()), m_planes.data());
+        const std::array planes{m_upload.luma(), m_upload.chroma()};
+        m_context->PSSetShaderResources(0, static_cast<UINT>(planes.size()), planes.data());
         return {};
     }
     D3D11_TEXTURE2D_DESC source{};
@@ -324,8 +324,8 @@ Status VideoRenderer::bind_picture(const DecodedPicture& picture) {
         nullptr
     );
     set_picture_area(picture, source.Width, source.Height);
-    m_planes = {m_copy.luma.get(), m_copy.chroma.get()};
-    m_context->PSSetShaderResources(0, static_cast<UINT>(m_planes.size()), m_planes.data());
+    const std::array planes{m_copy.luma.get(), m_copy.chroma.get()};
+    m_context->PSSetShaderResources(0, static_cast<UINT>(planes.size()), planes.data());
     return {};
 }
 
@@ -359,27 +359,15 @@ Status VideoRenderer::present(const DecodedPicture& picture) {
     if (auto bound = bind_picture(picture); !bound) {
         return bound;
     }
-    m_shown_width = picture.width;
-    m_shown_height = picture.height;
-    return draw_and_present();
+    return draw_and_present(picture.width, picture.height);
 }
 
-Status VideoRenderer::present_again() {
-    if (m_planes.front() == nullptr || m_shown_width <= 0 || m_shown_height <= 0) {
-        return {}; // nothing shown yet
-    }
-    m_context->PSSetShaderResources(0, static_cast<UINT>(m_planes.size()), m_planes.data());
-    const std::array buffers{m_area_constants.get()};
-    m_context->PSSetConstantBuffers(0, 1, buffers.data());
-    return draw_and_present();
-}
-
-Status VideoRenderer::draw_and_present() {
+Status VideoRenderer::draw_and_present(int picture_width, int picture_height) {
     ID3D11DeviceContext& context = *m_context;
     const std::array targets{m_back_buffer.get()};
     context.OMSetRenderTargets(1, targets.data(), nullptr);
     context.ClearRenderTargetView(m_back_buffer.get(), k_black.data());
-    const D3D11_VIEWPORT viewport = letterbox(m_width, m_height, m_shown_width, m_shown_height);
+    const D3D11_VIEWPORT viewport = letterbox(m_width, m_height, picture_width, picture_height);
     context.RSSetViewports(1, &viewport);
     context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context.IASetInputLayout(nullptr);

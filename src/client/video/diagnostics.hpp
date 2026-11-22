@@ -42,7 +42,6 @@ public:
     /// (0 = the same frame, as it should be).
     void on_decoder_output(std::uint32_t frames_behind) noexcept;
     void on_present(std::uint64_t now_us) noexcept;
-    void on_present_repeated() noexcept;
     void on_displayed(std::uint64_t present_to_screen_us) noexcept;
     void on_display_timing_unavailable() noexcept;
 
@@ -72,7 +71,6 @@ private:
     std::uint64_t m_decoded = 0;
     std::uint64_t m_decoded_late = 0; ///< Pictures of an earlier frame than the one decoded.
     std::uint32_t m_most_behind = 0;
-    std::uint64_t m_repeats = 0;
 };
 
 } // namespace viewport::client
