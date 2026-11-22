@@ -36,4 +36,8 @@ viewport_add_test(
     LIBRARIES viewport::protocol
 )
 
-viewport_add_test(viewport_crypto_tests SOURCES crypto/sodium_test.cpp LIBRARIES viewport::crypto)
+viewport_add_test(
+    viewport_crypto_tests
+    SOURCES crypto/pin_test.cpp crypto/sodium_test.cpp
+    LIBRARIES viewport::crypto
+)
