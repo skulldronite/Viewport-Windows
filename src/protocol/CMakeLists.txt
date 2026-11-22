@@ -7,8 +7,11 @@ target_sources(
         constants.hpp
         control_messages.cpp
         control_messages.hpp
+        datagram.hpp
         input_events.cpp
         input_events.hpp
+        video_framing.cpp
+        video_framing.hpp
         video_packet.cpp
         video_packet.hpp
 )

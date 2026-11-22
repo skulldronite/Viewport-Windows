@@ -16,8 +16,12 @@
 #include "common/error.hpp"
 #include "crypto/sodium.hpp"
 #include "protocol/constants.hpp"
+#include "protocol/datagram.hpp"
 
 namespace viewport::crypto {
+
+// The protocol layer budgets datagram space with this figure; it must match reality.
+static_assert(k_datagram_overhead == protocol::k_datagram_encryption_overhead);
 
 namespace {
 
