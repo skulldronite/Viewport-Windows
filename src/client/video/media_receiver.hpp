@@ -8,6 +8,8 @@
 // Sends input the same way: an InputOutbox keeps every event until the host acknowledges it,
 // and each input datagram repeats all of them. Input goes out the moment it happens; if events
 // stay unacknowledged (a datagram or its ack was lost) they are resent every 20 ms.
+//
+// Packets and complete frames are recorded in an optional StreamStatistics.
 
 #pragma once
 
@@ -20,6 +22,7 @@
 #include <stop_token>
 #include <thread>
 
+#include "client/video/stream_statistics.hpp"
 #include "common/error.hpp"
 #include "crypto/secure_channel.hpp"
 #include "net/endpoint.hpp"
@@ -42,7 +45,8 @@ public:
         const net::Endpoint& host,
         crypto::Key send_key,
         crypto::Key receive_key,
-        FrameHandler on_frame
+        FrameHandler on_frame,
+        StreamStatistics* statistics = nullptr ///< If set, must outlive the receiver.
     );
 
     MediaReceiver(const MediaReceiver&) = delete;
@@ -67,10 +71,12 @@ private:
         const net::Endpoint& host,
         crypto::Key send_key,
         crypto::Key receive_key,
-        FrameHandler on_frame
+        FrameHandler on_frame,
+        StreamStatistics* statistics
     );
 
     void run(const std::stop_token& stop);
+    void handle_video(std::span<const std::byte> payload);
     void send_hello();
     void handle_input_ack(std::span<const std::byte> payload);
     /// Resends unacknowledged input if it has waited long enough; returns how long the receiver
@@ -89,6 +95,9 @@ private:
     crypto::DatagramOpener m_opener;
     FrameHandler m_on_frame;
     protocol::FrameReassembler m_reassembler;
+    StreamStatistics* m_statistics;
+    std::uint64_t m_lost_recorded = 0; ///< Reassembler totals already passed to m_statistics.
+    std::uint64_t m_ignored_recorded = 0;
     std::atomic<std::uint64_t> m_datagrams{0};
     std::atomic<std::uint64_t> m_rejected{0};
     std::jthread m_thread; ///< Last member: joined before the others are destroyed.

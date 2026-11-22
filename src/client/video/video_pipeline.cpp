@@ -12,9 +12,11 @@
 #include <utility>
 
 #include "client/video/keyframe_gate.hpp"
+#include "client/video/stream_statistics.hpp"
 #include "client/video/video_decoder.hpp"
 #include "client/video/video_device.hpp"
 #include "client/video/video_renderer.hpp"
+#include "common/clock.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "common/mmcss.hpp"
@@ -38,14 +40,20 @@ constexpr std::uint64_t k_size_mask = 0xFFFF'FFFFU;
 VideoPipeline::VideoPipeline(
     std::unique_ptr<VideoDecoder> decoder,
     std::unique_ptr<VideoRenderer> renderer,
-    KeyframeRequest request
+    KeyframeRequest request,
+    StreamStatistics* statistics
 )
     : m_decoder{std::move(decoder)},
       m_renderer{std::move(renderer)},
-      m_request_keyframe{std::move(request)} {}
+      m_request_keyframe{std::move(request)},
+      m_statistics{statistics} {}
 
 Result<std::unique_ptr<VideoPipeline>> VideoPipeline::start(
-    const VideoDevice& device, HWND window, protocol::Codec codec, KeyframeRequest request_keyframe
+    const VideoDevice& device,
+    HWND window,
+    protocol::Codec codec,
+    KeyframeRequest request_keyframe,
+    StreamStatistics* statistics
 ) {
     auto decoder = VideoDecoder::create(codec, device);
     if (!decoder) {
@@ -56,9 +64,9 @@ Result<std::unique_ptr<VideoPipeline>> VideoPipeline::start(
         return std::unexpected{std::move(renderer.error())};
     }
     // Private constructor, so std::make_unique cannot be used.
-    std::unique_ptr<VideoPipeline> pipeline{
-        new VideoPipeline{std::move(*decoder), std::move(*renderer), std::move(request_keyframe)}
-    };
+    std::unique_ptr<VideoPipeline> pipeline{new VideoPipeline{
+        std::move(*decoder), std::move(*renderer), std::move(request_keyframe), statistics
+    }};
     pipeline->m_thread =
         std::jthread{[raw = pipeline.get()](const std::stop_token& stop) { raw->run(stop); }};
     return pipeline;
@@ -108,6 +116,7 @@ void VideoPipeline::run(const std::stop_token& stop) {
         }
         if (batch.size() > k_max_backlog) {
             log::warning("decoder fell {} frames behind; waiting for a keyframe", batch.size());
+            record([&batch](StreamStatistics& stats) { stats.on_frames_discarded(batch.size()); });
             batch.clear();
             gate.on_decode_error();
         }
@@ -120,41 +129,69 @@ void VideoPipeline::run(const std::stop_token& stop) {
     }
 }
 
-std::optional<DecodedPicture>
+std::optional<VideoPipeline::ReadyPicture>
 VideoPipeline::decode_batch(KeyframeGate& gate, const std::deque<protocol::AssembledFrame>& batch) {
-    std::optional<DecodedPicture> latest;
+    std::optional<ReadyPicture> latest;
     for (const auto& frame : batch) {
         const auto decision =
             gate.on_frame(frame.info.keyframe, frame.frames_skipped, Clock::now());
-        if (decision.request_keyframe && m_request_keyframe) {
-            m_request_keyframe();
+        if (decision.request_keyframe) {
+            request_keyframe();
         }
         if (!decision.decode) {
+            record([](StreamStatistics& stats) { stats.on_frames_discarded(1); });
             continue;
         }
+        const std::uint64_t decode_started = monotonic_microseconds();
         auto picture = m_decoder->decode(frame.data);
         if (!picture) {
             log::warning("decode error: {}", picture.error().describe());
             gate.on_decode_error();
             latest.reset();
+            record([](StreamStatistics& stats) { stats.on_frames_discarded(1); });
             continue;
         }
+        const std::uint64_t decode_us = monotonic_microseconds() - decode_started;
+        record([decode_us](StreamStatistics& stats) { stats.on_frame_decoded(decode_us); });
+        if (latest) {
+            record([](StreamStatistics& stats) { stats.on_frame_superseded(); });
+        }
         // Every decode() call releases the previous picture, even one that outputs nothing.
-        latest = *picture;
+        latest.reset();
+        if (*picture) {
+            latest = ReadyPicture{
+                .picture = **picture,
+                .capture_time_us = frame.info.capture_time_us,
+            };
+        }
     }
     return latest;
 }
 
-void VideoPipeline::show(const DecodedPicture& picture) {
+void VideoPipeline::show(const ReadyPicture& ready) {
+    const std::uint64_t wait_started = monotonic_microseconds();
     if (!m_renderer->wait_until_ready(k_present_wait)) {
-        return; // the display is stuck (e.g. the window is being dragged); try the next frame
+        // The display is stuck (e.g. the window is being dragged); try the next frame.
+        record([](StreamStatistics& stats) { stats.on_frame_superseded(); });
+        return;
     }
+    const std::uint64_t waited_us = monotonic_microseconds() - wait_started;
     m_renderer->set_low_latency(m_low_latency.load(std::memory_order_relaxed));
-    if (auto shown = m_renderer->present(picture); !shown) {
+    if (auto shown = m_renderer->present(ready.picture); !shown) {
         log::warning("present failed: {}", shown.error().describe());
         return;
     }
     m_presented.fetch_add(1, std::memory_order_relaxed);
+    record([&ready, waited_us](StreamStatistics& stats) {
+        stats.on_frame_presented(ready.capture_time_us, monotonic_microseconds(), waited_us);
+    });
+}
+
+void VideoPipeline::request_keyframe() {
+    record([](StreamStatistics& stats) { stats.on_keyframe_request(); });
+    if (m_request_keyframe) {
+        m_request_keyframe();
+    }
 }
 
 } // namespace viewport::client

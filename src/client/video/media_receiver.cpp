@@ -14,6 +14,8 @@
 #include <thread>
 #include <utility>
 
+#include "client/video/stream_statistics.hpp"
+#include "common/clock.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "common/mmcss.hpp"
@@ -49,16 +51,22 @@ MediaReceiver::MediaReceiver(
     const net::Endpoint& host,
     crypto::Key send_key,
     crypto::Key receive_key,
-    FrameHandler on_frame
+    FrameHandler on_frame,
+    StreamStatistics* statistics
 )
     : m_socket{std::move(socket)},
       m_host{host},
       m_sealer{std::move(send_key)},
       m_opener{std::move(receive_key)},
-      m_on_frame{std::move(on_frame)} {}
+      m_on_frame{std::move(on_frame)},
+      m_statistics{statistics} {}
 
 Result<std::unique_ptr<MediaReceiver>> MediaReceiver::start(
-    const net::Endpoint& host, crypto::Key send_key, crypto::Key receive_key, FrameHandler on_frame
+    const net::Endpoint& host,
+    crypto::Key send_key,
+    crypto::Key receive_key,
+    FrameHandler on_frame,
+    StreamStatistics* statistics
 ) {
     // Loopback hosts are reached through the loopback interface; everything else through LAN.
     const auto scope =
@@ -73,7 +81,12 @@ Result<std::unique_ptr<MediaReceiver>> MediaReceiver::start(
     }
     // Private constructor, so std::make_unique cannot be used.
     std::unique_ptr<MediaReceiver> receiver{new MediaReceiver{
-        std::move(*socket), host, std::move(send_key), std::move(receive_key), std::move(on_frame)
+        std::move(*socket),
+        host,
+        std::move(send_key),
+        std::move(receive_key),
+        std::move(on_frame),
+        statistics,
     }};
     receiver->m_thread =
         std::jthread{[raw = receiver.get()](const std::stop_token& stop) { raw->run(stop); }};
@@ -183,9 +196,24 @@ void MediaReceiver::run(const std::stop_token& stop) {
             continue;
         }
         m_datagrams.fetch_add(1, std::memory_order_relaxed);
-        if (auto frame = m_reassembler.add(opened->payload)) {
-            m_on_frame(std::move(*frame));
+        handle_video(opened->payload);
+    }
+}
+
+void MediaReceiver::handle_video(std::span<const std::byte> payload) {
+    auto frame = m_reassembler.add(payload);
+    if (m_statistics != nullptr) {
+        const std::uint64_t lost = m_reassembler.lost_packets();
+        const std::uint64_t ignored = m_reassembler.ignored_packets();
+        m_statistics->on_video_packet(lost - m_lost_recorded, ignored - m_ignored_recorded);
+        m_lost_recorded = lost;
+        m_ignored_recorded = ignored;
+        if (frame) {
+            m_statistics->on_frame_complete(*frame, monotonic_microseconds());
         }
+    }
+    if (frame) {
+        m_on_frame(std::move(*frame));
     }
 }
 

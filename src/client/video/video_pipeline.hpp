@@ -5,6 +5,8 @@
 // after decoding everything that has arrived, only the newest picture is shown. If the decoder
 // ever falls far behind, the backlog is discarded and a keyframe requested, instead of playing
 // stale frames. A KeyframeGate keeps the decoder from starting or resuming mid-stream.
+//
+// Decoding and presentation are recorded in an optional StreamStatistics.
 
 #pragma once
 
@@ -22,6 +24,7 @@
 #include <thread>
 
 #include "client/video/keyframe_gate.hpp"
+#include "client/video/stream_statistics.hpp"
 #include "client/video/video_decoder.hpp"
 #include "client/video/video_device.hpp"
 #include "client/video/video_renderer.hpp"
@@ -46,7 +49,8 @@ public:
         const VideoDevice& device,
         HWND window,
         protocol::Codec codec,
-        KeyframeRequest request_keyframe
+        KeyframeRequest request_keyframe,
+        StreamStatistics* statistics = nullptr ///< If set, must outlive the pipeline.
     );
 
     VideoPipeline(const VideoPipeline&) = delete;
@@ -71,21 +75,38 @@ public:
     }
 
 private:
+    /// A decoded picture and when the host captured it.
+    struct ReadyPicture {
+        DecodedPicture picture;
+        std::uint64_t capture_time_us = 0;
+    };
+
     VideoPipeline(
         std::unique_ptr<VideoDecoder> decoder,
         std::unique_ptr<VideoRenderer> renderer,
-        KeyframeRequest request
+        KeyframeRequest request,
+        StreamStatistics* statistics
     );
 
     void run(const std::stop_token& stop);
     /// Decodes every frame the gate allows; returns the newest picture, if any.
-    [[nodiscard]] std::optional<DecodedPicture>
+    [[nodiscard]] std::optional<ReadyPicture>
     decode_batch(KeyframeGate& gate, const std::deque<protocol::AssembledFrame>& batch);
-    void show(const DecodedPicture& picture);
+    void show(const ReadyPicture& ready);
+    void request_keyframe();
+
+    /// Runs `record_into` on the statistics, if there are any.
+    template <typename Record>
+    void record(const Record& record_into) const {
+        if (m_statistics != nullptr) {
+            record_into(*m_statistics);
+        }
+    }
 
     std::unique_ptr<VideoDecoder> m_decoder;   ///< Used only on the video thread once started.
     std::unique_ptr<VideoRenderer> m_renderer; ///< Used only on the video thread once started.
     KeyframeRequest m_request_keyframe;
+    StreamStatistics* m_statistics;
 
     std::mutex m_mutex; ///< Guards m_queue.
     std::condition_variable_any m_wake;
