@@ -19,14 +19,22 @@ target_link_libraries(
 
 add_executable(ViewportHost WIN32)
 
-target_sources(ViewportHost PRIVATE main.cpp)
+target_sources(
+    ViewportHost
+    PRIVATE app.cpp app.hpp main.cpp ui/host_window.cpp ui/host_window.hpp
+)
 
-target_link_libraries(ViewportHost PRIVATE viewport::options viewport::host_broker)
+target_link_libraries(
+    ViewportHost
+    PRIVATE viewport::options viewport::host_broker viewport::session viewport::ui ole32
+)
 
 # The host registers a temporary service and a firewall rule, so it must run elevated.
 if(VIEWPORT_DEV_UNELEVATED_HOST)
     message(WARNING "VIEWPORT_DEV_UNELEVATED_HOST is ON: the host will not request elevation")
     set(host_execution_level asInvoker)
+    # Loopback only and no firewall changes, so Windows never prompts about the dev build.
+    target_compile_definitions(ViewportHost PRIVATE VIEWPORT_DEV_UNELEVATED_HOST)
 else()
     set(host_execution_level requireAdministrator)
 endif()

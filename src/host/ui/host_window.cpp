@@ -1,0 +1,259 @@
+#include "host/ui/host_window.hpp"
+
+#include <windows.h>
+
+#include <format>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "common/error.hpp"
+#include "crypto/pin.hpp"
+#include "net/endpoint.hpp"
+#include "ui/controls.hpp"
+#include "ui/window.hpp"
+
+namespace viewport::host {
+
+namespace {
+
+constexpr UINT k_refresh_message = WM_APP + 1;
+constexpr int k_new_pin_id = 101;
+constexpr int k_disconnect_id = 102;
+
+// Layout in device-independent pixels (100% scaling).
+constexpr int k_width = 460;
+constexpr int k_height = 350;
+constexpr int k_margin = 24;
+constexpr int k_button_width = 128;
+constexpr int k_button_height = 34;
+constexpr int k_button_gap = 12;
+
+// Font sizes in points.
+constexpr int k_headline_points = 13;
+constexpr int k_body_points = 10;
+constexpr int k_pin_points = 36;
+constexpr int k_small_points = 9;
+
+/// "482915" -> "482 915", easier to read across a room.
+[[nodiscard]] std::string spaced_pin(const crypto::Pin& pin) {
+    const auto digits = pin.digits();
+    return std::format("{} {}", digits.substr(0, 3), digits.substr(3));
+}
+
+[[nodiscard]] std::string format_addresses(const std::vector<net::LocalAddress>& addresses) {
+    if (addresses.empty()) {
+        return "No network connection found.";
+    }
+    std::string text;
+    for (const auto& local : addresses) {
+        if (!text.empty()) {
+            text += "\r\n";
+        }
+        text += std::format("{}    ({})", net::to_string(local.address), local.adapter_name);
+    }
+    return text;
+}
+
+} // namespace
+
+HostWindow::HostWindow(Actions actions, std::string addresses)
+    : m_actions{std::move(actions)}, m_addresses{std::move(addresses)} {}
+
+Result<std::unique_ptr<HostWindow>>
+HostWindow::create(Actions actions, const std::vector<net::LocalAddress>& addresses) {
+    // Private constructor, so std::make_unique cannot be used.
+    std::unique_ptr<HostWindow> window{
+        new HostWindow{std::move(actions), format_addresses(addresses)}
+    };
+    const Creation creation{
+        .class_name = L"Viewport.HostWindow",
+        .title = L"Viewport Host",
+        .style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+        .ex_style = 0,
+        .width_dips = k_width,
+        .height_dips = k_height,
+    };
+    if (auto created = window->create_window(creation); !created) {
+        return std::unexpected{std::move(created.error())};
+    }
+    return window;
+}
+
+void HostWindow::show(int show_command) const noexcept {
+    ShowWindow(handle(), show_command);
+    UpdateWindow(handle());
+}
+
+void HostWindow::show_pin(const crypto::Pin& pin) {
+    update_status([&pin](Status& status) { status.pin = spaced_pin(pin); });
+}
+
+void HostWindow::show_connected(const net::Endpoint& client) {
+    update_status([&client](Status& status) {
+        status.connected = true;
+        status.headline = std::format("Connected to {}", net::to_string(client.address));
+        status.event.clear();
+    });
+}
+
+void HostWindow::show_disconnected(const std::string& reason) {
+    update_status([&reason](Status& status) {
+        status.connected = false;
+        status.headline = "Waiting for the laptop to connect";
+        status.event = reason;
+    });
+}
+
+void HostWindow::show_event(const std::string& event) {
+    update_status([&event](Status& status) { status.event = event; });
+}
+
+template <typename Update>
+void HostWindow::update_status(Update update) {
+    {
+        const std::scoped_lock lock{m_status_mutex};
+        update(m_status);
+    }
+    request_refresh();
+}
+
+void HostWindow::request_refresh() const noexcept {
+    if (HWND target = m_post_target.load(std::memory_order_acquire); target != nullptr) {
+        PostMessageW(target, k_refresh_message, 0, 0);
+    }
+}
+
+std::optional<LRESULT> HostWindow::on_message(UINT message, WPARAM wparam, LPARAM lparam) {
+    switch (message) {
+        case WM_CREATE:
+            m_post_target.store(handle(), std::memory_order_release);
+            create_controls();
+            apply_fonts();
+            layout();
+            refresh();
+            return 0;
+        case k_refresh_message:
+            refresh();
+            return 0;
+        case WM_DPICHANGED: {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            const auto* suggested = reinterpret_cast<const RECT*>(lparam);
+            SetWindowPos(
+                handle(),
+                nullptr,
+                suggested->left,
+                suggested->top,
+                suggested->right - suggested->left,
+                suggested->bottom - suggested->top,
+                SWP_NOZORDER | SWP_NOACTIVATE
+            );
+            apply_fonts();
+            layout();
+            return 0;
+        }
+        case WM_CTLCOLORSTATIC: {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            auto* const device = reinterpret_cast<HDC>(wparam);
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
+            const bool muted = reinterpret_cast<HWND>(lparam) == m_event;
+            SetTextColor(device, GetSysColor(muted ? COLOR_GRAYTEXT : COLOR_WINDOWTEXT));
+            SetBkColor(device, GetSysColor(COLOR_WINDOW));
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+            return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
+        }
+        case WM_COMMAND:
+            if (HIWORD(wparam) == BN_CLICKED) {
+                const int id = LOWORD(wparam);
+                if (id == k_new_pin_id && m_actions.new_pin) {
+                    m_actions.new_pin();
+                } else if (id == k_disconnect_id && m_actions.disconnect) {
+                    m_actions.disconnect();
+                }
+                return 0;
+            }
+            return std::nullopt;
+        case WM_CLOSE:
+            DestroyWindow(handle());
+            return 0;
+        case WM_DESTROY:
+            m_post_target.store(nullptr, std::memory_order_release);
+            PostQuitMessage(0);
+            return 0;
+        default:
+            return std::nullopt;
+    }
+}
+
+void HostWindow::create_controls() {
+    auto* const parent = handle();
+    m_headline = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX, 0);
+    m_pin_label = ui::create_control(parent, L"STATIC", "PIN", SS_LEFT, 0);
+    m_pin = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX, 0);
+    m_address_label =
+        ui::create_control(parent, L"STATIC", "On the laptop, connect to:", SS_LEFT, 0);
+    m_address_list = ui::create_control(parent, L"STATIC", m_addresses, SS_LEFT | SS_NOPREFIX, 0);
+    m_new_pin_button =
+        ui::create_control(parent, L"BUTTON", "New PIN", BS_PUSHBUTTON | WS_TABSTOP, k_new_pin_id);
+    m_disconnect_button = ui::create_control(
+        parent, L"BUTTON", "Disconnect", BS_PUSHBUTTON | WS_TABSTOP, k_disconnect_id
+    );
+    m_event = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, 0);
+}
+
+void HostWindow::apply_fonts() {
+    const UINT current = dpi();
+    m_headline_font = ui::create_font(current, k_headline_points, true);
+    m_body_font = ui::create_font(current, k_body_points);
+    m_pin_font = ui::create_font(current, k_pin_points, true);
+    m_small_font = ui::create_font(current, k_small_points);
+
+    ui::set_font(m_headline, m_headline_font.get());
+    ui::set_font(m_pin_label, m_body_font.get());
+    ui::set_font(m_pin, m_pin_font.get());
+    ui::set_font(m_address_label, m_body_font.get());
+    ui::set_font(m_address_list, m_body_font.get());
+    ui::set_font(m_new_pin_button, m_body_font.get());
+    ui::set_font(m_disconnect_button, m_body_font.get());
+    ui::set_font(m_event, m_small_font.get());
+}
+
+// The positions below are layout coordinates in DIPs, top to bottom; naming each would add
+// noise without meaning.
+// NOLINTBEGIN(readability-magic-numbers)
+void HostWindow::layout() const {
+    const int width = scale(k_width - (2 * k_margin));
+    const int left = scale(k_margin);
+    ui::move(m_headline, left, scale(20), width, scale(28));
+    ui::move(m_pin_label, left, scale(66), width, scale(20));
+    ui::move(m_pin, left, scale(86), width, scale(62));
+    ui::move(m_address_label, left, scale(160), width, scale(20));
+    ui::move(m_address_list, left, scale(182), width, scale(64));
+    ui::move(m_new_pin_button, left, scale(258), scale(k_button_width), scale(k_button_height));
+    ui::move(
+        m_disconnect_button,
+        left + scale(k_button_width + k_button_gap),
+        scale(258),
+        scale(k_button_width),
+        scale(k_button_height)
+    );
+    ui::move(m_event, left, scale(310), width, scale(22));
+}
+// NOLINTEND(readability-magic-numbers)
+
+void HostWindow::refresh() {
+    Status status;
+    {
+        const std::scoped_lock lock{m_status_mutex};
+        status = m_status;
+    }
+    ui::set_text(m_headline, status.headline);
+    ui::set_text(m_pin, status.pin);
+    ui::set_text(m_event, status.event);
+    EnableWindow(m_disconnect_button, status.connected ? TRUE : FALSE);
+}
+
+} // namespace viewport::host
