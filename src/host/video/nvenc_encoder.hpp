@@ -11,6 +11,12 @@
 // unchanged until later frames catch up, which looks like tearing in the changed area. With a
 // few frames of headroom such a frame is complete, just larger; quiet frames that follow pay the
 // bits back, so the average stays at the fixed bitrate.
+//
+// H.264 frames are predicted from the previous frame only (one reference frame). With NVENC's
+// default of three, some older hardware decoders (seen on an Intel HD 4000, Windows 10 driver)
+// ordered the references wrongly around the frame counter's wrap (every 256 frames, ~4 s at
+// 60 fps) and briefly showed changing areas a few frames in the past. With a single reference
+// there is nothing to order; for desktop content the compression cost is negligible.
 // The stream is tagged BT.709 limited range, matching Nv12Converter.
 //
 // The encoder reads the NV12 texture registered at creation; it encodes synchronously.
