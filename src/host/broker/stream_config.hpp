@@ -11,6 +11,16 @@ namespace viewport::host {
 /// The host never sends more frames per second than this, whatever its monitor's refresh rate.
 inline constexpr std::uint8_t k_max_stream_frame_rate = 60;
 
+/// The automatic bitrate is fixed for the session (it never adapts, so quality never wobbles)
+/// and scales with the pixels sent per second. HEVC gets 0.24 bits per pixel per frame: 1080p
+/// at 60 fps is about 30 Mbps. H.264 is only chosen for clients without an HEVC decoder, which
+/// are older laptops that often sit on weaker (2.4 GHz) Wi-Fi, so it gets 0.18: 1366 x 768 at
+/// 60 fps is about 11 Mbps, well within such a link. Both are clamped to a sensible range.
+inline constexpr std::uint32_t k_hevc_millibits_per_pixel = 240;
+inline constexpr std::uint32_t k_h264_millibits_per_pixel = 180;
+inline constexpr std::uint32_t k_min_automatic_bitrate_kbps = 5'000;
+inline constexpr std::uint32_t k_max_automatic_bitrate_kbps = 50'000;
+
 /// Size of the captured desktop in pixels.
 struct SourceSize {
     std::uint16_t width = 0;
@@ -20,8 +30,15 @@ struct SourceSize {
 /// - Codec: the client's explicit choice, otherwise HEVC when it can decode it, else H.264.
 /// - Size: the source scaled down (never up) to fit the requested size, aspect ratio kept, with
 ///   even dimensions as NV12 requires.
-/// - Frame rate: the request, capped at k_max_stream_frame_rate. Bitrate: the request.
+/// - Frame rate: the request, capped at k_max_stream_frame_rate.
+/// - Bitrate: the request's fixed choice, or automatic_bitrate_kbps() for the chosen stream.
 [[nodiscard]] protocol::StreamStarted
 choose_stream(const protocol::StreamRequest& request, SourceSize source) noexcept;
+
+/// The automatic bitrate for a stream (see k_hevc_millibits_per_pixel), rounded down to a
+/// multiple of 100 kbps.
+[[nodiscard]] std::uint32_t automatic_bitrate_kbps(
+    protocol::Codec codec, std::uint16_t width, std::uint16_t height, std::uint8_t frame_rate
+) noexcept;
 
 } // namespace viewport::host

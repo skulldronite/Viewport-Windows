@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include "protocol/constants.hpp"
 #include "protocol/control_messages.hpp"
 
 namespace viewport::host {
@@ -87,12 +88,40 @@ TEST(StreamConfigTest, CodecFollowsPreferenceAndCapability) {
     );
 }
 
-TEST(StreamConfigTest, BitrateIsPassedThrough) {
+TEST(StreamConfigTest, AFixedBitrateIsPassedThrough) {
     auto request = request_for(1920, 1080);
     request.bitrate_kbps = 45'000;
     EXPECT_EQ(
         choose_stream(request, SourceSize{.width = 2560, .height = 1440}).bitrate_kbps, 45'000U
     );
+}
+
+TEST(StreamConfigTest, AutomaticBitrateFollowsTheChosenStream) {
+    auto thinkpad = request_for(1920, 1080);
+    thinkpad.bitrate_kbps = protocol::k_automatic_bitrate;
+    const auto hevc = choose_stream(thinkpad, SourceSize{.width = 2560, .height = 1440});
+    EXPECT_EQ(hevc.bitrate_kbps, 29'800U); // HEVC 1920 x 1080 at 60 fps
+
+    auto dell = request_for(1366, 768);
+    dell.decodes_hevc = false;
+    dell.bitrate_kbps = protocol::k_automatic_bitrate;
+    const auto h264 = choose_stream(dell, SourceSize{.width = 2560, .height = 1440});
+    EXPECT_EQ(h264.width, 1364); // 16:9 of a 1366 x 768 screen, even
+    EXPECT_EQ(h264.bitrate_kbps, 11'300U);
+}
+
+TEST(StreamConfigTest, AutomaticBitrateIsClamped) {
+    EXPECT_EQ(
+        automatic_bitrate_kbps(protocol::Codec::H264, 640, 360, 30), k_min_automatic_bitrate_kbps
+    );
+    EXPECT_EQ(
+        automatic_bitrate_kbps(protocol::Codec::Hevc, 3840, 2160, 60), k_max_automatic_bitrate_kbps
+    );
+    // 2560 x 1440 at 60 fps: 53 Mbps by the formula, capped.
+    EXPECT_EQ(
+        automatic_bitrate_kbps(protocol::Codec::Hevc, 2560, 1440, 60), k_max_automatic_bitrate_kbps
+    );
+    EXPECT_EQ(automatic_bitrate_kbps(protocol::Codec::Hevc, 1920, 1080, 30), 14'900U);
 }
 
 } // namespace

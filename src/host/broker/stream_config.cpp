@@ -49,13 +49,33 @@ choose_stream(const protocol::StreamRequest& request, SourceSize source) noexcep
         width = source_width * height / source_height;
     }
 
-    return protocol::StreamStarted{
+    protocol::StreamStarted stream{
         .codec = choose_codec(request),
         .width = even_dimension(width),
         .height = even_dimension(height),
         .frame_rate = std::min(request.frame_rate, k_max_stream_frame_rate),
         .bitrate_kbps = request.bitrate_kbps,
     };
+    if (stream.bitrate_kbps == protocol::k_automatic_bitrate) {
+        stream.bitrate_kbps =
+            automatic_bitrate_kbps(stream.codec, stream.width, stream.height, stream.frame_rate);
+    }
+    return stream;
+}
+
+std::uint32_t automatic_bitrate_kbps(
+    protocol::Codec codec, std::uint16_t width, std::uint16_t height, std::uint8_t frame_rate
+) noexcept {
+    constexpr std::uint64_t k_millibits_per_kilobit = 1'000'000;
+    constexpr std::uint64_t k_step_kbps = 100;
+    const std::uint64_t millibits_per_pixel =
+        codec == protocol::Codec::Hevc ? k_hevc_millibits_per_pixel : k_h264_millibits_per_pixel;
+    const std::uint64_t pixels_per_second = std::uint64_t{width} * height * frame_rate;
+    const std::uint64_t kbps = pixels_per_second * millibits_per_pixel / k_millibits_per_kilobit;
+    const std::uint64_t clamped = std::clamp<std::uint64_t>(
+        kbps / k_step_kbps * k_step_kbps, k_min_automatic_bitrate_kbps, k_max_automatic_bitrate_kbps
+    );
+    return static_cast<std::uint32_t>(clamped);
 }
 
 } // namespace viewport::host
