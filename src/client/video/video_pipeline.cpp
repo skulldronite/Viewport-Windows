@@ -33,6 +33,9 @@ using Clock = std::chrono::steady_clock;
 constexpr std::chrono::milliseconds k_idle_wait{100};
 /// Longest wait for the swap chain; one refresh at 60 Hz is about 17 ms.
 constexpr std::chrono::milliseconds k_present_wait{100};
+/// A picture with no newer one after this long is presented once more (about one refresh at
+/// 60 Hz): some old drivers only show a presented frame once the next one is presented.
+constexpr std::chrono::milliseconds k_repeat_after{17};
 constexpr unsigned k_size_shift = 32;
 constexpr std::uint64_t k_size_mask = 0xFFFF'FFFFU;
 
@@ -107,10 +110,11 @@ void VideoPipeline::run(const std::stop_token& stop) {
     const MmcssScope priority{L"Playback"};
     KeyframeGate gate;
     std::deque<protocol::AssembledFrame> batch;
+    bool repeat_due = false; // the latest picture has been presented only once
     while (!stop.stop_requested()) {
         {
             std::unique_lock lock{m_mutex};
-            m_wake.wait_for(lock, stop, k_idle_wait, [this] {
+            m_wake.wait_for(lock, stop, repeat_due ? k_repeat_after : k_idle_wait, [this] {
                 return !m_queue.empty() || m_pending_size.load(std::memory_order_acquire) != 0;
             });
             batch.swap(m_queue);
@@ -129,11 +133,33 @@ void VideoPipeline::run(const std::stop_token& stop) {
             gate.on_decode_error();
         }
 
+        if (batch.empty()) {
+            if (repeat_due) {
+                repeat_due = false;
+                repeat_last(); // no newer frame within a refresh: push this one out
+            }
+            continue;
+        }
+
         const auto latest = decode_batch(gate, batch);
         batch.clear();
         if (latest) {
             show(*latest);
+            repeat_due = true;
         }
+    }
+}
+
+void VideoPipeline::repeat_last() {
+    if (!m_renderer->wait_until_ready(k_present_wait)) {
+        return;
+    }
+    if (auto shown = m_renderer->present_again(); !shown) {
+        log::warning("repeat present failed: {}", shown.error().describe());
+        return;
+    }
+    if (m_diagnostics != nullptr) {
+        m_diagnostics->on_present_repeated();
     }
 }
 

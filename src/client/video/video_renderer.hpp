@@ -63,6 +63,10 @@ public:
     /// Draws `picture` letterboxed and presents it.
     [[nodiscard]] Status present(const DecodedPicture& picture);
 
+    /// Presents the last picture again (from the renderer's own copy). Some old drivers show a
+    /// presented frame only once the next one is presented; repeating it pushes it out.
+    [[nodiscard]] Status present_again();
+
     /// Matches the swap chain to a new window size (physical pixels).
     [[nodiscard]] Status resize(UINT width, UINT height);
 
@@ -83,6 +87,8 @@ private:
     /// (Re)creates the picture copy for decoder textures of this size.
     [[nodiscard]] Status prepare_copy(UINT width, UINT height);
     [[nodiscard]] Status bind_picture(const DecodedPicture& picture);
+    /// Draws the bound picture copy letterboxed and presents it.
+    [[nodiscard]] Status draw_and_present();
     void set_picture_area(const DecodedPicture& picture, UINT texture_width, UINT texture_height);
 
     wil::com_ptr_nothrow<ID3D11Device> m_device;
@@ -115,6 +121,8 @@ private:
         UINT height = 0;
     };
     PictureCopy m_copy;
+    int m_shown_width = 0; ///< Size of the picture in m_copy (0 until the first one).
+    int m_shown_height = 0;
 
     /// Recent presents: DXGI's present count and when it was made (QPC microseconds).
     struct PresentRecord {
