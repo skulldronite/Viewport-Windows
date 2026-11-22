@@ -38,6 +38,10 @@ viewport_add_test(
 
 viewport_add_test(
     viewport_crypto_tests
-    SOURCES crypto/cpace_test.cpp crypto/pin_test.cpp crypto/sodium_test.cpp
+    SOURCES
+        crypto/cpace_test.cpp
+        crypto/pin_test.cpp
+        crypto/replay_window_test.cpp
+        crypto/sodium_test.cpp
     LIBRARIES viewport::crypto
 )
