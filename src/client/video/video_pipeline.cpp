@@ -151,7 +151,7 @@ VideoPipeline::decode_batch(KeyframeGate& gate, const std::deque<protocol::Assem
             continue;
         }
         const std::uint64_t decode_started = monotonic_microseconds();
-        auto picture = m_decoder->decode(frame.data);
+        auto picture = m_decoder->decode(frame.data, frame.info.frame_number);
         if (!picture) {
             log::warning("decode error: {}", picture.error().describe());
             gate.on_decode_error();
@@ -166,6 +166,12 @@ VideoPipeline::decode_batch(KeyframeGate& gate, const std::deque<protocol::Assem
         }
         // Every decode() call releases the previous picture, even one that outputs nothing.
         latest.reset();
+        if (*picture && (*picture)->frame_number && m_diagnostics != nullptr) {
+            // Frame numbers are u32 and wrap: the distance back from the frame just decoded.
+            const auto decoded_number = static_cast<std::uint32_t>(*(*picture)->frame_number);
+            const std::uint32_t behind = frame.info.frame_number - decoded_number;
+            m_diagnostics->on_decoder_output(behind);
+        }
         if (*picture) {
             latest = ReadyPicture{
                 .picture = **picture,

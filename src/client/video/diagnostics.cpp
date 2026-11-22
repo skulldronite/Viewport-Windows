@@ -47,6 +47,15 @@ void Diagnostics::on_visible_input(
     }
 }
 
+void Diagnostics::on_decoder_output(std::uint32_t frames_behind) noexcept {
+    const std::scoped_lock lock{m_mutex};
+    ++m_decoded;
+    if (frames_behind != 0) {
+        ++m_decoded_late;
+        m_most_behind = std::max(m_most_behind, frames_behind);
+    }
+}
+
 void Diagnostics::on_present(std::uint64_t now_us) noexcept {
     const std::scoped_lock lock{m_mutex};
     if (m_input_waiting_since && now_us >= *m_input_waiting_since) {
@@ -93,6 +102,12 @@ std::string Diagnostics::take_line() {
         m_queue_unknown
     );
     line += std::format(
+        "decoder output {} pictures, {} of an earlier frame (up to {} behind); ",
+        m_decoded,
+        m_decoded_late,
+        m_most_behind
+    );
+    line += std::format(
         "input {} events, {} resends, ack {}/{} ms; frame arrival spread {}/{} ms; present gap "
         "{}/{}/{} ms; present to screen {}/{} ms ({} measured, {} unavailable) "
         "(min/avg/max, avg/max)",
@@ -121,6 +136,9 @@ std::string Diagnostics::take_line() {
     m_present_gap_us = {};
     m_display_us = {};
     m_display_unavailable = 0;
+    m_decoded = 0;
+    m_decoded_late = 0;
+    m_most_behind = 0;
     return line;
 }
 

@@ -38,6 +38,9 @@ public:
     void on_visible_input(std::uint64_t now_us, std::optional<std::uint64_t> queued_us) noexcept;
 
     // Video thread.
+    /// The decoder returned the picture of the frame `frames_behind` before the one just decoded
+    /// (0 = the same frame, as it should be).
+    void on_decoder_output(std::uint32_t frames_behind) noexcept;
     void on_present(std::uint64_t now_us) noexcept;
     void on_displayed(std::uint64_t present_to_screen_us) noexcept;
     void on_display_timing_unavailable() noexcept;
@@ -65,6 +68,9 @@ private:
     SampleSummary m_present_gap_us;
     SampleSummary m_display_us;
     std::uint64_t m_display_unavailable = 0;
+    std::uint64_t m_decoded = 0;
+    std::uint64_t m_decoded_late = 0; ///< Pictures of an earlier frame than the one decoded.
+    std::uint32_t m_most_behind = 0;
 };
 
 } // namespace viewport::client

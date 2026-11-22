@@ -2,14 +2,22 @@
 //
 // FFmpeg parses the bitstream and drives the GPU's DXVA decoder directly (no Media Foundation, so
 // Windows 10 LTSC's missing Store HEVC extension does not matter). Pictures are decoded into
-// textures on our own device that the renderer can read: no copies. Low-delay, single-threaded
-// decoding means every frame comes out as soon as it goes in. Software decoding is refused.
+// texture-array slices on our own device. Low-delay, single-threaded decoding means every frame
+// comes out as soon as it goes in. Software decoding is refused.
+//
+// decode() returns only once the GPU has finished writing the picture (an event query after the
+// decode): an old Intel driver (HD 4000) otherwise let later reads see a reused surface's older
+// contents, which showed as text appearing late and changed areas jumping back.
 
 #pragma once
 
 #include <d3d11.h>
 
+#include <wil/com.h>
+
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
@@ -31,10 +39,16 @@ struct DecodedPicture {
     UINT slice = 0;
     int width = 0;
     int height = 0;
+    /// The `frame_number` given to decode() with the data this picture came from; nullopt if the
+    /// decoder did not say.
+    std::optional<std::int64_t> frame_number;
 };
 
 class VideoDecoder {
 public:
+    /// Longest wait for the GPU to finish one picture before giving up waiting (and logging it).
+    static constexpr std::chrono::milliseconds k_gpu_wait_limit{100};
+
     [[nodiscard]] static Result<std::unique_ptr<VideoDecoder>>
     create(protocol::Codec codec, const VideoDevice& device);
 
@@ -44,17 +58,24 @@ public:
     VideoDecoder& operator=(VideoDecoder&&) = delete;
     ~VideoDecoder();
 
-    /// Decodes one complete frame. The picture stays valid until the next decode().
+    /// Decodes one complete frame, tagged `frame_number` (any value; it comes back with the
+    /// picture). The picture stays valid until the next decode().
     /// std::nullopt: the decoder accepted the data but produced no picture yet.
-    [[nodiscard]] Result<std::optional<DecodedPicture>> decode(std::span<const std::byte> frame);
+    [[nodiscard]] Result<std::optional<DecodedPicture>>
+    decode(std::span<const std::byte> frame, std::int64_t frame_number = 0);
 
 private:
     VideoDecoder() = default;
+
+    /// Blocks until the GPU has executed everything submitted so far (up to k_gpu_wait_limit).
+    void wait_for_gpu();
 
     AVBufferRef* m_device = nullptr;
     AVCodecContext* m_context = nullptr;
     AVPacket* m_packet = nullptr;
     AVFrame* m_frame = nullptr;
+    wil::com_ptr_nothrow<ID3D11DeviceContext> m_gpu_context;
+    wil::com_ptr_nothrow<ID3D11Query> m_gpu_done; ///< Event query: the GPU got this far.
 };
 
 } // namespace viewport::client
