@@ -8,10 +8,13 @@
 #include <span>
 #include <utility>
 
+#include "client/stats_reporter.hpp"
 #include "client/ui/stream_window.hpp"
 #include "client/video/media_receiver.hpp"
+#include "client/video/stream_statistics.hpp"
 #include "client/video/video_device.hpp"
 #include "client/video/video_pipeline.hpp"
+#include "common/clock.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "net/endpoint.hpp"
@@ -31,6 +34,8 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
 ) {
     // Private constructor, so std::make_unique cannot be used.
     std::unique_ptr<StreamPlayer> player{new StreamPlayer{}};
+    player->m_statistics = std::make_unique<StreamStatistics>(monotonic_microseconds());
+    StreamStatistics* const statistics = player->m_statistics.get();
 
     const auto title = std::format("{} - Viewport", net::to_string(session.host().address));
     auto window = StreamWindow::create(title, stream.width, stream.height);
@@ -39,12 +44,17 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
     }
     player->m_window = std::move(*window);
 
-    auto pipeline =
-        VideoPipeline::start(device, player->m_window->handle(), stream.codec, [&session] {
+    auto pipeline = VideoPipeline::start(
+        device,
+        player->m_window->handle(),
+        stream.codec,
+        [&session] {
             if (auto sent = session.send(protocol::KeyframeRequest{}); !sent) {
                 log::warning("keyframe request not sent: {}", sent.error().describe());
             }
-        });
+        },
+        statistics
+    );
     if (!pipeline) {
         return std::unexpected{std::move(pipeline.error())};
     }
@@ -55,7 +65,8 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
         session.host(),
         std::move(keys.send),
         std::move(keys.receive),
-        [video](protocol::AssembledFrame frame) { video->submit(std::move(frame)); }
+        [video](protocol::AssembledFrame frame) { video->submit(std::move(frame)); },
+        statistics
     );
     if (!receiver) {
         return std::unexpected{std::move(receiver.error())};
@@ -75,6 +86,7 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
         }
     );
 
+    player->m_reporter = StatsReporter::start(*statistics, session);
     player->m_window->show();
     log::info(
         "playing {} x {} at {} fps",

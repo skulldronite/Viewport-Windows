@@ -62,6 +62,8 @@ target_sources(
         main.cpp
         session_mailbox.cpp
         session_mailbox.hpp
+        stats_reporter.cpp
+        stats_reporter.hpp
         stream_player.cpp
         stream_player.hpp
         ui/connect_window.cpp
