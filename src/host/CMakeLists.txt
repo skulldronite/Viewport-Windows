@@ -43,6 +43,8 @@ target_sources(
         video/nvenc_encoder.hpp
         video/nvenc_library.cpp
         video/nvenc_library.hpp
+        video/pointer_shape.cpp
+        video/pointer_shape.hpp
         video/video_streamer.cpp
         video/video_streamer.hpp
 )
