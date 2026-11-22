@@ -10,6 +10,8 @@ target_sources(
         datagram.hpp
         input_events.cpp
         input_events.hpp
+        input_packet.cpp
+        input_packet.hpp
         video_framing.cpp
         video_framing.hpp
         video_packet.cpp
