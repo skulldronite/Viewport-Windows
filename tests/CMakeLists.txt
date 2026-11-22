@@ -23,6 +23,7 @@ viewport_add_test(
         common/byte_io_test.cpp
         common/error_test.cpp
         common/log_test.cpp
+        common/sample_summary_test.cpp
         common/text_test.cpp
     LIBRARIES viewport::common
 )

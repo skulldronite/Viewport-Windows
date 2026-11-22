@@ -5,7 +5,17 @@ add_library(viewport::common ALIAS viewport_common)
 
 target_sources(
     viewport_common
-    PRIVATE byte_io.hpp clock.hpp error.cpp error.hpp log.cpp log.hpp mmcss.hpp text.cpp text.hpp
+    PRIVATE
+        byte_io.hpp
+        clock.hpp
+        error.cpp
+        error.hpp
+        log.cpp
+        log.hpp
+        mmcss.hpp
+        sample_summary.hpp
+        text.cpp
+        text.hpp
 )
 
 # Project headers are included as "common/...", "protocol/..." etc. relative to src/.
