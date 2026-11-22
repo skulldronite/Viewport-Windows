@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/clock.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "crypto/secure_channel.hpp"
@@ -93,7 +94,8 @@ Status HostMedia::start_video(const protocol::StreamStarted& stream) {
     auto streamer = VideoStreamer::start(
         stream,
         [this](const auto& info, auto encoded) { send_frame(info, encoded); },
-        m_handlers.pointer
+        m_handlers.pointer,
+        &m_input_activity
     );
     if (!streamer) {
         return std::unexpected{std::move(streamer.error())};
@@ -201,6 +203,10 @@ void HostMedia::handle_input(const net::Endpoint& from, std::span<const std::byt
         ack = m_inbox->acknowledgement();
         if (!fresh.empty() && m_handlers.input) {
             m_handlers.input(fresh);
+            m_input_activity.events.fetch_add(fresh.size(), std::memory_order_relaxed);
+            m_input_activity.last_injected_us.store(
+                monotonic_microseconds(), std::memory_order_relaxed
+            );
         }
     }
 

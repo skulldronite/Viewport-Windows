@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <future>
@@ -21,6 +22,7 @@
 #include "host/video/desktop_duplicator.hpp"
 #include "host/video/frame_pacer.hpp"
 #include "host/video/gpu_device.hpp"
+#include "host/video/input_activity.hpp"
 #include "host/video/nv12_converter.hpp"
 #include "host/video/nvenc_encoder.hpp"
 #include "host/video/nvenc_library.hpp"
@@ -43,6 +45,41 @@ constexpr std::chrono::milliseconds k_recapture_delay{200};
     const auto left = std::chrono::ceil<std::chrono::milliseconds>(pacer.wait(Clock::now()));
     return std::clamp(left, std::chrono::milliseconds{0}, k_idle_wait);
 }
+
+/// Diagnostics about input: events injected, and how long the desktop took to change after the
+/// latest one. Lives on the streamer thread; `input` may be null (no injector).
+class InputTimer {
+public:
+    explicit InputTimer(const InputActivity* input) noexcept : m_input{input} {}
+
+    /// Adds the events injected since the last call to `statistics`.
+    void count_events(SendStatistics& statistics) noexcept {
+        if (m_input == nullptr) {
+            return;
+        }
+        const std::uint64_t events = m_input->events.load(std::memory_order_relaxed);
+        statistics.on_input_events(events - m_events_seen);
+        m_events_seen = events;
+    }
+
+    /// The desktop changed at `shown_us`: if this is the first change after an input, records
+    /// how long it took.
+    void on_change(SendStatistics& statistics, std::uint64_t shown_us) noexcept {
+        if (m_input == nullptr) {
+            return;
+        }
+        const std::uint64_t input_us = m_input->last_injected_us.load(std::memory_order_relaxed);
+        if (input_us > m_input_seen_us && shown_us >= input_us) {
+            statistics.on_input_response(shown_us - input_us);
+            m_input_seen_us = input_us;
+        }
+    }
+
+private:
+    const InputActivity* m_input;
+    std::uint64_t m_input_seen_us = 0; ///< Latest injection already matched to a change.
+    std::uint64_t m_events_seen = 0;   ///< Injected events already counted.
+};
 
 } // namespace
 
@@ -112,6 +149,10 @@ public:
 
     [[nodiscard]] bool has_image() const noexcept { return m_has_image; }
 
+    [[nodiscard]] std::uint64_t image_age_us() const noexcept {
+        return m_duplicator ? m_duplicator->image_age_us() : 0;
+    }
+
     [[nodiscard]] PointerUpdate take_pointer_update() noexcept {
         return m_duplicator ? m_duplicator->take_pointer_update() : PointerUpdate{};
     }
@@ -144,19 +185,28 @@ private:
 };
 
 VideoStreamer::VideoStreamer(
-    const protocol::StreamStarted& stream, FrameSink sink, PointerSink pointer_sink
+    const protocol::StreamStarted& stream,
+    FrameSink sink,
+    PointerSink pointer_sink,
+    const InputActivity* input
 )
-    : m_stream{stream}, m_sink{std::move(sink)}, m_pointer_sink{std::move(pointer_sink)} {}
+    : m_stream{stream},
+      m_sink{std::move(sink)},
+      m_pointer_sink{std::move(pointer_sink)},
+      m_input{input} {}
 
 Result<std::unique_ptr<VideoStreamer>> VideoStreamer::start(
-    const protocol::StreamStarted& stream, FrameSink sink, PointerSink pointer_sink
+    const protocol::StreamStarted& stream,
+    FrameSink sink,
+    PointerSink pointer_sink,
+    const InputActivity* input
 ) {
     if (stream.frame_rate == 0 || !sink) {
         return make_unexpected(ErrorKind::InvalidArgument, "invalid stream or sink");
     }
     // Private constructor, so std::make_unique cannot be used.
     std::unique_ptr<VideoStreamer> streamer{
-        new VideoStreamer{stream, std::move(sink), std::move(pointer_sink)}
+        new VideoStreamer{stream, std::move(sink), std::move(pointer_sink), input}
     };
     std::promise<Status> started;
     auto outcome = started.get_future();
@@ -204,8 +254,10 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
     std::uint64_t image_time_us = 0; // when the latest desktop image arrived
     std::uint32_t frame_number = 0;
     SendStatistics statistics{monotonic_microseconds()};
+    InputTimer input_timer{m_input};
 
     while (!stop.stop_requested()) {
+        input_timer.count_events(statistics);
         if (auto report = statistics.report_if_due(monotonic_microseconds())) {
             log::info("stream stats: {}", *report);
         }
@@ -227,7 +279,10 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
         }
         if (*captured) {
             image_time_us = monotonic_microseconds();
+            const std::uint64_t age_us = pipeline.image_age_us();
+            statistics.on_image_captured(age_us, image_pending);
             image_pending = true;
+            input_timer.on_change(statistics, image_time_us - std::min(age_us, image_time_us));
         }
 
         const bool keyframe = m_keyframe_requested.load(std::memory_order_acquire);
@@ -240,6 +295,10 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
         pacer.on_frame(frame_start);
 
         const std::uint64_t encode_started = monotonic_microseconds();
+        // Time from capture to encoding (0 for a keyframe of an unchanged desktop).
+        const std::uint64_t slot_wait_us =
+            encode_started
+            - std::min(image_pending ? image_time_us : encode_started, encode_started);
         auto encoded = pipeline.encode(keyframe);
         if (!encoded) {
             log::error("encoding failed: {}", encoded.error().describe());
@@ -254,7 +313,9 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
                 static_cast<std::uint32_t>(monotonic_microseconds() - encode_started),
             .keyframe = encoded->keyframe,
         };
+        const std::uint64_t send_started = monotonic_microseconds();
         m_sink(info, encoded->data);
+        statistics.on_frame_timing(slot_wait_us, monotonic_microseconds() - send_started);
         m_frames_sent.fetch_add(1, std::memory_order_relaxed);
         statistics.on_frame_sent(
             monotonic_microseconds(), info.encode_duration_us, encoded->data.size(), info.keyframe

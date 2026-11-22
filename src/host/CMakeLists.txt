@@ -37,6 +37,7 @@ target_sources(
         video/frame_pacer.hpp
         video/host_media.cpp
         video/host_media.hpp
+        video/input_activity.hpp
         video/gpu_device.cpp
         video/gpu_device.hpp
         video/nv12_converter.cpp

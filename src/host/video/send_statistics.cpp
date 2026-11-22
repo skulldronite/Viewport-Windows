@@ -46,6 +46,22 @@ void SendStatistics::on_frame_sent(
     m_last_sent_us = sent_us;
 }
 
+void SendStatistics::on_image_captured(std::uint64_t age_us, bool replaced) noexcept {
+    m_capture_age_us.add(age_us);
+    if (replaced) {
+        ++m_images_replaced;
+    }
+}
+
+void SendStatistics::on_frame_timing(std::uint64_t slot_wait_us, std::uint64_t send_us) noexcept {
+    m_slot_wait_us.add(slot_wait_us);
+    m_send_us.add(send_us);
+}
+
+void SendStatistics::on_input_response(std::uint64_t response_us) noexcept {
+    m_input_response_us.add(response_us);
+}
+
 std::optional<std::string> SendStatistics::report_if_due(std::uint64_t now_us) {
     constexpr auto k_interval_us =
         static_cast<std::uint64_t>(std::chrono::microseconds{protocol::k_stats_interval}.count());
@@ -70,6 +86,21 @@ std::optional<std::string> SendStatistics::report_if_due(std::uint64_t now_us) {
         one_decimal(m_bytes * k_bits_per_byte, period_us), // bits per microsecond = Mbit/s
         (m_largest_frame + k_bytes_per_kilobyte - 1) / k_bytes_per_kilobyte
     );
+    line += std::format(
+        "; capture age {}/{} ms, slot wait {}/{} ms, send {}/{} ms, {} images replaced; input {} "
+        "events, input to screen change {}/{} ms ({} measured) (avg/max)",
+        format_milliseconds(m_capture_age_us.average()),
+        format_milliseconds(m_capture_age_us.max()),
+        format_milliseconds(m_slot_wait_us.average()),
+        format_milliseconds(m_slot_wait_us.max()),
+        format_milliseconds(m_send_us.average()),
+        format_milliseconds(m_send_us.max()),
+        m_images_replaced,
+        m_input_events,
+        format_milliseconds(m_input_response_us.average()),
+        format_milliseconds(m_input_response_us.max()),
+        m_input_response_us.count()
+    );
 
     m_period_start_us = now_us;
     m_frames = 0;
@@ -78,6 +109,12 @@ std::optional<std::string> SendStatistics::report_if_due(std::uint64_t now_us) {
     m_largest_frame = 0;
     m_gap_us = {};
     m_encode_us = {};
+    m_capture_age_us = {};
+    m_images_replaced = 0;
+    m_slot_wait_us = {};
+    m_send_us = {};
+    m_input_events = 0;
+    m_input_response_us = {};
     return line;
 }
 

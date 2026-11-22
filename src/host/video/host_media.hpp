@@ -24,6 +24,7 @@
 
 #include "common/error.hpp"
 #include "crypto/secure_channel.hpp"
+#include "host/video/input_activity.hpp"
 #include "host/video/video_streamer.hpp"
 #include "net/endpoint.hpp"
 #include "net/udp.hpp"
@@ -93,6 +94,8 @@ private:
     std::mutex m_send_mutex; ///< Guards the fields below (streamer thread side).
     std::optional<crypto::DatagramSealer> m_sealer;
     std::optional<net::Endpoint> m_endpoint;
+
+    InputActivity m_input_activity; ///< Written by the input handler, read by the streamer.
 
     std::mutex m_streamer_mutex; ///< Guards m_streamer itself (not its work).
     std::unique_ptr<VideoStreamer> m_streamer;

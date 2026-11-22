@@ -21,6 +21,21 @@ namespace viewport::host {
 
 namespace {
 
+/// Microseconds from a QueryPerformanceCounter value until now (0 if it lies in the future).
+[[nodiscard]] std::uint64_t microseconds_since(LARGE_INTEGER then) noexcept {
+    LARGE_INTEGER now{};
+    LARGE_INTEGER frequency{};
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&frequency);
+    if (frequency.QuadPart <= 0 || now.QuadPart <= then.QuadPart) {
+        return 0;
+    }
+    constexpr LONGLONG k_per_second = 1'000'000;
+    return static_cast<std::uint64_t>(
+        (now.QuadPart - then.QuadPart) * k_per_second / frequency.QuadPart
+    );
+}
+
 [[nodiscard]] Result<wil::com_ptr_nothrow<IDXGIOutputDuplication>> duplicate(const GpuDevice& gpu) {
     wil::com_ptr_nothrow<IDXGIOutputDuplication> duplication;
     // DuplicateOutput1 lets us insist on 8-bit BGRA; fall back to the DXGI 1.2 call otherwise.
@@ -112,6 +127,7 @@ Result<bool> DesktopDuplicator::acquire(std::chrono::milliseconds timeout) {
     // LastPresentTime is zero when only the mouse pointer changed: no new image to copy.
     const bool image_changed = info.LastPresentTime.QuadPart != 0;
     if (image_changed) {
+        m_image_age_us = microseconds_since(info.LastPresentTime);
         if (const auto texture = resource.try_query<ID3D11Texture2D>()) {
             m_context->CopyResource(m_image.get(), texture.get());
         }
