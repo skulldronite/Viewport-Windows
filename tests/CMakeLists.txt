@@ -40,6 +40,8 @@ viewport_add_test(
     viewport_crypto_tests
     SOURCES
         crypto/cpace_test.cpp
+        crypto/handshake_messages_test.cpp
+        crypto/handshake_test.cpp
         crypto/pin_test.cpp
         crypto/replay_window_test.cpp
         crypto/secure_channel_test.cpp

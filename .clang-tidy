@@ -82,6 +82,6 @@ CheckOptions:
   bugprone-unchecked-optional-access.IgnoreSmartPointerDereference: false
   # Win32 APIs that take an explicit length alongside the pointer (no terminator needed).
   bugprone-suspicious-stringview-data-usage.AllowedCallees: >-
-    ::WideCharToMultiByte;::MultiByteToWideChar
+    ::WideCharToMultiByte;::MultiByteToWideChar;::crypto_kdf_hkdf_sha512_expand
   performance-unnecessary-value-param.AllowedTypes: "std::span;std::string_view;std::wstring_view"
 ...

@@ -8,6 +8,10 @@ target_sources(
     PRIVATE
         cpace.cpp
         cpace.hpp
+        handshake.cpp
+        handshake.hpp
+        handshake_messages.cpp
+        handshake_messages.hpp
         pin.cpp
         pin.hpp
         replay_window.cpp
