@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "common/text.hpp"
 
@@ -61,6 +62,21 @@ query_value(HANDLE handle, const GUID& interface_id, WLAN_INTF_OPCODE opcode) {
     return *static_cast<const T*>(data);
 }
 
+/// "on", "off" or "unknown".
+[[nodiscard]] std::string_view describe_flag(const std::optional<BOOL>& flag) noexcept {
+    if (!flag) {
+        return "unknown";
+    }
+    return *flag != FALSE ? "on" : "off";
+}
+
+/// Sets a BOOL setting of an interface; returns the WLAN API's error code.
+[[nodiscard]] DWORD
+set_flag(HANDLE handle, const GUID& interface_id, WLAN_INTF_OPCODE opcode, bool value) {
+    BOOL flag = value ? TRUE : FALSE;
+    return WlanSetInterface(handle, &interface_id, opcode, sizeof(flag), &flag, nullptr);
+}
+
 [[nodiscard]] std::string interface_name(const WLAN_INTERFACE_INFO& info) {
     const std::span name{info.strInterfaceDescription};
     const auto end = std::ranges::find(name, L'\0');
@@ -79,6 +95,63 @@ std::unique_ptr<WifiLink> WifiLink::open() {
     }
     // Private constructor, so std::make_unique cannot be used.
     return std::unique_ptr<WifiLink>{new WifiLink{UniqueWlan{handle}}};
+}
+
+WifiLink::~WifiLink() {
+    for (const Tuned& tuned : m_tuned) {
+        // Best effort: closing the handle (just after) makes Windows undo them anyway.
+        static_cast<void>(set_flag(
+            m_handle.get(), tuned.interface_id, wlan_intf_opcode_media_streaming_mode, false
+        ));
+        static_cast<void>(set_flag(
+            m_handle.get(),
+            tuned.interface_id,
+            wlan_intf_opcode_background_scan_enabled,
+            tuned.scan_was_enabled
+        ));
+    }
+}
+
+std::string WifiLink::tune_for_streaming() {
+    WLAN_INTERFACE_INFO_LIST* raw_list = nullptr;
+    if (WlanEnumInterfaces(m_handle.get(), nullptr, &raw_list) != ERROR_SUCCESS) {
+        return "not tuned: Wi-Fi interfaces unavailable";
+    }
+    const WlanPointer<WLAN_INTERFACE_INFO_LIST> list{raw_list};
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay): WLAN API's C array
+    const std::span interfaces{list->InterfaceInfo, list->dwNumberOfItems};
+    std::string result;
+    for (const WLAN_INTERFACE_INFO& info : interfaces) {
+        if (info.isState != wlan_interface_state_connected) {
+            continue;
+        }
+        const auto scanning = query_value<BOOL>(
+            m_handle.get(), info.InterfaceGuid, wlan_intf_opcode_background_scan_enabled
+        );
+        const DWORD scan = set_flag(
+            m_handle.get(), info.InterfaceGuid, wlan_intf_opcode_background_scan_enabled, false
+        );
+        const DWORD streaming = set_flag(
+            m_handle.get(), info.InterfaceGuid, wlan_intf_opcode_media_streaming_mode, true
+        );
+        if (scan == ERROR_SUCCESS || streaming == ERROR_SUCCESS) {
+            m_tuned.push_back(
+                Tuned{
+                    .interface_id = info.InterfaceGuid,
+                    .scan_was_enabled = !scanning || *scanning != FALSE,
+                }
+            );
+        }
+        result += std::format(
+            "{}{}: background scan off {} (was {}), media streaming mode {}",
+            result.empty() ? "" : "; ",
+            interface_name(info),
+            scan == ERROR_SUCCESS ? "ok" : std::format("failed ({})", scan),
+            describe_flag(scanning),
+            streaming == ERROR_SUCCESS ? "on" : std::format("failed ({})", streaming)
+        );
+    }
+    return result.empty() ? "not tuned: no connected Wi-Fi interface" : result;
 }
 
 std::string WifiLink::describe() const {

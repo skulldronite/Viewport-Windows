@@ -1,7 +1,8 @@
 // Every k_stats_interval while the stream plays: takes the period's StreamStatistics, adds the
 // session's round-trip time, writes it to client.log and sends it to the host (which logs it
 // too, so a session on another laptop can be judged from the host PC alone). The Diagnostics
-// line and the Wi-Fi link's state follow as ClientLog messages.
+// line and the Wi-Fi link's state follow as ClientLog messages. While the reporter runs (the
+// session's stream), the Wi-Fi link is tuned for streaming (see WifiLink).
 //
 // Runs on its own thread, off the latency path: a slow control channel never delays video.
 
@@ -52,7 +53,9 @@ private:
 
     StreamStatistics* m_statistics;
     Diagnostics* m_diagnostics;
-    std::unique_ptr<WifiLink> m_wifi; ///< Opened on the reporter thread; may stay empty.
+    /// Opened (and tuned) on the reporter thread; may stay empty. Destroyed with the reporter,
+    /// which restores the Wi-Fi settings when the stream ends.
+    std::unique_ptr<WifiLink> m_wifi;
     const session::ClientSession* m_session;
     std::mutex m_mutex; ///< Only for waiting on m_wake.
     std::condition_variable_any m_wake;

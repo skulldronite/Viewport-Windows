@@ -41,6 +41,7 @@ StatsReporter::~StatsReporter() {
 void StatsReporter::run(const std::stop_token& stop) {
     m_wifi = WifiLink::open();
     if (m_wifi) {
+        report_line("wifi tuning", m_wifi->tune_for_streaming());
         report_line("wifi", m_wifi->describe());
     }
     for (;;) {
