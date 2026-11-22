@@ -17,6 +17,21 @@ target_link_libraries(
     PRIVATE ole32 oleaut32
 )
 
+# Capture, conversion and encoding on the GPU.
+add_library(viewport_host_video STATIC)
+add_library(viewport::host_video ALIAS viewport_host_video)
+
+target_sources(
+    viewport_host_video
+    PRIVATE
+        video/desktop_duplicator.cpp
+        video/desktop_duplicator.hpp
+        video/gpu_device.cpp
+        video/gpu_device.hpp
+)
+
+target_link_libraries(viewport_host_video PUBLIC viewport::host_broker d3d11 dxgi)
+
 add_executable(ViewportHost WIN32)
 
 target_sources(
