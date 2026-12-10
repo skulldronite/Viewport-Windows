@@ -31,6 +31,7 @@ namespace {
         .height = 1080,
         .frame_rate = 60,
         .bitrate_kbps = 30'000,
+        .audio = true,
     };
 }
 
@@ -41,6 +42,7 @@ namespace {
         .height = 1080,
         .frame_rate = 60,
         .bitrate_kbps = 30'000,
+        .audio = true,
     };
 }
 
@@ -103,8 +105,25 @@ TEST(ControlMessagesTest, StreamRequestWireLayoutIsStable) {
         0x75,
         0x00,
         0x00, // 30000 kbps
+        0x01, // audio
     });
     EXPECT_EQ(encoded, expected);
+}
+
+TEST(ControlMessagesTest, AudioFlagMustBeZeroOrOne) {
+    auto request = encode_control_message(valid_request());
+    request.back() = std::byte{2};
+    expect_rejected(request);
+
+    auto started = encode_control_message(valid_started());
+    started.back() = std::byte{2};
+    expect_rejected(started);
+
+    StreamStarted silent = valid_started();
+    silent.audio = false;
+    const auto decoded = decode_control_message(encode_control_message(silent));
+    ASSERT_TRUE(decoded.has_value());
+    EXPECT_FALSE(std::get<StreamStarted>(*decoded).audio);
 }
 
 TEST(ControlMessagesTest, RejectsEmptyAndTruncatedInput) {

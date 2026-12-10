@@ -24,6 +24,7 @@ namespace viewport::client {
 namespace {
 
 constexpr std::string_view k_keep_awake = "keep_awake";
+constexpr std::string_view k_audio = "audio";
 /// A settings file is a few lines; anything far larger is not ours.
 constexpr std::uintmax_t k_max_file_size = std::uintmax_t{64} * 1024;
 
@@ -74,13 +75,17 @@ ClientSettings parse_settings(std::string_view text) {
         const std::string_view value = trim(line.substr(equals + 1));
         if (name == k_keep_awake) {
             settings.keep_awake = parse_flag(value).value_or(settings.keep_awake);
+        } else if (name == k_audio) {
+            settings.audio = parse_flag(value).value_or(settings.audio);
         }
     }
     return settings;
 }
 
 std::string format_settings(const ClientSettings& settings) {
-    return std::format("{}={}\n", k_keep_awake, settings.keep_awake ? 1 : 0);
+    return std::format(
+        "{}={}\n{}={}\n", k_keep_awake, settings.keep_awake ? 1 : 0, k_audio, settings.audio ? 1 : 0
+    );
 }
 
 ClientSettings load_settings() {

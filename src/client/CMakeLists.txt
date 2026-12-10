@@ -49,13 +49,35 @@ viewport_add_shader(
     VARIABLE g_nv12_to_rgb_ps
 )
 
+# Playback of the PC's sound.
+add_library(viewport_client_audio STATIC)
+add_library(viewport::client_audio ALIAS viewport_client_audio)
+
+target_sources(
+    viewport_client_audio
+    PRIVATE
+        audio/audio_output.cpp
+        audio/audio_output.hpp
+        audio/audio_player.cpp
+        audio/audio_player.hpp
+        audio/drift_resampler.cpp
+        audio/drift_resampler.hpp
+        audio/jitter_buffer.cpp
+        audio/jitter_buffer.hpp
+)
+target_link_libraries(viewport_client_audio PUBLIC viewport::audio)
+
 # Translation of window messages into input events.
 add_library(viewport_client_input STATIC)
 add_library(viewport::client_input ALIAS viewport_client_input)
 
 target_sources(
     viewport_client_input
-    PRIVATE input/hook_key_rule.hpp input/input_mapping.cpp input/input_mapping.hpp
+    PRIVATE
+        input/hook_key_rule.hpp
+        input/input_mapping.cpp
+        input/input_mapping.hpp
+        input/local_keys.hpp
 )
 target_link_libraries(viewport_client_input PUBLIC viewport::protocol user32)
 
@@ -105,6 +127,7 @@ target_link_libraries(
     ViewportClient
     PRIVATE
         viewport::options
+        viewport::client_audio
         viewport::client_core
         viewport::client_input
         viewport::client_video

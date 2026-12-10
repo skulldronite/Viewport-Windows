@@ -80,6 +80,7 @@ private:
         .height = 1080,
         .frame_rate = 60,
         .bitrate_kbps = 30'000,
+        .audio = true,
     };
 }
 
@@ -108,6 +109,7 @@ protected:
                         .height = request.height,
                         .frame_rate = request.frame_rate,
                         .bitrate_kbps = request.bitrate_kbps,
+                        .audio = request.audio,
                     };
                 },
         };
@@ -143,6 +145,9 @@ protected:
             .stream_started =
                 [this](const protocol::StreamStarted& started) {
                     m_client_events.record("stream:" + std::to_string(started.width));
+                    if (started.audio) {
+                        m_client_events.record("audio");
+                    }
                 },
             .disconnected =
                 [this](const std::string& reason, bool resumable) {
@@ -163,6 +168,7 @@ TEST_F(SessionFlowTest, ConnectsAndReceivesTheConfiguredStream) {
     ASSERT_TRUE(client.has_value()) << client.error().describe();
     EXPECT_TRUE(m_host_events.wait_for("connected"));
     EXPECT_TRUE(m_client_events.wait_for("stream:1920"));
+    EXPECT_TRUE(m_client_events.wait_for("audio")); // the sound request made the round trip
 }
 
 TEST_F(SessionFlowTest, PinChangesAfterASuccessfulConnection) {

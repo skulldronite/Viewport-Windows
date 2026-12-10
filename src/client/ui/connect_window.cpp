@@ -24,11 +24,12 @@ namespace {
 constexpr UINT k_wake = WM_APP + 1;
 constexpr int k_connect_id = 101;
 constexpr int k_keep_awake_id = 102;
+constexpr int k_audio_id = 103;
 constexpr int k_max_address_length = 15; // "255.255.255.255"
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 420;
-constexpr int k_height = 300;
+constexpr int k_height = 330;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
 
@@ -83,6 +84,7 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
                 [this] { wake(); }
             );
             m_controller->set_keep_awake(m_settings.keep_awake);
+            m_controller->set_audio(m_settings.audio);
             create_controls();
             apply_fonts();
             layout();
@@ -130,6 +132,10 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
                 on_keep_awake_clicked();
                 return 0;
             }
+            if (HIWORD(wparam) == BN_CLICKED && LOWORD(wparam) == k_audio_id) {
+                on_audio_clicked();
+                return 0;
+            }
             return std::nullopt;
         case k_wake:
             if (m_controller) {
@@ -165,6 +171,13 @@ void ConnectWindow::create_controls() {
         0,
         WS_EX_CLIENTEDGE
     );
+    m_audio = ui::create_control(
+        parent,
+        L"BUTTON",
+        "Play the PC's sound on this laptop",
+        BS_AUTOCHECKBOX | WS_TABSTOP,
+        k_audio_id
+    );
     m_keep_awake = ui::create_control(
         parent,
         L"BUTTON",
@@ -179,6 +192,7 @@ void ConnectWindow::create_controls() {
 
     SendMessageW(m_address, EM_SETLIMITTEXT, k_max_address_length, 0);
     SendMessageW(m_pin, EM_SETLIMITTEXT, crypto::k_pin_digits, 0);
+    SendMessageW(m_audio, BM_SETCHECK, m_settings.audio ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(m_keep_awake, BM_SETCHECK, m_settings.keep_awake ? BST_CHECKED : BST_UNCHECKED, 0);
 }
 
@@ -186,8 +200,16 @@ void ConnectWindow::apply_fonts() {
     m_title_font = ui::create_font(dpi(), k_title_points, true);
     m_body_font = ui::create_font(dpi(), k_body_points);
     ui::set_font(m_title, m_title_font.get());
-    for (HWND control :
-         {m_address_label, m_address, m_pin_label, m_pin, m_keep_awake, m_connect, m_status}) {
+    for (HWND control : {
+             m_address_label,
+             m_address,
+             m_pin_label,
+             m_pin,
+             m_audio,
+             m_keep_awake,
+             m_connect,
+             m_status,
+         }) {
         ui::set_font(control, m_body_font.get());
     }
 }
@@ -203,9 +225,10 @@ void ConnectWindow::layout() const {
     ui::move(m_address, field_left, scale(68), field_width, scale(28));
     ui::move(m_pin_label, left, scale(112), scale(100), scale(22));
     ui::move(m_pin, field_left, scale(108), field_width, scale(28));
-    ui::move(m_keep_awake, field_left, scale(146), field_width, scale(24));
-    ui::move(m_connect, field_left, scale(182), scale(128), scale(34));
-    ui::move(m_status, left, scale(232), scale(k_width - 48), scale(48));
+    ui::move(m_audio, field_left, scale(146), field_width, scale(24));
+    ui::move(m_keep_awake, field_left, scale(174), field_width, scale(24));
+    ui::move(m_connect, field_left, scale(212), scale(128), scale(34));
+    ui::move(m_status, left, scale(262), scale(k_width - 48), scale(48));
 }
 // NOLINTEND(readability-magic-numbers)
 
@@ -242,12 +265,19 @@ void ConnectWindow::on_keep_awake_clicked() {
     m_controller->set_keep_awake(m_settings.keep_awake);
 }
 
+void ConnectWindow::on_audio_clicked() {
+    m_settings.audio = SendMessageW(m_audio, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    save_settings(m_settings);
+    m_controller->set_audio(m_settings.audio);
+}
+
 void ConnectWindow::show_stage(SessionController::Stage stage) {
     using Stage = SessionController::Stage;
     const bool idle = stage == Stage::Idle;
     const bool in_session = stage == Stage::Connected || stage == Stage::Reconnecting;
     EnableWindow(m_address, idle ? TRUE : FALSE);
     EnableWindow(m_pin, idle ? TRUE : FALSE);
+    EnableWindow(m_audio, idle ? TRUE : FALSE); // applies when connecting
     EnableWindow(m_connect, stage == Stage::Connecting ? FALSE : TRUE);
     ui::set_text(m_connect, in_session ? "Disconnect" : "Connect");
 }

@@ -1,6 +1,7 @@
 # Viewport sources. Each component lives in its own subdirectory.
 add_subdirectory(common)
 add_subdirectory(protocol)
+add_subdirectory(audio)
 add_subdirectory(crypto)
 add_subdirectory(net)
 add_subdirectory(session)

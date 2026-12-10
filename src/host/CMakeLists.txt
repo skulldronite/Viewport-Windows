@@ -24,6 +24,21 @@ add_library(viewport::host_input ALIAS viewport_host_input)
 target_sources(viewport_host_input PRIVATE input/input_injector.cpp input/input_injector.hpp)
 target_link_libraries(viewport_host_input PUBLIC viewport::common viewport::protocol user32)
 
+# The PC's sound: loopback capture and Opus encoding.
+add_library(viewport_host_audio STATIC)
+add_library(viewport::host_audio ALIAS viewport_host_audio)
+
+target_sources(
+    viewport_host_audio
+    PRIVATE
+        audio/audio_bursts.hpp
+        audio/audio_streamer.cpp
+        audio/audio_streamer.hpp
+        audio/loopback_capture.cpp
+        audio/loopback_capture.hpp
+)
+target_link_libraries(viewport_host_audio PUBLIC viewport::audio)
+
 # Capture, conversion and encoding on the GPU.
 add_library(viewport_host_video STATIC)
 add_library(viewport::host_video ALIAS viewport_host_video)
@@ -59,7 +74,7 @@ target_include_directories(viewport_host_video SYSTEM PUBLIC "${VIEWPORT_FFNVCOD
 
 target_link_libraries(
     viewport_host_video
-    PUBLIC viewport::host_broker viewport::crypto viewport::net d3d11 dxgi
+    PUBLIC viewport::host_audio viewport::host_broker viewport::crypto viewport::net d3d11 dxgi
 )
 
 viewport_add_shader(

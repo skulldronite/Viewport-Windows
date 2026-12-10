@@ -6,7 +6,8 @@
 // so drags that leave the window keep going, pinned to the picture's edge. Everything held is
 // released when the window loses focus, so no key or button stays down on the host.
 //
-// Ctrl+Alt+Enter is the one combination kept local: it toggles full screen.
+// Ctrl+Alt+Enter is kept local: it toggles full screen. So are the volume keys while the PC's
+// sound plays here (see client/input/local_keys.hpp).
 
 #pragma once
 
@@ -36,6 +37,9 @@ public:
     InputCapture(int picture_width, int picture_height);
 
     void set_events(Events events) { m_events = std::move(events); }
+
+    /// True while the PC's sound plays on this laptop: the volume keys then stay here.
+    void set_local_volume_keys(bool local) noexcept { m_local_volume_keys = local; }
 
     /// The window's client area changed size (physical pixels).
     void set_window_size(UINT width, UINT height) noexcept;
@@ -77,6 +81,7 @@ private:
     std::set<std::pair<std::uint8_t, bool>> m_keys_down; ///< (scan code, extended).
     std::set<protocol::MouseButton> m_buttons_down;
     bool m_swallow_enter_release = false; ///< Enter of Ctrl+Alt+Enter: its release stays local.
+    bool m_local_volume_keys = false;
 };
 
 } // namespace viewport::client

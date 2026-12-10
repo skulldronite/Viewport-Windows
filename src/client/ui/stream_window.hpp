@@ -68,6 +68,9 @@ public:
     /// The stream's picture changed size (a resumed session with a different stream).
     void set_stream_size(int stream_width, int stream_height) noexcept;
 
+    /// True while the PC's sound plays here: the volume keys then change this laptop's volume.
+    void set_local_volume_keys(bool local) noexcept { m_input.set_local_volume_keys(local); }
+
     /// Forgets every key and button held for the host (the session feeding it is gone).
     void release_input() { m_input.release_all(); }
 

@@ -86,6 +86,20 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
     }
 }
 
+/// Starts or stops sending the PC's sound as the client asked; true if it is being sent.
+[[nodiscard]] bool configure_audio(HostMedia& media, HostWindow& view, bool wanted) {
+    if (!wanted) {
+        media.stop_audio();
+        return false;
+    }
+    if (auto started = media.start_audio(); !started) {
+        log::error("audio could not start: {}", started.error().describe());
+        view.show_event("Sound could not start: " + started.error().message());
+        return false;
+    }
+    return true;
+}
+
 [[nodiscard]] int run_message_loop(HWND window) {
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
@@ -174,7 +188,7 @@ int run_broker(int show_command) {
     InputInjector injector;
     // Video and other datagrams. Declared before the server, so it outlives the server's
     // callbacks that drive it.
-    auto media = HostMedia::start(
+    auto started_media = HostMedia::start(
         scope,
         protocol::k_default_port,
         HostMedia::Handlers{
@@ -190,32 +204,32 @@ int run_broker(int show_command) {
                 },
         }
     );
-    if (!media) {
-        ui::show_error(view.handle(), k_title, media.error().describe());
+    if (!started_media) {
+        ui::show_error(view.handle(), k_title, started_media.error().describe());
         return 1;
     }
-    HostMedia& video = **media;
+    HostMedia& media = **started_media;
 
     const SourceSize source = primary_display_size();
     session::HostServerEvents events{
         .pin_changed = [&view](const crypto::Pin& pin) { view.show_pin(pin); },
         .client_connected =
             [&view,
-             &video,
+             &media,
              &injector](const net::Endpoint& client, session::SessionDatagramKeys keys) {
-                video.begin_session(client.address, std::move(keys.send), std::move(keys.receive));
+                media.begin_session(client.address, std::move(keys.send), std::move(keys.receive));
                 injector.release_all(); // nothing held over from an earlier session
                 view.show_connected(client);
             },
         .client_disconnected =
-            [&view, &video, &injector](const std::string& reason) {
-                video.end_session(); // no further input from this session after this
+            [&view, &media, &injector](const std::string& reason) {
+                media.end_session(); // no further input from this session after this
                 injector.release_all();
                 view.show_disconnected(reason);
             },
         .client_lost =
-            [&view, &video, &injector](const net::Endpoint& client) {
-                video.end_session(); // nothing is captured or sent while the laptop is away
+            [&view, &media, &injector](const net::Endpoint& client) {
+                media.end_session(); // nothing is captured or sent while the laptop is away
                 injector.release_all();
                 view.show_waiting(client);
             },
@@ -226,15 +240,16 @@ int run_broker(int show_command) {
                 );
             },
         .configure_stream =
-            [source, &view, &video](const protocol::StreamRequest& request) {
-                const auto stream = choose_stream(request, source);
-                if (auto started = video.start_video(stream); !started) {
+            [source, &view, &media](const protocol::StreamRequest& request) {
+                auto stream = choose_stream(request, source);
+                if (auto started = media.start_video(stream); !started) {
                     log::error("video could not start: {}", started.error().describe());
                     view.show_event("Video could not start: " + started.error().message());
                 }
+                stream.audio = configure_audio(media, view, request.audio);
                 return stream;
             },
-        .keyframe_requested = [&video] { video.request_keyframe(); },
+        .keyframe_requested = [&media] { media.request_keyframe(); },
     };
     session::HostServerOptions options;
     options.scope = scope;

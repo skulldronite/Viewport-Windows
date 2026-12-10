@@ -29,8 +29,15 @@ viewport_add_test(
 )
 
 viewport_add_test(
+    viewport_audio_tests
+    SOURCES audio/opus_codec_test.cpp
+    LIBRARIES viewport::audio
+)
+
+viewport_add_test(
     viewport_protocol_tests
     SOURCES
+        protocol/audio_packet_test.cpp
         protocol/control_messages_test.cpp
         protocol/input_events_test.cpp
         protocol/input_packet_test.cpp
@@ -72,10 +79,15 @@ viewport_add_test(
 viewport_add_test(
     viewport_client_tests
     SOURCES
+        client/audio_chain_test.cpp
+        client/audio_output_test.cpp
         client/decoder_choice_test.cpp
+        client/drift_resampler_test.cpp
         client/hook_key_rule_test.cpp
         client/input_mapping_test.cpp
+        client/jitter_buffer_test.cpp
         client/keyframe_gate_test.cpp
+        client/local_keys_test.cpp
         client/media_receiver_test.cpp
         client/reconnector_test.cpp
         client/settings_test.cpp
@@ -83,6 +95,7 @@ viewport_add_test(
         client/video_decoder_test.cpp
     # The host's encoder produces real video for the decoder tests.
     LIBRARIES
+        viewport::client_audio
         viewport::client_core
         viewport::client_input
         viewport::client_video
@@ -92,6 +105,8 @@ viewport_add_test(
 viewport_add_test(
     viewport_host_tests
     SOURCES
+        host/audio_bursts_test.cpp
+        host/audio_capture_test.cpp
         host/desktop_capture_test.cpp
         host/firewall_test.cpp
         host/frame_pacer_test.cpp

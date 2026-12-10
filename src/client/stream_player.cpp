@@ -130,13 +130,22 @@ Status StreamPlayer::attach(
         m_pipeline->restart_stream();
     }
 
+    configure_audio(stream);
+
     VideoPipeline* const video = m_pipeline.get();
+    AudioHandler on_audio;
+    if (AudioPlayer* const sound = m_audio.get(); sound != nullptr) {
+        on_audio = [sound](const protocol::AudioPacket& packet) {
+            sound->push(packet);
+        };
+    }
     auto receiver = MediaReceiver::start(
         session.host(),
         std::move(keys.send),
         std::move(keys.receive),
         [video](protocol::AssembledFrame frame) { video->submit(std::move(frame)); },
-        m_statistics.get()
+        m_statistics.get(),
+        std::move(on_audio)
     );
     if (!receiver) {
         return std::unexpected{std::move(receiver.error())};
@@ -149,12 +158,26 @@ Status StreamPlayer::attach(
     m_reporter = StatsReporter::start(*m_statistics, session);
     m_window->hide_reconnecting();
     log::info(
-        "playing {} x {} at {} fps",
+        "playing {} x {} at {} fps, {}",
         stream.width,
         stream.height,
-        static_cast<int>(stream.frame_rate)
+        static_cast<int>(stream.frame_rate),
+        m_audio ? "with sound" : "without sound"
     );
     return {};
+}
+
+void StreamPlayer::configure_audio(const protocol::StreamStarted& stream) {
+    if (!stream.audio) {
+        m_audio.reset();
+    } else if (!m_audio) {
+        if (auto player = AudioPlayer::start(); player) {
+            m_audio = std::move(*player);
+        } else {
+            log::error("sound cannot play: {}", player.error().describe());
+        }
+    }
+    m_window->set_local_volume_keys(m_audio != nullptr);
 }
 
 void StreamPlayer::detach() {

@@ -15,6 +15,7 @@
     "ffnvcodec",
     "gtest",
     "libsodium",
+    "opus",
     "wil"
   ]
 }

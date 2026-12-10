@@ -59,6 +59,7 @@ struct StreamRequest {
     std::uint16_t height = 0;
     std::uint8_t frame_rate = 0;
     std::uint32_t bitrate_kbps = 0; ///< k_automatic_bitrate, or a fixed choice in range.
+    bool audio = false;             ///< Also send the PC's sound (see protocol/audio_packet.hpp).
 
     bool operator==(const StreamRequest&) const = default;
 };
@@ -72,6 +73,7 @@ struct StreamStarted {
     std::uint16_t height = 0;
     std::uint8_t frame_rate = 0;
     std::uint32_t bitrate_kbps = 0;
+    bool audio = false; ///< The PC's sound is being sent (audio was asked for and could start).
 
     bool operator==(const StreamStarted&) const = default;
 };

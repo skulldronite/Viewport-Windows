@@ -6,6 +6,7 @@
 //   Video    host -> client  VideoPacketHeader + one slice of an encoded frame
 //   Input    client -> host  input events (Phase 6)
 //   InputAck host -> client  acknowledgement of input events (Phase 6)
+//   Audio    host -> client  one Opus frame of the PC's sound (protocol/audio_packet.hpp)
 
 #pragma once
 
@@ -22,6 +23,7 @@ enum class DatagramType : std::uint8_t {
     Video = 2,
     Input = 3,
     InputAck = 4,
+    Audio = 5,
 };
 
 /// Bytes the encryption layer adds to every datagram: u8 type + u64 counter + 16-byte tag.

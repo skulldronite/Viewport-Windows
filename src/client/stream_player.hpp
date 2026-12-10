@@ -4,11 +4,14 @@
 // the last picture stays on screen under a "reconnecting" banner; attach() connects the resumed
 // session. Create, use and destroy it on the UI thread.
 //
+// When the stream includes the PC's sound, an AudioPlayer plays it; like the picture it stays
+// across reconnections.
+//
 // Members are destroyed in reverse order: the reporter stops, the receiver stops feeding the
-// pipeline, then the pipeline stops using the window, then the window goes, and the statistics
-// they all recorded into go last. The swap chain is windowed (never exclusive full screen), so
-// DXGI does not send the window messages from the video thread and joining that thread on the UI
-// thread cannot deadlock.
+// pipeline and the sound, the sound stops, then the pipeline stops using the window, then the
+// window goes, and the statistics they all recorded into go last. The swap chain is windowed (never
+// exclusive full screen), so DXGI does not send the window messages from the video thread and
+// joining that thread on the UI thread cannot deadlock.
 
 #pragma once
 
@@ -18,6 +21,7 @@
 #include <memory>
 #include <mutex>
 
+#include "client/audio/audio_player.hpp"
 #include "client/stats_reporter.hpp"
 #include "client/ui/stream_window.hpp"
 #include "client/video/media_receiver.hpp"
@@ -73,6 +77,8 @@ private:
 
     /// (Re)creates the pipeline for `stream` (on the window's thread, as it requires).
     [[nodiscard]] Status start_pipeline(const protocol::StreamStarted& stream);
+    /// Starts or stops the sound to match `stream`.
+    void configure_audio(const protocol::StreamStarted& stream);
     /// On the video thread: asks the attached session's host for a keyframe.
     void request_keyframe();
 
@@ -85,6 +91,7 @@ private:
     std::unique_ptr<StreamStatistics> m_statistics;
     std::unique_ptr<StreamWindow> m_window;
     std::unique_ptr<VideoPipeline> m_pipeline;
+    std::unique_ptr<AudioPlayer> m_audio; ///< Only while the stream includes sound.
     std::unique_ptr<MediaReceiver> m_receiver;
     std::unique_ptr<StatsReporter> m_reporter;
 };

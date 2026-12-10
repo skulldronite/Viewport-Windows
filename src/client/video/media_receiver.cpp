@@ -23,6 +23,7 @@
 #include "net/endpoint.hpp"
 #include "net/tcp.hpp"
 #include "net/udp.hpp"
+#include "protocol/audio_packet.hpp"
 #include "protocol/constants.hpp"
 #include "protocol/datagram.hpp"
 #include "protocol/input_events.hpp"
@@ -43,6 +44,7 @@ constexpr auto k_hello = static_cast<std::uint8_t>(protocol::DatagramType::Hello
 constexpr auto k_video = static_cast<std::uint8_t>(protocol::DatagramType::Video);
 constexpr auto k_input = static_cast<std::uint8_t>(protocol::DatagramType::Input);
 constexpr auto k_input_ack = static_cast<std::uint8_t>(protocol::DatagramType::InputAck);
+constexpr auto k_audio = static_cast<std::uint8_t>(protocol::DatagramType::Audio);
 
 } // namespace
 
@@ -52,13 +54,15 @@ MediaReceiver::MediaReceiver(
     crypto::Key send_key,
     crypto::Key receive_key,
     FrameHandler on_frame,
-    StreamStatistics* statistics
+    StreamStatistics* statistics,
+    AudioHandler on_audio
 )
     : m_socket{std::move(socket)},
       m_host{host},
       m_sealer{std::move(send_key)},
       m_opener{std::move(receive_key)},
       m_on_frame{std::move(on_frame)},
+      m_on_audio{std::move(on_audio)},
       m_statistics{statistics} {}
 
 Result<std::unique_ptr<MediaReceiver>> MediaReceiver::start(
@@ -66,7 +70,8 @@ Result<std::unique_ptr<MediaReceiver>> MediaReceiver::start(
     crypto::Key send_key,
     crypto::Key receive_key,
     FrameHandler on_frame,
-    StreamStatistics* statistics
+    StreamStatistics* statistics,
+    AudioHandler on_audio
 ) {
     // Loopback hosts are reached through the loopback interface; everything else through LAN.
     const auto scope =
@@ -87,6 +92,7 @@ Result<std::unique_ptr<MediaReceiver>> MediaReceiver::start(
         std::move(receive_key),
         std::move(on_frame),
         statistics,
+        std::move(on_audio),
     }};
     receiver->m_thread =
         std::jthread{[raw = receiver.get()](const std::stop_token& stop) { raw->run(stop); }};
@@ -191,12 +197,27 @@ void MediaReceiver::run(const std::stop_token& stop) {
             handle_input_ack(opened->payload);
             continue;
         }
+        if (opened && opened->type == k_audio) {
+            handle_audio(opened->payload);
+            continue;
+        }
         if (!opened || opened->type != k_video) {
             m_rejected.fetch_add(1, std::memory_order_relaxed);
             continue;
         }
         m_datagrams.fetch_add(1, std::memory_order_relaxed);
         handle_video(opened->payload);
+    }
+}
+
+void MediaReceiver::handle_audio(std::span<const std::byte> payload) {
+    const auto packet = protocol::decode_audio_packet(payload);
+    if (!packet) {
+        m_rejected.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (m_on_audio) {
+        m_on_audio(*packet);
     }
 }
 

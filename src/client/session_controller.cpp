@@ -47,8 +47,10 @@ constexpr std::uint32_t k_kbps_per_tenth_mbps = 100;
 }
 
 /// What the client asks for: its own screen size (physical pixels; the process is per-monitor
-/// DPI aware), in a codec its GPU decodes, at the bitrate the host picks for that stream.
-[[nodiscard]] protocol::StreamRequest default_request(const DecoderSupport& decoders) noexcept {
+/// DPI aware), in a codec its GPU decodes, at the bitrate the host picks for that stream, with
+/// the PC's sound if the user wants it.
+[[nodiscard]] protocol::StreamRequest
+default_request(const DecoderSupport& decoders, bool audio) noexcept {
     return protocol::StreamRequest{
         .preference = protocol::CodecPreference::Automatic,
         .decodes_h264 = decoders.h264,
@@ -57,6 +59,7 @@ constexpr std::uint32_t k_kbps_per_tenth_mbps = 100;
         .height = static_cast<std::uint16_t>(GetSystemMetrics(SM_CYSCREEN)),
         .frame_rate = k_default_frame_rate,
         .bitrate_kbps = protocol::k_automatic_bitrate,
+        .audio = audio,
     };
 }
 
@@ -64,6 +67,7 @@ constexpr std::uint32_t k_kbps_per_tenth_mbps = 100;
 [[nodiscard]] SessionResult open_connection(
     const net::Endpoint& host,
     const crypto::Pin& pin,
+    bool audio,
     const session::ClientSessionEvents& events,
     std::optional<VideoDevice>& device
 ) {
@@ -80,7 +84,7 @@ constexpr std::uint32_t k_kbps_per_tenth_mbps = 100;
             "This computer's graphics cannot decode H.264 or H.265 video in hardware."
         );
     }
-    const auto request = default_request(created->decoders);
+    const auto request = default_request(created->decoders, audio);
     device = std::move(*created);
     return session::ClientSession::connect(
         host, crypto::Credential::from_pin(pin), request, events
@@ -177,11 +181,13 @@ void SessionController::connect(const net::Endpoint& host, const crypto::Pin& pi
     const std::uint64_t generation = next_generation();
     set_stage(Stage::Connecting);
     m_view.show_status(std::format("Connecting to {}...", net::to_string(host.address)));
-    start_worker([host, pin, generation, events = m_mailbox.events(generation)](
-                     const std::stop_token& /*stop*/
-                 ) {
+    start_worker([host,
+                  pin,
+                  audio = m_audio_enabled,
+                  generation,
+                  events = m_mailbox.events(generation)](const std::stop_token& /*stop*/) {
         Outcome outcome{.generation = generation, .session = nullptr, .device = std::nullopt};
-        outcome.session = open_connection(host, pin, events, outcome.device);
+        outcome.session = open_connection(host, pin, audio, events, outcome.device);
         return outcome;
     });
 }
@@ -336,7 +342,7 @@ void SessionController::begin_reconnect() {
     start_worker([plan,
                   host,
                   key = std::move(key),
-                  request = default_request(m_device.decoders),
+                  request = default_request(m_device.decoders, m_audio_enabled),
                   generation,
                   events = m_mailbox.events(generation)](const std::stop_token& stop) {
         return Outcome{

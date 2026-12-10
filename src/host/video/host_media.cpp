@@ -16,6 +16,7 @@
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "crypto/secure_channel.hpp"
+#include "host/audio/audio_streamer.hpp"
 #include "host/video/video_streamer.hpp"
 #include "net/endpoint.hpp"
 #include "net/tcp.hpp"
@@ -39,6 +40,7 @@ constexpr auto k_video = static_cast<std::uint8_t>(protocol::DatagramType::Video
 constexpr auto k_hello = static_cast<std::uint8_t>(protocol::DatagramType::Hello);
 constexpr auto k_input = static_cast<std::uint8_t>(protocol::DatagramType::Input);
 constexpr auto k_input_ack = static_cast<std::uint8_t>(protocol::DatagramType::InputAck);
+constexpr auto k_audio = static_cast<std::uint8_t>(protocol::DatagramType::Audio);
 
 } // namespace
 
@@ -64,6 +66,7 @@ HostMedia::start(net::BindScope scope, std::uint16_t port, Handlers handlers) {
 
 HostMedia::~HostMedia() {
     stop_video();
+    stop_audio();
     m_receiver.request_stop();
     if (m_receiver.joinable()) {
         m_receiver.join();
@@ -110,8 +113,33 @@ void HostMedia::request_keyframe() noexcept {
     }
 }
 
+Status HostMedia::start_audio() {
+    const std::scoped_lock lock{m_audio_mutex};
+    if (m_audio) {
+        return {};
+    }
+    auto streamer =
+        AudioStreamer::start([this](std::span<const std::byte> payload) { send_audio(payload); });
+    if (!streamer) {
+        return std::unexpected{std::move(streamer.error())};
+    }
+    m_audio = std::move(*streamer);
+    return {};
+}
+
+void HostMedia::stop_audio() {
+    std::unique_ptr<AudioStreamer> stopping;
+    {
+        const std::scoped_lock lock{m_audio_mutex};
+        stopping = std::move(m_audio);
+    }
+    // Destroyed (and joined) with no lock held: its sink may be waiting for m_send_mutex.
+    stopping.reset();
+}
+
 void HostMedia::end_session() {
     stop_video();
+    stop_audio();
     {
         const std::scoped_lock lock{m_receive_mutex};
         m_client.reset();
@@ -236,6 +264,21 @@ void HostMedia::send_frame(const protocol::FrameInfo& info, std::span<const std:
             log::debug("video packet not sent: {}", sent.error().describe());
             return;
         }
+    }
+}
+
+void HostMedia::send_audio(std::span<const std::byte> payload) {
+    const std::scoped_lock lock{m_send_mutex};
+    if (!m_sealer || !m_endpoint) {
+        return;
+    }
+    auto sealed = m_sealer->seal(k_audio, payload);
+    if (!sealed) {
+        log::error("could not seal an audio packet: {}", sealed.error().describe());
+        return;
+    }
+    if (auto sent = m_socket.send_to(*m_endpoint, *sealed); !sent) {
+        log::debug("audio packet not sent: {}", sent.error().describe());
     }
 }
 

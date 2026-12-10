@@ -131,6 +131,7 @@ void write_payload(ByteWriter& writer, const StreamRequest& message) {
     writer.write(message.height);
     writer.write(message.frame_rate);
     writer.write(message.bitrate_kbps);
+    writer.write_bool(message.audio);
 }
 
 void write_payload(ByteWriter& writer, const StreamStarted& message) {
@@ -139,6 +140,7 @@ void write_payload(ByteWriter& writer, const StreamStarted& message) {
     writer.write(message.height);
     writer.write(message.frame_rate);
     writer.write(message.bitrate_kbps);
+    writer.write_bool(message.audio);
 }
 
 void write_payload(ByteWriter& /*writer*/, const KeyframeRequest& /*message*/) {}
@@ -189,7 +191,8 @@ void write_payload(ByteWriter& writer, const ClientStats& message) {
     const auto height = reader.read<std::uint16_t>();
     const auto frame_rate = reader.read<std::uint8_t>();
     const auto bitrate = reader.read<std::uint32_t>();
-    if (!preference || !decoders || !width || !height || !frame_rate || !bitrate) {
+    const auto audio = reader.read_bool();
+    if (!preference || !decoders || !width || !height || !frame_rate || !bitrate || !audio) {
         return std::nullopt;
     }
     const bool only_known_bits = (*decoders | k_known_decoder_bits) == k_known_decoder_bits;
@@ -205,6 +208,7 @@ void write_payload(ByteWriter& writer, const ClientStats& message) {
         .height = *height,
         .frame_rate = *frame_rate,
         .bitrate_kbps = *bitrate,
+        .audio = *audio,
     };
     const bool valid =
         valid_dimension(request.width) && valid_dimension(request.height)
@@ -222,7 +226,8 @@ void write_payload(ByteWriter& writer, const ClientStats& message) {
     const auto height = reader.read<std::uint16_t>();
     const auto frame_rate = reader.read<std::uint8_t>();
     const auto bitrate = reader.read<std::uint32_t>();
-    if (!codec || !width || !height || !frame_rate || !bitrate) {
+    const auto audio = reader.read_bool();
+    if (!codec || !width || !height || !frame_rate || !bitrate || !audio) {
         return std::nullopt;
     }
 
@@ -232,6 +237,7 @@ void write_payload(ByteWriter& writer, const ClientStats& message) {
         .height = *height,
         .frame_rate = *frame_rate,
         .bitrate_kbps = *bitrate,
+        .audio = *audio,
     };
     const bool even = started.width % 2 == 0 && started.height % 2 == 0;
     const bool valid = even && valid_dimension(started.width) && valid_dimension(started.height)

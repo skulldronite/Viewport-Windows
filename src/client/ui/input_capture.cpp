@@ -12,6 +12,7 @@
 
 #include "client/input/hook_key_rule.hpp"
 #include "client/input/input_mapping.hpp"
+#include "client/input/local_keys.hpp"
 #include "client/video/letterbox.hpp"
 #include "protocol/input_events.hpp"
 
@@ -58,6 +59,9 @@ InputCapture::handle(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
         case WM_KEYUP:
         case WM_SYSKEYDOWN:
         case WM_SYSKEYUP:
+            if (m_local_volume_keys && is_volume_key(wparam)) {
+                return std::nullopt; // Windows turns it into a volume change here
+            }
             return on_key(message, wparam, lparam);
         case WM_SYSCHAR:
         case WM_SYSDEADCHAR:
@@ -129,6 +133,9 @@ LRESULT InputCapture::on_key(UINT message, WPARAM wparam, LPARAM lparam) {
 bool InputCapture::on_hook_key(const KBDLLHOOKSTRUCT& key, bool window_in_front) {
     if ((key.flags & static_cast<DWORD>(LLKHF_INJECTED)) != 0) {
         return false; // synthesised by some program on this laptop; leave it alone
+    }
+    if (m_local_volume_keys && is_volume_key(key.vkCode)) {
+        return false; // this laptop's own volume
     }
     const protocol::KeyEvent event{
         .scan_code = static_cast<std::uint8_t>(key.scanCode & k_scan_code_mask),

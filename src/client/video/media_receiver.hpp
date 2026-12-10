@@ -9,6 +9,8 @@
 // and each input datagram repeats all of them. Input goes out the moment it happens; if events
 // stay unacknowledged (a datagram or its ack was lost) they are resent every 20 ms.
 //
+// Audio datagrams (the PC's sound) go to their own handler, also on the receiver thread.
+//
 // Packets and complete frames are recorded in an optional StreamStatistics.
 
 #pragma once
@@ -28,6 +30,7 @@
 #include "crypto/secure_channel.hpp"
 #include "net/endpoint.hpp"
 #include "net/udp.hpp"
+#include "protocol/audio_packet.hpp"
 #include "protocol/input_events.hpp"
 #include "protocol/input_sequencing.hpp"
 #include "protocol/video_framing.hpp"
@@ -36,6 +39,8 @@ namespace viewport::client {
 
 /// Called on the receiver thread for every complete frame; keep it fast (latency path).
 using FrameHandler = std::function<void(protocol::AssembledFrame)>;
+/// Called on the receiver thread for every audio packet; its frames borrow the datagram.
+using AudioHandler = std::function<void(const protocol::AudioPacket&)>;
 
 class MediaReceiver {
 public:
@@ -47,7 +52,8 @@ public:
         crypto::Key send_key,
         crypto::Key receive_key,
         FrameHandler on_frame,
-        StreamStatistics* statistics = nullptr ///< If set, must outlive the receiver.
+        StreamStatistics* statistics = nullptr, ///< If set, must outlive the receiver.
+        AudioHandler on_audio = {}
     );
 
     MediaReceiver(const MediaReceiver&) = delete;
@@ -73,11 +79,13 @@ private:
         crypto::Key send_key,
         crypto::Key receive_key,
         FrameHandler on_frame,
-        StreamStatistics* statistics
+        StreamStatistics* statistics,
+        AudioHandler on_audio
     );
 
     void run(const std::stop_token& stop);
     void handle_video(std::span<const std::byte> payload);
+    void handle_audio(std::span<const std::byte> payload);
     void send_hello();
     void handle_input_ack(std::span<const std::byte> payload);
     /// Resends unacknowledged input if it has waited long enough; returns how long the receiver
@@ -95,6 +103,7 @@ private:
 
     crypto::DatagramOpener m_opener;
     FrameHandler m_on_frame;
+    AudioHandler m_on_audio;
     protocol::FrameReassembler m_reassembler;
     StreamStatistics* m_statistics;
     std::uint64_t m_lost_recorded = 0; ///< Reassembler totals already passed to m_statistics.

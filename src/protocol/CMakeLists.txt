@@ -4,6 +4,8 @@ add_library(viewport::protocol ALIAS viewport_protocol)
 target_sources(
     viewport_protocol
     PRIVATE
+        audio_packet.cpp
+        audio_packet.hpp
         constants.hpp
         control_messages.cpp
         control_messages.hpp

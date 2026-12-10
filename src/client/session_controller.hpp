@@ -69,6 +69,9 @@ public:
     /// Whether to keep this laptop awake while a stream is up.
     void set_keep_awake(bool enabled);
 
+    /// Whether to ask for the PC's sound (from the next connection on).
+    void set_audio(bool enabled) noexcept { m_audio_enabled = enabled; }
+
     [[nodiscard]] Stage stage() const noexcept { return m_stage; }
 
 private:
@@ -97,6 +100,7 @@ private:
     std::function<void()> m_wake;
     Stage m_stage = Stage::Idle;
     bool m_keep_awake_enabled = true;
+    bool m_audio_enabled = true;
     bool m_stream_closed = false; ///< The user closed the stream window (UI thread only).
     std::uint64_t m_generation = 0;
 

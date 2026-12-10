@@ -8,8 +8,10 @@
 // Input datagrams from the client are sequenced by an InputInbox (each event applied once, in
 // order), handed to the input handler on the receiver thread, and acknowledged at once.
 //
-// Sending (streamer thread) and receiving (receiver thread) use separate locks, so a keyframe
-// burst never delays incoming datagrams.
+// The PC's sound goes out the same way when the client asks for it (AudioStreamer).
+//
+// Sending (streamer and audio threads) and receiving (receiver thread) use separate locks, so a
+// keyframe burst never delays incoming datagrams.
 
 #pragma once
 
@@ -24,6 +26,7 @@
 
 #include "common/error.hpp"
 #include "crypto/secure_channel.hpp"
+#include "host/audio/audio_streamer.hpp"
 #include "host/video/video_streamer.hpp"
 #include "net/endpoint.hpp"
 #include "net/udp.hpp"
@@ -62,8 +65,12 @@ public:
 
     void request_keyframe() noexcept;
 
-    /// Stops video and forgets the session's keys and endpoint. On return the input handler is
-    /// not running and will not be called for this session again.
+    /// Starts sending the PC's sound in the current session, unless it already is.
+    [[nodiscard]] Status start_audio();
+    void stop_audio();
+
+    /// Stops video and sound and forgets the session's keys and endpoint. On return the input
+    /// handler is not running and will not be called for this session again.
     void end_session();
 
     [[nodiscard]] std::uint16_t port() const noexcept { return m_socket.port(); }
@@ -76,6 +83,7 @@ private:
     void register_endpoint(const net::Endpoint& from);
     void handle_input(const net::Endpoint& from, std::span<const std::byte> payload);
     void send_frame(const protocol::FrameInfo& info, std::span<const std::byte> encoded);
+    void send_audio(std::span<const std::byte> payload);
     void stop_video();
 
     net::UdpSocket m_socket;
@@ -96,6 +104,9 @@ private:
 
     std::mutex m_streamer_mutex; ///< Guards m_streamer itself (not its work).
     std::unique_ptr<VideoStreamer> m_streamer;
+
+    std::mutex m_audio_mutex; ///< Guards m_audio itself (not its work).
+    std::unique_ptr<AudioStreamer> m_audio;
 
     std::jthread m_receiver; ///< Last member: joined before the others are destroyed.
 };

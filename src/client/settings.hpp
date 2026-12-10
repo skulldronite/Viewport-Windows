@@ -13,6 +13,8 @@ namespace viewport::client {
 struct ClientSettings {
     /// Stop this laptop from sleeping while a stream is shown or being reconnected.
     bool keep_awake = true;
+    /// Play the PC's sound on this laptop.
+    bool audio = true;
 
     bool operator==(const ClientSettings&) const = default;
 };
