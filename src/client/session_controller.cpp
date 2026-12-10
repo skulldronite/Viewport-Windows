@@ -295,7 +295,7 @@ void SessionController::start_stream(const protocol::StreamStarted& stream) {
     });
     if (!player) {
         log::error("cannot play the stream: {}", player.error().describe());
-        end_session("The video stream could not be shown. Details are in the log.");
+        end_session("The video stream could not be shown: " + player.error().message());
         return;
     }
     m_player = std::move(*player);
@@ -312,7 +312,7 @@ void SessionController::attach_stream(const protocol::StreamStarted& stream) {
     if (auto attached = m_player->attach(*m_session, m_session->take_datagram_keys(), stream);
         !attached) {
         log::error("cannot play the stream: {}", attached.error().describe());
-        end_session("The video stream could not be shown. Details are in the log.");
+        end_session("The video stream could not be shown: " + attached.error().message());
         return;
     }
     m_view.show_status(

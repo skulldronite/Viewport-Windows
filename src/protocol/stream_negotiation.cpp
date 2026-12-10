@@ -1,7 +1,11 @@
 #include "protocol/stream_negotiation.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <string>
 #include <utility>
 
 #include "common/byte_io.hpp"
@@ -101,6 +105,19 @@ void write_stream_started(ByteWriter& writer, const StreamStarted& message) {
     writer.write(message.frame_rate);
     writer.write(message.bitrate_kbps);
     writer.write_bool(message.audio);
+    // u16 length, then that many UTF-8 bytes. Longer text is cut at a character boundary (not
+    // expected: the host's messages are short) rather than making the message invalid.
+    const std::string& text = message.video_problem;
+    std::size_t length = std::min(text.size(), k_max_video_problem_bytes);
+    constexpr unsigned k_continuation_mask = 0xC0U;
+    constexpr unsigned k_continuation_bits = 0x80U;
+    while (length > 0 && length < text.size()
+           && (static_cast<unsigned char>(text.at(length)) & k_continuation_mask)
+                  == k_continuation_bits) {
+        --length;
+    }
+    writer.write(static_cast<std::uint16_t>(length));
+    writer.write_bytes(std::as_bytes(std::span{text}.first(length)));
 }
 
 std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
@@ -144,18 +161,29 @@ std::optional<StreamStarted> read_stream_started(ByteReader& reader) {
     const auto frame_rate = reader.read<std::uint8_t>();
     const auto bitrate = reader.read<std::uint32_t>();
     const auto audio = reader.read_bool();
-    if (!codec || !width || !height || !frame_rate || !bitrate || !audio) {
+    const auto problem_length = reader.read<std::uint16_t>();
+    if (!codec || !width || !height || !frame_rate || !bitrate || !audio || !problem_length
+        || *problem_length > k_max_video_problem_bytes) {
+        return std::nullopt;
+    }
+    const auto problem = reader.read_bytes(*problem_length);
+    if (!problem) {
         return std::nullopt;
     }
 
-    const StreamStarted started{
+    StreamStarted started{
         .codec = *codec,
         .width = *width,
         .height = *height,
         .frame_rate = *frame_rate,
         .bitrate_kbps = *bitrate,
         .audio = *audio,
+        .video_problem = {},
     };
+    started.video_problem.resize(problem->size());
+    std::ranges::transform(*problem, started.video_problem.begin(), [](std::byte value) {
+        return static_cast<char>(value);
+    });
     const bool even = started.width % 2 == 0 && started.height % 2 == 0;
     const bool valid = even && valid_dimension(started.width) && valid_dimension(started.height)
                        && valid_frame_rate(started.frame_rate)

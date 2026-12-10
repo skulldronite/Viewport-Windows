@@ -144,7 +144,7 @@ public:
 
 private:
     Pipeline(protocol::StreamStarted stream, GpuDevice capture, std::optional<GpuDevice> other)
-        : m_stream{stream}, m_capture{std::move(capture)}, m_other{std::move(other)} {}
+        : m_stream{std::move(stream)}, m_capture{std::move(capture)}, m_other{std::move(other)} {}
 
     /// Creates capture, conversion, the bridge to another chip (if any) and the encoder.
     [[nodiscard]] Status build() {

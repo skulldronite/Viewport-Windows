@@ -78,6 +78,10 @@ public:
     void show_reconnecting(std::chrono::steady_clock::time_point deadline);
     void hide_reconnecting();
 
+    /// Shows `message` (UTF-8) in the banner over the picture, e.g. why there is no video.
+    /// Replaced by the countdown if the connection is lost; hidden with hide_reconnecting().
+    void show_message(std::string_view message);
+
 protected:
     std::optional<LRESULT> on_message(UINT message, WPARAM wparam, LPARAM lparam) override;
 

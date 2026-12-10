@@ -157,6 +157,10 @@ Status StreamPlayer::attach(
     m_receiver = std::move(*receiver);
     m_reporter = StatsReporter::start(*m_statistics, session);
     m_window->hide_reconnecting();
+    if (!stream.video_problem.empty()) {
+        log::error("the host could not start video: {}", stream.video_problem);
+        m_window->show_message("Video could not start: " + stream.video_problem);
+    }
     log::info(
         "playing {} x {} at {} fps, {}",
         stream.width,

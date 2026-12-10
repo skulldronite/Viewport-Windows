@@ -1,8 +1,10 @@
-// A small strip near the top of the stream window: "Connection lost - reconnecting (29:41 left)".
+// A strip near the top of the stream window, showing either a countdown ("Connection lost -
+// reconnecting (29:41 left)") or a message from the host ("Video could not start: ...").
 //
 // It is a pop-up owned by the stream window, so it stays above it (in full screen too) without
 // being part of its swap chain. It never takes the keyboard focus, and clicks on it fall through
-// to the stream window. The countdown updates itself once a second.
+// to the stream window. The countdown updates itself once a second; a message is word-wrapped
+// and the strip grows to fit it.
 
 #pragma once
 
@@ -13,6 +15,8 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 
 #include "common/error.hpp"
 #include "ui/window.hpp"
@@ -34,9 +38,12 @@ public:
 
     /// Shows the banner counting down to `deadline`.
     void show_until(Clock::time_point deadline);
+    /// Shows `message` (UTF-8) until hidden or replaced.
+    void show_message(std::string_view message);
     void hide();
 
-    /// Moves the banner to the top centre of the owner's client area (after it moved or resized).
+    /// Moves the banner to the top centre of the owner's client area and sizes it to its text
+    /// (after the owner moved or resized, or the text changed).
     void follow_owner();
 
 protected:
@@ -45,10 +52,12 @@ protected:
 private:
     explicit StatusBanner(HWND owner) noexcept : m_owner{owner} {}
 
+    [[nodiscard]] std::wstring current_text() const;
     void paint();
 
     HWND m_owner;
-    std::optional<Clock::time_point> m_deadline; ///< Set while shown.
+    std::optional<Clock::time_point> m_deadline; ///< Set while counting down.
+    std::wstring m_message;                      ///< Set while showing a message.
     wil::unique_hfont m_font;
 };
 

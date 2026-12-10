@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -64,6 +65,9 @@ struct StreamRequest {
     bool operator==(const StreamRequest&) const = default;
 };
 
+/// Longest StreamStarted::video_problem, in bytes.
+inline constexpr std::size_t k_max_video_problem_bytes = 600;
+
 /// Host -> client: the stream as actually configured.
 struct StreamStarted {
     static constexpr MessageType k_type = MessageType::StreamStarted;
@@ -74,6 +78,10 @@ struct StreamStarted {
     std::uint8_t frame_rate = 0;
     std::uint32_t bitrate_kbps = 0;
     bool audio = false; ///< The PC's sound is being sent (audio was asked for and could start).
+    /// Empty while video is sent. Otherwise why the host could not start it (UTF-8, at most
+    /// k_max_video_problem_bytes), for the laptop to show; the stream fields then describe the
+    /// stream it would have sent.
+    std::string video_problem;
 
     bool operator==(const StreamStarted&) const = default;
 };

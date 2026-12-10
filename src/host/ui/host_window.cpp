@@ -27,7 +27,7 @@ constexpr int k_disconnect_id = 102;
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 460;
-constexpr int k_height = 350;
+constexpr int k_height = 400;
 constexpr int k_margin = 24;
 constexpr int k_button_width = 128;
 constexpr int k_button_height = 34;
@@ -212,7 +212,7 @@ void HostWindow::create_controls() {
     m_disconnect_button = ui::create_control(
         parent, L"BUTTON", "Disconnect", BS_PUSHBUTTON | WS_TABSTOP, k_disconnect_id
     );
-    m_event = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, 0);
+    m_event = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX, 0); // wraps
 }
 
 void HostWindow::apply_fonts() {
@@ -251,7 +251,7 @@ void HostWindow::layout() const {
         scale(k_button_width),
         scale(k_button_height)
     );
-    ui::move(m_event, left, scale(310), width, scale(22));
+    ui::move(m_event, left, scale(306), width, scale(76)); // up to 4 lines
 }
 // NOLINTEND(readability-magic-numbers)
 

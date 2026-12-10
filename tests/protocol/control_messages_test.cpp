@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <span>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -116,7 +117,7 @@ TEST(ControlMessagesTest, AudioFlagMustBeZeroOrOne) {
     expect_rejected(request);
 
     auto started = encode_control_message(valid_started());
-    started.back() = std::byte{2};
+    started.at(started.size() - 3) = std::byte{2}; // the audio byte, before the u16 problem length
     expect_rejected(started);
 
     StreamStarted silent = valid_started();
@@ -124,6 +125,38 @@ TEST(ControlMessagesTest, AudioFlagMustBeZeroOrOne) {
     const auto decoded = decode_control_message(encode_control_message(silent));
     ASSERT_TRUE(decoded.has_value());
     EXPECT_FALSE(std::get<StreamStarted>(*decoded).audio);
+}
+
+TEST(ControlMessagesTest, VideoProblemTravelsWithTheStream) {
+    StreamStarted failed = valid_started();
+    failed.video_problem = "No graphics chip in this PC can encode video the laptop can play.";
+    const auto decoded = decode_control_message(encode_control_message(failed));
+    ASSERT_TRUE(decoded.has_value()) << decoded.error().describe();
+    EXPECT_EQ(std::get<StreamStarted>(*decoded), failed);
+}
+
+TEST(ControlMessagesTest, OverlongVideoProblemIsCutAtACharacterBoundary) {
+    StreamStarted failed = valid_started();
+    // "é" is two bytes in UTF-8; an odd prefix puts the limit inside one of them.
+    failed.video_problem = "x";
+    for (std::size_t index = 0; index < k_max_video_problem_bytes; ++index) {
+        failed.video_problem += "\xC3\xA9";
+    }
+    const auto decoded = decode_control_message(encode_control_message(failed));
+    ASSERT_TRUE(decoded.has_value()) << decoded.error().describe();
+    const std::string& problem = std::get<StreamStarted>(*decoded).video_problem;
+    EXPECT_EQ(problem.size(), k_max_video_problem_bytes - 1);
+    EXPECT_EQ(problem, failed.video_problem.substr(0, k_max_video_problem_bytes - 1));
+}
+
+TEST(ControlMessagesTest, RejectsVideoProblemLongerThanTheLimit) {
+    auto encoded = encode_control_message(valid_started());
+    // Claim one byte more than allowed in the u16 length at the end, and supply it.
+    constexpr std::size_t k_claimed = k_max_video_problem_bytes + 1;
+    encoded.at(encoded.size() - 2) = static_cast<std::byte>(k_claimed & 0xFFU);
+    encoded.back() = static_cast<std::byte>(k_claimed >> 8U);
+    encoded.resize(encoded.size() + k_claimed, std::byte{'x'});
+    expect_rejected(encoded);
 }
 
 TEST(ControlMessagesTest, RejectsEmptyAndTruncatedInput) {

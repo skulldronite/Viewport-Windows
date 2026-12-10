@@ -63,7 +63,7 @@ StreamWindow::create(std::string_view title, int stream_width, int stream_height
     if (auto banner = StatusBanner::create(window->handle())) {
         window->m_banner = std::move(*banner);
     } else {
-        log::warning("no reconnect banner: {}", banner.error().describe());
+        log::warning("no status banner: {}", banner.error().describe());
     }
     return window;
 }
@@ -81,6 +81,12 @@ void StreamWindow::show_reconnecting(std::chrono::steady_clock::time_point deadl
 void StreamWindow::hide_reconnecting() {
     if (m_banner) {
         m_banner->hide();
+    }
+}
+
+void StreamWindow::show_message(std::string_view message) {
+    if (m_banner) {
+        m_banner->show_message(message);
     }
 }
 

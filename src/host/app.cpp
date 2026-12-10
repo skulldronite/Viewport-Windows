@@ -87,7 +87,7 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
 }
 
 /// Starts the video the client asked for; returns the stream as configured. If it cannot start,
-/// the client is still told what it would have been (it then simply receives no picture).
+/// the client is told what it would have been and why there is no picture.
 [[nodiscard]] protocol::StreamStarted start_video(
     HostMedia& media, HostWindow& view, const protocol::StreamRequest& request, SourceSize source
 ) {
@@ -98,9 +98,11 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
     log::error("video could not start: {}", started.error().describe());
     view.show_event("Video could not start: " + started.error().message());
     constexpr EncoderSupport k_any{.h264 = true, .hevc = true};
-    return choose_stream(
+    protocol::StreamStarted stream = choose_stream(
         request, source, choose_codec(request, k_any).value_or(protocol::Codec::H264)
     );
+    stream.video_problem = started.error().message();
+    return stream;
 }
 
 /// Starts or stops sending the PC's sound as the client asked; true if it is being sent.

@@ -103,7 +103,7 @@ HostMedia::start_video(const protocol::StreamRequest& request, SourceSize source
     if (!streamer) {
         return std::unexpected{std::move(streamer.error())};
     }
-    const protocol::StreamStarted stream = (*streamer)->stream();
+    protocol::StreamStarted stream = (*streamer)->stream();
     const std::scoped_lock lock{m_streamer_mutex};
     m_streamer = std::move(*streamer);
     return stream;
