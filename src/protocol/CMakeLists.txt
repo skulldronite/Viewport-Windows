@@ -16,6 +16,8 @@ target_sources(
         input_packet.hpp
         input_sequencing.cpp
         input_sequencing.hpp
+        stream_negotiation.cpp
+        stream_negotiation.hpp
         stream_stats.cpp
         stream_stats.hpp
         video_framing.cpp

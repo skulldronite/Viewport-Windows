@@ -64,7 +64,10 @@ def _from_vswhere() -> Path | None:
 
 
 def _from_known_roots() -> Path | None:
-    """Search ``<Program Files>/Microsoft Visual Studio/<version>/<edition>``; newest toolset wins."""
+    """Search ``<Program Files>/Microsoft Visual Studio/<version>/<edition>``.
+
+    The newest toolset wins.
+    """
     installations: list[Path] = []
     for variable in ("ProgramFiles", "ProgramFiles(x86)"):
         root = os.environ.get(variable)

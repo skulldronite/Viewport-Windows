@@ -33,7 +33,7 @@ repos:
   - repo: local
     hooks:
       - id: check-limits
-        name: file length (450 lines) and line width (120 columns)
+        name: file length and line width (scripts/check_limits.py)
         language: python
         entry: python scripts/check_limits.py
         types: [text]

@@ -14,16 +14,12 @@
 #include "common/byte_io.hpp"
 #include "common/error.hpp"
 #include "protocol/constants.hpp"
+#include "protocol/stream_negotiation.hpp"
 #include "protocol/stream_stats.hpp"
 
 namespace viewport::protocol {
 
 namespace {
-
-// Bits of StreamRequest's decoder byte.
-constexpr std::uint8_t k_decodes_h264_bit = 1U << 0U;
-constexpr std::uint8_t k_decodes_hevc_bit = 1U << 1U;
-constexpr std::uint8_t k_known_decoder_bits = k_decodes_h264_bit | k_decodes_hevc_bit;
 
 template <typename T>
 using Tag = std::type_identity<T>;
@@ -36,65 +32,7 @@ static_assert(
     <= k_max_control_message_size
 );
 
-// --- Field validation -------------------------------------------------------------------------
-
-[[nodiscard]] constexpr bool valid_dimension(std::uint16_t value) noexcept {
-    return value >= k_min_stream_dimension && value <= k_max_stream_dimension;
-}
-
-[[nodiscard]] constexpr bool valid_frame_rate(std::uint8_t value) noexcept {
-    return value >= k_min_frame_rate && value <= k_max_frame_rate;
-}
-
-[[nodiscard]] constexpr bool valid_bitrate(std::uint32_t value) noexcept {
-    return value >= k_min_bitrate_kbps && value <= k_max_bitrate_kbps;
-}
-
-[[nodiscard]] constexpr bool supports(const StreamRequest& request, CodecPreference preference) {
-    switch (preference) {
-        case CodecPreference::Automatic:
-            return true;
-        case CodecPreference::H264:
-            return request.decodes_h264;
-        case CodecPreference::Hevc:
-            return request.decodes_hevc;
-    }
-    return false;
-}
-
 // --- Enum decoding (switch on the raw value, so no out-of-range enum is ever formed) ---------
-
-[[nodiscard]] std::optional<Codec> read_codec(ByteReader& reader) noexcept {
-    const auto raw = reader.read<std::uint8_t>();
-    if (!raw) {
-        return std::nullopt;
-    }
-    switch (*raw) {
-        case std::to_underlying(Codec::H264):
-            return Codec::H264;
-        case std::to_underlying(Codec::Hevc):
-            return Codec::Hevc;
-        default:
-            return std::nullopt;
-    }
-}
-
-[[nodiscard]] std::optional<CodecPreference> read_preference(ByteReader& reader) noexcept {
-    const auto raw = reader.read<std::uint8_t>();
-    if (!raw) {
-        return std::nullopt;
-    }
-    switch (*raw) {
-        case std::to_underlying(CodecPreference::Automatic):
-            return CodecPreference::Automatic;
-        case std::to_underlying(CodecPreference::H264):
-            return CodecPreference::H264;
-        case std::to_underlying(CodecPreference::Hevc):
-            return CodecPreference::Hevc;
-        default:
-            return std::nullopt;
-    }
-}
 
 [[nodiscard]] std::optional<DisconnectReason> read_reason(ByteReader& reader) noexcept {
     const auto raw = reader.read<std::uint8_t>();
@@ -118,29 +56,11 @@ static_assert(
 // --- Payload writers --------------------------------------------------------------------------
 
 void write_payload(ByteWriter& writer, const StreamRequest& message) {
-    std::uint8_t decoders = 0;
-    if (message.decodes_h264) {
-        decoders |= k_decodes_h264_bit;
-    }
-    if (message.decodes_hevc) {
-        decoders |= k_decodes_hevc_bit;
-    }
-    writer.write(std::to_underlying(message.preference));
-    writer.write(decoders);
-    writer.write(message.width);
-    writer.write(message.height);
-    writer.write(message.frame_rate);
-    writer.write(message.bitrate_kbps);
-    writer.write_bool(message.audio);
+    write_stream_request(writer, message);
 }
 
 void write_payload(ByteWriter& writer, const StreamStarted& message) {
-    writer.write(std::to_underlying(message.codec));
-    writer.write(message.width);
-    writer.write(message.height);
-    writer.write(message.frame_rate);
-    writer.write(message.bitrate_kbps);
-    writer.write_bool(message.audio);
+    write_stream_started(writer, message);
 }
 
 void write_payload(ByteWriter& /*writer*/, const KeyframeRequest& /*message*/) {}
@@ -185,65 +105,13 @@ void write_payload(ByteWriter& writer, const ClientStats& message) {
 [[nodiscard]] std::optional<StreamRequest> read_payload(
     ByteReader& reader, Tag<StreamRequest> /*tag*/
 ) {
-    const auto preference = read_preference(reader);
-    const auto decoders = reader.read<std::uint8_t>();
-    const auto width = reader.read<std::uint16_t>();
-    const auto height = reader.read<std::uint16_t>();
-    const auto frame_rate = reader.read<std::uint8_t>();
-    const auto bitrate = reader.read<std::uint32_t>();
-    const auto audio = reader.read_bool();
-    if (!preference || !decoders || !width || !height || !frame_rate || !bitrate || !audio) {
-        return std::nullopt;
-    }
-    const bool only_known_bits = (*decoders | k_known_decoder_bits) == k_known_decoder_bits;
-    if (*decoders == 0 || !only_known_bits) {
-        return std::nullopt;
-    }
-
-    const StreamRequest request{
-        .preference = *preference,
-        .decodes_h264 = (*decoders & k_decodes_h264_bit) != 0,
-        .decodes_hevc = (*decoders & k_decodes_hevc_bit) != 0,
-        .width = *width,
-        .height = *height,
-        .frame_rate = *frame_rate,
-        .bitrate_kbps = *bitrate,
-        .audio = *audio,
-    };
-    const bool valid =
-        valid_dimension(request.width) && valid_dimension(request.height)
-        && valid_frame_rate(request.frame_rate)
-        && (request.bitrate_kbps == k_automatic_bitrate || valid_bitrate(request.bitrate_kbps))
-        && supports(request, request.preference);
-    return valid ? std::optional{request} : std::nullopt;
+    return read_stream_request(reader);
 }
 
 [[nodiscard]] std::optional<StreamStarted> read_payload(
     ByteReader& reader, Tag<StreamStarted> /*tag*/
 ) {
-    const auto codec = read_codec(reader);
-    const auto width = reader.read<std::uint16_t>();
-    const auto height = reader.read<std::uint16_t>();
-    const auto frame_rate = reader.read<std::uint8_t>();
-    const auto bitrate = reader.read<std::uint32_t>();
-    const auto audio = reader.read_bool();
-    if (!codec || !width || !height || !frame_rate || !bitrate || !audio) {
-        return std::nullopt;
-    }
-
-    const StreamStarted started{
-        .codec = *codec,
-        .width = *width,
-        .height = *height,
-        .frame_rate = *frame_rate,
-        .bitrate_kbps = *bitrate,
-        .audio = *audio,
-    };
-    const bool even = started.width % 2 == 0 && started.height % 2 == 0;
-    const bool valid = even && valid_dimension(started.width) && valid_dimension(started.height)
-                       && valid_frame_rate(started.frame_rate)
-                       && valid_bitrate(started.bitrate_kbps);
-    return valid ? std::optional{started} : std::nullopt;
+    return read_stream_started(reader);
 }
 
 [[nodiscard]] std::optional<KeyframeRequest> read_payload(
