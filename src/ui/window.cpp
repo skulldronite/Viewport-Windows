@@ -41,7 +41,21 @@ Status Window::create_window(const Creation& creation) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
     window_class.hbrBackground = reinterpret_cast<HBRUSH>(static_cast<INT_PTR>(COLOR_WINDOW + 1));
     window_class.lpszClassName = class_name.c_str();
-    window_class.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    // The application icon (resource 1, see cmake/version.rc.in), at the large and small sizes
+    // Windows asks for, so the title bar and taskbar get crisp versions instead of a shrunk one.
+    const auto icon = [instance](int width_metric, int height_metric) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): LoadImage's contract.
+        return reinterpret_cast<HICON>(LoadImageW(
+            instance,
+            MAKEINTRESOURCEW(1),
+            IMAGE_ICON,
+            GetSystemMetrics(width_metric),
+            GetSystemMetrics(height_metric),
+            LR_DEFAULTCOLOR | LR_SHARED
+        ));
+    };
+    window_class.hIcon = icon(SM_CXICON, SM_CYICON);
+    window_class.hIconSm = icon(SM_CXSMICON, SM_CYSMICON);
     if (RegisterClassExW(&window_class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         return std::unexpected{last_win32_error("RegisterClassExW")};
     }
