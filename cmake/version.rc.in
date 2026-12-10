@@ -15,11 +15,11 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "@VIEWPORT_RC_DESCRIPTION@"
-            VALUE "FileVersion", "@Viewport_VERSION@"
+            VALUE "FileVersion", "@VIEWPORT_VERSION_LABEL@"
             VALUE "InternalName", "@VIEWPORT_RC_INTERNAL_NAME@"
             VALUE "OriginalFilename", "@VIEWPORT_RC_FILENAME@"
             VALUE "ProductName", "Viewport"
-            VALUE "ProductVersion", "@Viewport_VERSION@"
+            VALUE "ProductVersion", "@VIEWPORT_VERSION_LABEL@"
         END
     END
     BLOCK "VarFileInfo"

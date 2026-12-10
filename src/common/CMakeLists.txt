@@ -19,8 +19,19 @@ target_sources(
         timer_resolution.hpp
 )
 
-# Project headers are included as "common/...", "protocol/..." etc. relative to src/.
-target_include_directories(viewport_common PUBLIC "${PROJECT_SOURCE_DIR}/src")
+# The version label as constants (common/version.hpp), generated into the build tree.
+configure_file(
+    "${PROJECT_SOURCE_DIR}/cmake/version.hpp.in"
+    "${PROJECT_BINARY_DIR}/generated/common/version.hpp"
+    @ONLY
+)
+
+# Project headers are included as "common/...", "protocol/..." etc. relative to src/ (or to
+# the generated directory, for the version header).
+target_include_directories(
+    viewport_common
+    PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_BINARY_DIR}/generated"
+)
 
 target_link_libraries(
     viewport_common

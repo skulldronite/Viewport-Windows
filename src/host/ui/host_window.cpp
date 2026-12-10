@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common/error.hpp"
+#include "common/version.hpp"
 #include "crypto/pin.hpp"
 #include "net/endpoint.hpp"
 #include "ui/controls.hpp"
@@ -69,9 +70,10 @@ HostWindow::create(Actions actions, const std::vector<net::LocalAddress>& addres
     std::unique_ptr<HostWindow> window{
         new HostWindow{std::move(actions), format_addresses(addresses)}
     };
+    const std::wstring title = std::wstring{L"Viewport Host "} + std::wstring{k_version_wide};
     const Creation creation{
         .class_name = L"Viewport.HostWindow",
-        .title = L"Viewport Host",
+        .title = title,
         .style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         .ex_style = 0,
         .width_dips = k_width,

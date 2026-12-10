@@ -15,6 +15,7 @@
 #include "client/video/video_device.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
+#include "common/version.hpp"
 #include "crypto/pin.hpp"
 #include "net/endpoint.hpp"
 #include "protocol/constants.hpp"
@@ -67,9 +68,10 @@ ConnectWindow::ConnectWindow() : m_mailbox{[this] { post(k_session_event); }} {}
 Result<std::unique_ptr<ConnectWindow>> ConnectWindow::create() {
     // Private constructor, so std::make_unique cannot be used.
     std::unique_ptr<ConnectWindow> window{new ConnectWindow{}};
+    const std::wstring title = std::wstring{L"Viewport "} + std::wstring{k_version_wide};
     const Creation creation{
         .class_name = L"Viewport.ConnectWindow",
-        .title = L"Viewport",
+        .title = title,
         .style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         .ex_style = 0,
         .width_dips = k_width,

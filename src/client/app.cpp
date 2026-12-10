@@ -6,6 +6,7 @@
 
 #include "client/ui/connect_window.hpp"
 #include "common/log.hpp"
+#include "common/version.hpp"
 #include "net/winsock.hpp"
 #include "ui/controls.hpp"
 
@@ -42,7 +43,7 @@ void start_logging() {
 int run_client(int show_command) {
     ui::harden_process();
     start_logging();
-    log::info("Viewport client starting");
+    log::info("Viewport client {} starting", k_version);
 
     auto winsock = net::WinsockSession::start();
     if (!winsock) {

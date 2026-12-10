@@ -19,6 +19,7 @@
 
 #include "common/error.hpp"
 #include "common/log.hpp"
+#include "common/version.hpp"
 #include "host/broker/firewall.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/input/input_injector.hpp"
@@ -101,7 +102,7 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
 int run_broker(int show_command) {
     ui::harden_process();
     start_logging();
-    log::info("Viewport Host starting");
+    log::info("Viewport Host {} starting", k_version);
 
     const wil::unique_mutex_nothrow single_instance{
         CreateMutexW(nullptr, FALSE, L"Local\\Viewport.Host")
