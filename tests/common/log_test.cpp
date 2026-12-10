@@ -18,7 +18,8 @@
 namespace viewport {
 namespace {
 
-class LogTest : public ::testing::Test {
+/// A fresh directory per test, removed afterwards.
+class LogDirectory : public ::testing::Test {
 protected:
     void SetUp() override {
         const auto* const test = ::testing::UnitTest::GetInstance()->current_test_info();
@@ -26,7 +27,31 @@ protected:
                       / std::format("viewport-log-test-{}-{}", GetCurrentProcessId(), test->name());
         std::error_code ignored;
         std::filesystem::remove_all(m_directory, ignored);
-        log::set_minimum_level(log::Level::Debug);
+    }
+
+    void TearDown() override {
+        std::error_code ignored;
+        std::filesystem::remove_all(m_directory, ignored);
+    }
+
+    std::filesystem::path m_directory;
+};
+
+/// Tests of the log file itself: only debug builds have one.
+class LogTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        if constexpr (log::k_enabled) {
+            const auto* const test = ::testing::UnitTest::GetInstance()->current_test_info();
+            m_directory =
+                std::filesystem::temp_directory_path()
+                / std::format("viewport-log-test-{}-{}", GetCurrentProcessId(), test->name());
+            std::error_code ignored;
+            std::filesystem::remove_all(m_directory, ignored);
+            log::set_minimum_level(log::Level::Debug);
+        } else {
+            GTEST_SKIP() << "release builds write no log";
+        }
     }
 
     void TearDown() override {
@@ -99,7 +124,20 @@ TEST_F(LogTest, ReplacesControlCharactersSoLinesCannotBeForged) {
     EXPECT_NE(contents.find("evil  INJECTED 1"), std::string::npos) << contents;
 }
 
-TEST_F(LogTest, RejectsFileStemsWithPathCharacters) {
+using LogFileTest = LogDirectory;
+
+TEST_F(LogFileTest, ReleaseBuildsCreateNoLogAtAll) {
+    if constexpr (log::k_enabled) {
+        GTEST_SKIP() << "debug builds log";
+    } else {
+        ASSERT_TRUE(log::start_file_logging(m_directory, L"unit").has_value());
+        log::error("anything {}", 1);
+        log::stop_file_logging();
+        EXPECT_FALSE(std::filesystem::exists(m_directory)); // not even the directory
+    }
+}
+
+TEST_F(LogFileTest, RejectsFileStemsWithPathCharacters) {
     for (const std::wstring_view stem : {L"", L"..\\escape", L"a/b", L"c:d"}) {
         const auto status = log::start_file_logging(m_directory, stem);
         ASSERT_FALSE(status.has_value());

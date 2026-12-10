@@ -89,7 +89,52 @@ public:
             || stem.find_first_of(k_invalid_stem_characters) != std::wstring_view::npos) {
             return make_unexpected(ErrorKind::InvalidArgument, "invalid log file name");
         }
+        if constexpr (k_enabled) {
+            return open(directory, stem);
+        } else {
+            return {}; // release builds never create a log
+        }
+    }
 
+    void stop() noexcept {
+        try {
+            const std::scoped_lock lock{m_mutex};
+            m_file.reset();
+        } catch (const std::exception& failure) {
+            // Locking only fails if the mutex is broken; the handle is then closed at exit.
+            report_logging_failure(failure);
+        }
+    }
+
+    void set_minimum(Level level) noexcept { m_minimum.store(level, std::memory_order_relaxed); }
+
+    [[nodiscard]] bool enabled(Level level) const noexcept {
+        return level >= m_minimum.load(std::memory_order_relaxed);
+    }
+
+    void write(Level level, std::string_view message) noexcept {
+        if constexpr (k_enabled) {
+            if (!enabled(level)) {
+                return;
+            }
+            try {
+                const std::string line = format_line(level, message);
+                if (IsDebuggerPresent() != FALSE) {
+                    if (const auto wide = to_wide(line)) {
+                        OutputDebugStringW(wide->c_str());
+                    }
+                }
+                write_to_file(line);
+            } catch (const std::exception& failure) {
+                // Logging must never take the process down.
+                report_logging_failure(failure);
+            }
+        }
+    }
+
+private:
+    /// Opens "<directory>\<stem>.log" for appending (debug builds only).
+    Status open(const std::filesystem::path& directory, std::wstring_view stem) {
         std::error_code directory_error;
         std::filesystem::create_directories(directory, directory_error);
         if (directory_error) {
@@ -119,41 +164,6 @@ public:
         return {};
     }
 
-    void stop() noexcept {
-        try {
-            const std::scoped_lock lock{m_mutex};
-            m_file.reset();
-        } catch (const std::exception& failure) {
-            // Locking only fails if the mutex is broken; the handle is then closed at exit.
-            report_logging_failure(failure);
-        }
-    }
-
-    void set_minimum(Level level) noexcept { m_minimum.store(level, std::memory_order_relaxed); }
-
-    [[nodiscard]] bool enabled(Level level) const noexcept {
-        return level >= m_minimum.load(std::memory_order_relaxed);
-    }
-
-    void write(Level level, std::string_view message) noexcept {
-        if (!enabled(level)) {
-            return;
-        }
-        try {
-            const std::string line = format_line(level, message);
-            if (IsDebuggerPresent() != FALSE) {
-                if (const auto wide = to_wide(line)) {
-                    OutputDebugStringW(wide->c_str());
-                }
-            }
-            write_to_file(line);
-        } catch (const std::exception& failure) {
-            // Logging must never take the process down.
-            report_logging_failure(failure);
-        }
-    }
-
-private:
     void write_to_file(std::string_view line) {
         const auto length = static_cast<DWORD>(std::min<std::size_t>(line.size(), MAXDWORD));
         const std::scoped_lock lock{m_mutex};

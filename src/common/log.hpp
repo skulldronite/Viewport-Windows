@@ -1,9 +1,14 @@
-// Process-wide, thread-safe logging.
+// Process-wide, thread-safe logging, in DEBUG builds only.
 //
-// Lines go to "<directory>\<file stem>.log" once start_file_logging() succeeds, and to an
-// attached debugger at all times. Logging never throws and never terminates the process.
-// Control characters in messages are replaced, so peer-supplied text cannot forge log lines.
-// Never log secrets (PINs, keys, clipboard contents).
+// Release builds never log: no file is created and nothing reaches a debugger, because a log
+// names the machines, addresses and connection attempts of a session (the user's decision,
+// 2026-12-10). k_enabled is false there and every call below does nothing; messages are not
+// even formatted.
+//
+// In debug builds, lines go to "<directory>\<file stem>.log" once start_file_logging()
+// succeeds, and to an attached debugger at all times. Logging never throws and never
+// terminates the process. Control characters in messages are replaced, so peer-supplied text
+// cannot forge log lines. Never log secrets (PINs, keys, clipboard contents).
 
 #pragma once
 
@@ -18,6 +23,13 @@
 
 namespace viewport::log {
 
+/// Whether this build logs at all (set by CMake: debug builds only; off if unset).
+#if defined(VIEWPORT_LOGGING) && VIEWPORT_LOGGING
+inline constexpr bool k_enabled = true;
+#else
+inline constexpr bool k_enabled = false;
+#endif
+
 enum class Level : std::uint8_t {
     Debug,
     Info,
@@ -30,6 +42,7 @@ inline constexpr std::uintmax_t k_rotation_size = 4ULL * 1024 * 1024;
 
 /// Opens (creating if needed) "<directory>\<file_stem>.log" for appending. The stem must be a
 /// plain file name without path separators. Several processes may append to the same file.
+/// Without k_enabled it only checks the stem and creates nothing.
 [[nodiscard]] Status
 start_file_logging(const std::filesystem::path& directory, std::wstring_view file_stem);
 
@@ -49,14 +62,20 @@ void set_minimum_level(Level level) noexcept;
 void write(Level level, std::string_view message) noexcept;
 
 template <typename... Args>
-void write_formatted(Level level, std::format_string<Args...> format, Args&&... args) noexcept {
-    if (!is_enabled(level)) {
-        return;
-    }
-    try {
-        write(level, std::format(format, std::forward<Args>(args)...));
-    } catch (const std::exception&) {
-        write(level, "<log message could not be formatted>");
+void write_formatted(
+    [[maybe_unused]] Level level,
+    [[maybe_unused]] std::format_string<Args...> format,
+    [[maybe_unused]] Args&&... args
+) noexcept {
+    if constexpr (k_enabled) {
+        if (!is_enabled(level)) {
+            return;
+        }
+        try {
+            write(level, std::format(format, std::forward<Args>(args)...));
+        } catch (const std::exception&) {
+            write(level, "<log message could not be formatted>");
+        }
     }
 }
 

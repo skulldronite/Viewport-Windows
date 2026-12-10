@@ -33,6 +33,9 @@ target_include_directories(
     PUBLIC "${PROJECT_SOURCE_DIR}/src" "${PROJECT_BINARY_DIR}/generated"
 )
 
+# Logging exists in debug builds only (common/log.hpp): release builds write no log at all.
+target_compile_definitions(viewport_common PUBLIC "VIEWPORT_LOGGING=$<IF:$<CONFIG:Debug>,1,0>")
+
 target_link_libraries(
     viewport_common
     PUBLIC viewport::options WIL::WIL avrt winmm
