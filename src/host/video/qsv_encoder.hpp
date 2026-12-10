@@ -23,8 +23,9 @@ namespace viewport::host {
 
 class QsvEncoder final : public VideoEncoder {
 public:
-    /// The codecs Quick Sync offers (none without Intel's runtime).
-    [[nodiscard]] static EncoderSupport probe();
+    /// The codecs Quick Sync offers (none without Intel's runtime), with the runtime's version
+    /// and the reasons for any refusal.
+    [[nodiscard]] static EncoderProbe probe();
 
     /// `input` must be an NV12 texture on `gpu`'s device of the settings' size.
     [[nodiscard]] static Result<std::unique_ptr<QsvEncoder>>

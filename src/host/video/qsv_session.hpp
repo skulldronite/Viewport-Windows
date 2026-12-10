@@ -7,6 +7,7 @@
 
 #include <array>
 #include <memory>
+#include <string>
 #include <type_traits>
 #include <utility>
 
@@ -14,6 +15,9 @@
 #include "host/video/video_encoder.hpp"
 
 namespace viewport::host {
+
+/// "Quick Sync error -3 (unsupported)": a status code with its name, for logs and errors.
+[[nodiscard]] std::string describe_status(mfxStatus status);
 
 /// Releases a oneVPL loader.
 struct LoaderDeleter {
@@ -34,6 +38,9 @@ public:
     ~VplSession() { MFXClose(m_session); }
 
     [[nodiscard]] mfxSession get() const noexcept { return m_session; }
+
+    /// "Quick Sync runtime: Media SDK, API 1.35" (or "oneVPL, API 2.9"), for the log.
+    [[nodiscard]] std::string runtime_description() const;
 
 private:
     VplSession(UniqueLoader loader, mfxSession session) noexcept

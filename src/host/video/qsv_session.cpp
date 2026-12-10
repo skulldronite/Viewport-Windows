@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include "common/error.hpp"
@@ -26,7 +29,50 @@ constexpr std::uint32_t k_largest_field = 0xFFFF; // oneVPL rate fields are 16-b
     return static_cast<mfxU16>((value + step - 1) / step * step);
 }
 
+[[nodiscard]] constexpr std::string_view status_name(mfxStatus status) noexcept {
+    switch (status) {
+        case MFX_ERR_NONE:
+            return "no error";
+        case MFX_ERR_UNKNOWN:
+            return "unknown error";
+        case MFX_ERR_NULL_PTR:
+            return "null pointer";
+        case MFX_ERR_UNSUPPORTED:
+            return "unsupported";
+        case MFX_ERR_MEMORY_ALLOC:
+            return "out of memory";
+        case MFX_ERR_NOT_INITIALIZED:
+            return "not initialised";
+        case MFX_ERR_NOT_FOUND:
+            return "not found";
+        case MFX_ERR_DEVICE_LOST:
+            return "device lost";
+        case MFX_ERR_INCOMPATIBLE_VIDEO_PARAM:
+            return "incompatible video parameters";
+        case MFX_ERR_INVALID_VIDEO_PARAM:
+            return "invalid video parameters";
+        case MFX_ERR_UNDEFINED_BEHAVIOR:
+            return "undefined behaviour";
+        case MFX_ERR_DEVICE_FAILED:
+            return "device failed";
+        case MFX_ERR_NOT_IMPLEMENTED:
+            return "not implemented";
+        case MFX_WRN_PARTIAL_ACCELERATION:
+            return "software only";
+        case MFX_WRN_INCOMPATIBLE_VIDEO_PARAM:
+            return "adjusted video parameters";
+        default:
+            return "";
+    }
+}
+
 } // namespace
+
+std::string describe_status(mfxStatus status) {
+    const std::string_view name = status_name(status);
+    return name.empty() ? std::format("Quick Sync status {}", static_cast<int>(status))
+                        : std::format("Quick Sync status {}: {}", static_cast<int>(status), name);
+}
 
 Result<std::unique_ptr<VplSession>> VplSession::open() {
     UniqueLoader loader{MFXLoad()};
@@ -40,12 +86,31 @@ Result<std::unique_ptr<VplSession>> VplSession::open() {
         return make_unexpected(ErrorKind::Unsupported, "Intel's encoder runtime is unusable");
     }
     mfxSession session = nullptr;
-    if (MFXCreateSession(loader.get(), 0, &session) != MFX_ERR_NONE || session == nullptr) {
+    if (const mfxStatus status = MFXCreateSession(loader.get(), 0, &session);
+        status != MFX_ERR_NONE || session == nullptr) {
         return make_unexpected(
-            ErrorKind::Unsupported, "No Intel graphics chip with Quick Sync was found"
+            ErrorKind::Unsupported,
+            std::format(
+                "No Intel graphics chip with a Quick Sync runtime was found ({})",
+                describe_status(status)
+            )
         );
     }
     return std::unique_ptr<VplSession>{new VplSession{std::move(loader), session}};
+}
+
+std::string VplSession::runtime_description() const {
+    mfxVersion version{};
+    if (MFXQueryVersion(m_session, &version) != MFX_ERR_NONE) {
+        return "Quick Sync runtime of unknown version";
+    }
+    // API 1.x runtimes are the Media SDK of chips up to 11th generation; 2.x is oneVPL.
+    return std::format(
+        "Quick Sync runtime: {}, API {}.{}",
+        version.Major < 2 ? "Media SDK" : "oneVPL",
+        version.Major,
+        version.Minor
+    );
 }
 
 bool VplSession::require(mfxLoader loader, const char* property, mfxU32 value) {

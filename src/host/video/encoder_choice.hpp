@@ -22,8 +22,9 @@
 
 namespace viewport::host {
 
-/// The codecs the encoder of `gpu`'s vendor offers on it (none for unknown vendors).
-[[nodiscard]] EncoderSupport probe_encoder(const GpuDevice& gpu);
+/// The codecs the encoder of `gpu`'s vendor offers on it (none for unknown vendors), with the
+/// reasons for what it refused.
+[[nodiscard]] EncoderProbe probe_encoder(const GpuDevice& gpu);
 
 /// Creates the vendor's encoder on `gpu`, reading `input` (an NV12 texture on gpu's device).
 [[nodiscard]] Result<std::unique_ptr<VideoEncoder>>

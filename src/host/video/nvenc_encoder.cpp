@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <memory>
 #include <span>
 #include <utility>
@@ -92,7 +93,7 @@ NvencEncoder::NvencEncoder(
 )
     : m_library{std::move(library)}, m_settings{settings} {}
 
-EncoderSupport NvencEncoder::probe(const NvencLibrary& library, const GpuDevice& gpu) {
+EncoderProbe NvencEncoder::probe(const NvencLibrary& library, const GpuDevice& gpu) {
     const auto& api = library.api();
     NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS params{};
     params.version = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER;
@@ -100,10 +101,15 @@ EncoderSupport NvencEncoder::probe(const NvencLibrary& library, const GpuDevice&
     params.device = gpu.device.get();
     params.apiVersion = NVENCAPI_VERSION;
     void* session = nullptr;
-    if (api.nvEncOpenEncodeSessionEx(&params, &session) != NV_ENC_SUCCESS) {
-        return {};
+    EncoderProbe probe;
+    if (const NVENCSTATUS status = api.nvEncOpenEncodeSessionEx(&params, &session);
+        status != NV_ENC_SUCCESS) {
+        probe.note(
+            std::format("NVENC session refused (NVENC status {})", static_cast<int>(status))
+        );
+        return probe;
     }
-    EncoderSupport support;
+    EncoderSupport& support = probe.support;
     std::uint32_t count = 0;
     if (api.nvEncGetEncodeGUIDCount(session, &count) == NV_ENC_SUCCESS && count > 0) {
         std::vector<GUID> codecs(count);
@@ -116,7 +122,7 @@ EncoderSupport NvencEncoder::probe(const NvencLibrary& library, const GpuDevice&
         }
     }
     api.nvEncDestroyEncoder(session);
-    return support;
+    return probe;
 }
 
 Result<std::unique_ptr<NvencEncoder>> NvencEncoder::create(

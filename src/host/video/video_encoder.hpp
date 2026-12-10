@@ -19,10 +19,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include "common/error.hpp"
+#include "host/broker/stream_config.hpp"
 #include "protocol/control_messages.hpp"
 
 namespace viewport::host {
@@ -48,6 +50,20 @@ struct EncoderSettings {
 
     [[nodiscard]] constexpr bool valid() const noexcept {
         return width != 0 && height != 0 && frame_rate != 0 && bitrate_kbps != 0;
+    }
+};
+
+/// What a chip's encoder can produce, and why it refused the rest (for the host log: an
+/// encoder that fails on a user's PC must say why without a debugger).
+struct EncoderProbe {
+    EncoderSupport support;
+    std::string notes; ///< Runtime details and refusal reasons, "; "-separated; may be empty.
+
+    void note(std::string_view text) {
+        if (!notes.empty()) {
+            notes += "; ";
+        }
+        notes += text;
     }
 };
 

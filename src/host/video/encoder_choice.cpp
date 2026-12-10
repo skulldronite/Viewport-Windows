@@ -2,6 +2,7 @@
 
 #include <d3d11.h>
 
+#include <format>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,20 +33,39 @@ namespace {
     return "no usable encoder";
 }
 
-/// The encoder support of `gpu`, logged once per probe.
-[[nodiscard]] EncoderSupport probe_and_log(const GpuDevice& gpu) {
-    const EncoderSupport support = probe_encoder(gpu);
-    log::info("{}: {}", gpu.adapter_name, describe(support));
-    return support;
+/// Probes `gpu`'s encoder and logs the result with the reasons for any refusal. A chip that
+/// offers nothing `pick` accepts adds itself to `refusals`, for the error if no chip suits.
+[[nodiscard]] std::optional<protocol::Codec>
+probe_and_pick(const GpuDevice& gpu, const CodecPicker& pick, std::string& refusals) {
+    const EncoderProbe probe = probe_encoder(gpu);
+    if (probe.notes.empty()) {
+        log::info("{}: {}", gpu.adapter_name, describe(probe.support));
+    } else {
+        log::info("{}: {} ({})", gpu.adapter_name, describe(probe.support), probe.notes);
+    }
+    auto codec = pick(probe.support);
+    if (!codec) {
+        refusals += std::format(
+            " {}: {}.",
+            gpu.adapter_name,
+            probe.notes.empty() ? std::string{"no codec the laptop can play"} : probe.notes
+        );
+    }
+    return codec;
 }
 
 } // namespace
 
-EncoderSupport probe_encoder(const GpuDevice& gpu) {
+EncoderProbe probe_encoder(const GpuDevice& gpu) {
     switch (gpu.vendor) {
         case GpuVendor::Nvidia: {
             const auto library = NvencLibrary::load();
-            return library ? NvencEncoder::probe(**library, gpu) : EncoderSupport{};
+            if (!library) {
+                EncoderProbe probe;
+                probe.note(library.error().message());
+                return probe;
+            }
+            return NvencEncoder::probe(**library, gpu);
         }
         case GpuVendor::Amd:
             return AmfEncoder::probe(gpu);
@@ -54,7 +74,9 @@ EncoderSupport probe_encoder(const GpuDevice& gpu) {
         case GpuVendor::Other:
             break;
     }
-    return {};
+    EncoderProbe probe;
+    probe.note("Viewport has no encoder for this chip's maker");
+    return probe;
 }
 
 Result<std::unique_ptr<VideoEncoder>>
@@ -83,7 +105,8 @@ create_encoder(const GpuDevice& gpu, const EncoderSettings& settings, ID3D11Text
 }
 
 Result<EncoderRoute> find_route(const GpuDevice& capture, const CodecPicker& pick) {
-    if (const auto codec = pick(probe_and_log(capture))) {
+    std::string refusals;
+    if (const auto codec = probe_and_pick(capture, pick, refusals)) {
         return EncoderRoute{.codec = *codec, .other = std::nullopt};
     }
     for (const auto& adapter : other_hardware_adapters(capture.luid)) {
@@ -92,7 +115,7 @@ Result<EncoderRoute> find_route(const GpuDevice& capture, const CodecPicker& pic
             log::warning("could not open another chip: {}", other.error().describe());
             continue;
         }
-        if (const auto codec = pick(probe_and_log(*other))) {
+        if (const auto codec = probe_and_pick(*other, pick, refusals)) {
             log::info(
                 "encoding on {} (copied over from {})", other->adapter_name, capture.adapter_name
             );
@@ -101,7 +124,7 @@ Result<EncoderRoute> find_route(const GpuDevice& capture, const CodecPicker& pic
     }
     return make_unexpected(
         ErrorKind::Unsupported,
-        "No graphics chip in this PC can encode video in a format the laptop can decode."
+        "No graphics chip in this PC can encode video the laptop can play." + refusals
     );
 }
 

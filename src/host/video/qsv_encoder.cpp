@@ -41,18 +41,16 @@ constexpr int k_busy_retries = 200;
 constexpr std::size_t k_surfaces = 2;
 
 [[nodiscard]] Error vpl_error(std::string_view what, mfxStatus status) {
-    return Error{
-        ErrorKind::Internal,
-        std::format("{} failed (Quick Sync error {})", what, static_cast<int>(status))
-    };
+    return Error{ErrorKind::Internal, std::format("{} failed ({})", what, describe_status(status))};
 }
 
-/// Whether the runtime accepts `settings` (MFX_WRN_* means: with small adjustments).
-[[nodiscard]] bool accepts(mfxSession session, const EncoderSettings& settings) {
+/// The runtime's verdict on `settings`: MFX_ERR_NONE or MFX_WRN_* (accepted, perhaps with small
+/// adjustments), or the error that refuses them. The answer must carry the same extension
+/// buffers as the question; the Media SDK runtimes of older chips refuse anything else.
+[[nodiscard]] mfxStatus query(mfxSession session, const EncoderSettings& settings) {
     QsvParameters wanted{settings};
-    mfxVideoParam answer{};
-    answer.mfx.CodecId = wanted.video.mfx.CodecId;
-    return MFXVideoENCODE_Query(session, &wanted.video, &answer) >= MFX_ERR_NONE;
+    QsvParameters answer{settings};
+    return MFXVideoENCODE_Query(session, &wanted.video, &answer.video);
 }
 
 } // namespace
@@ -84,24 +82,31 @@ struct QsvEncoder::State {
     }
 };
 
-EncoderSupport QsvEncoder::probe() {
+EncoderProbe QsvEncoder::probe() {
+    EncoderProbe probe;
     const auto session = VplSession::open();
     if (!session) {
-        return {};
+        probe.note(session.error().message());
+        return probe;
     }
-    constexpr EncoderSettings k_typical{
-        .codec = protocol::Codec::H264,
-        .width = 1920,
-        .height = 1080,
-        .frame_rate = 60,
-        .bitrate_kbps = 20'000,
-    };
-    EncoderSettings hevc = k_typical;
-    hevc.codec = protocol::Codec::Hevc;
-    return EncoderSupport{
-        .h264 = accepts((*session)->get(), k_typical),
-        .hevc = accepts((*session)->get(), hevc),
-    };
+    probe.note((*session)->runtime_description());
+    for (const auto codec : {protocol::Codec::H264, protocol::Codec::Hevc}) {
+        const EncoderSettings typical{
+            .codec = codec,
+            .width = 1920,
+            .height = 1080,
+            .frame_rate = 60,
+            .bitrate_kbps = 20'000,
+        };
+        const mfxStatus status = query((*session)->get(), typical);
+        // Partial acceleration would mean encoding on the processor: far too slow to stream.
+        if (status >= MFX_ERR_NONE && status != MFX_WRN_PARTIAL_ACCELERATION) {
+            (codec == protocol::Codec::Hevc ? probe.support.hevc : probe.support.h264) = true;
+        } else {
+            probe.note(std::format("{} refused ({})", codec_name(codec), describe_status(status)));
+        }
+    }
+    return probe;
 }
 
 QsvEncoder::QsvEncoder(const EncoderSettings& settings, std::unique_ptr<State> state) noexcept

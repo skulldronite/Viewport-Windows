@@ -86,10 +86,20 @@ TEST(EncoderChoiceTest, VendorsAreRecognisedByPciId) {
     EXPECT_EQ(vendor_of(0x1414), GpuVendor::Other); // Microsoft's software renderer
 }
 
+TEST(EncoderChoiceTest, ProbeNotesAreJoinedForTheLog) {
+    EncoderProbe probe;
+    probe.note("Quick Sync runtime: Media SDK, API 1.19");
+    probe.note("HEVC refused (Quick Sync status -3: unsupported)");
+    EXPECT_EQ(
+        probe.notes,
+        "Quick Sync runtime: Media SDK, API 1.19; HEVC refused (Quick Sync status -3: unsupported)"
+    );
+}
+
 TEST(EncoderChoiceTest, ThePrimaryChipEncodesThroughTheCommonInterface) {
     const auto gpu = create_device_for_primary_output();
     ASSERT_TRUE(gpu.has_value()) << gpu.error().describe();
-    const EncoderSupport support = probe_encoder(*gpu);
+    const EncoderSupport support = probe_encoder(*gpu).support;
     if (!support.any()) {
         GTEST_SKIP() << gpu->adapter_name << " has no supported encoder";
     }
@@ -107,7 +117,7 @@ TEST(EncoderChoiceTest, ThePrimaryChipEncodesThroughTheCommonInterface) {
 TEST(EncoderChoiceTest, ThePrimaryChipKeepsTheWorkWhenItHasTheCodec) {
     const auto gpu = create_device_for_primary_output();
     ASSERT_TRUE(gpu.has_value()) << gpu.error().describe();
-    const EncoderSupport support = probe_encoder(*gpu);
+    const EncoderSupport support = probe_encoder(*gpu).support;
     if (!support.h264) {
         GTEST_SKIP() << "the primary chip cannot encode H.264; other chips stay untouched";
     }
@@ -126,8 +136,8 @@ TEST(EncoderChoiceTest, AmdEncoderOnRequest) {
     const auto gpu = create_device_for_primary_output();
     ASSERT_TRUE(gpu.has_value());
     ASSERT_EQ(gpu->vendor, GpuVendor::Amd) << "the primary monitor must be on the AMD chip";
-    const EncoderSupport support = AmfEncoder::probe(*gpu);
-    ASSERT_TRUE(support.h264);
+    const EncoderProbe probe = AmfEncoder::probe(*gpu);
+    ASSERT_TRUE(probe.support.h264) << probe.notes;
     const auto picture = grey_picture(*gpu);
     auto encoder = AmfEncoder::create(*gpu, settings_for(protocol::Codec::H264), *picture);
     ASSERT_TRUE(encoder.has_value()) << encoder.error().describe();
@@ -141,8 +151,8 @@ TEST(EncoderChoiceTest, IntelEncoderOnRequest) {
     const auto gpu = create_device_for_primary_output();
     ASSERT_TRUE(gpu.has_value());
     ASSERT_EQ(gpu->vendor, GpuVendor::Intel) << "the primary monitor must be on the Intel chip";
-    const EncoderSupport support = QsvEncoder::probe();
-    ASSERT_TRUE(support.h264);
+    const EncoderProbe probe = QsvEncoder::probe();
+    ASSERT_TRUE(probe.support.h264) << probe.notes;
     const auto picture = grey_picture(*gpu);
     auto encoder = QsvEncoder::create(*gpu, settings_for(protocol::Codec::H264), *picture);
     ASSERT_TRUE(encoder.has_value()) << encoder.error().describe();

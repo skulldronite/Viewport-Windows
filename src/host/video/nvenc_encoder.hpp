@@ -23,8 +23,9 @@ namespace viewport::host {
 
 class NvencEncoder final : public VideoEncoder {
 public:
-    /// The codecs NVENC offers on `gpu` (none if it cannot open a session there).
-    [[nodiscard]] static EncoderSupport probe(const NvencLibrary& library, const GpuDevice& gpu);
+    /// The codecs NVENC offers on `gpu` (none if it cannot open a session there), with the
+    /// reason when it offers none.
+    [[nodiscard]] static EncoderProbe probe(const NvencLibrary& library, const GpuDevice& gpu);
 
     [[nodiscard]] static Result<std::unique_ptr<NvencEncoder>> create(
         std::shared_ptr<const NvencLibrary> library,

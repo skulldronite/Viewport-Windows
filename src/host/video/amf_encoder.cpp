@@ -223,27 +223,38 @@ struct AmfEncoder::State {
     }
 };
 
-EncoderSupport AmfEncoder::probe(const GpuDevice& gpu) {
+EncoderProbe AmfEncoder::probe(const GpuDevice& gpu) {
+    EncoderProbe probe;
     auto runtime = AmfRuntime::load();
     if (!runtime) {
-        return {};
+        probe.note(runtime.error().message());
+        return probe;
     }
     amf::AMFContextPtr context;
-    if ((*runtime)->factory().CreateContext(&context) != AMF_OK
-        || context->InitDX11(gpu.device.get()) != AMF_OK) {
-        return {};
+    AMF_RESULT result = (*runtime)->factory().CreateContext(&context);
+    if (result == AMF_OK) {
+        result = context->InitDX11(gpu.device.get());
     }
-    EncoderSupport support;
+    if (result != AMF_OK) {
+        probe.note(amf_error("Opening AMF on this chip", result).message());
+        return probe;
+    }
     for (const auto codec : {protocol::Codec::H264, protocol::Codec::Hevc}) {
         amf::AMFComponentPtr encoder;
-        if ((*runtime)->factory().CreateComponent(context, component_id(codec), &encoder)
-            == AMF_OK) {
-            (codec == protocol::Codec::Hevc ? support.hevc : support.h264) = true;
+        result = (*runtime)->factory().CreateComponent(context, component_id(codec), &encoder);
+        if (result == AMF_OK) {
+            (codec == protocol::Codec::Hevc ? probe.support.hevc : probe.support.h264) = true;
             encoder->Terminate();
+        } else {
+            probe.note(
+                std::format(
+                    "{} refused (AMF error {})", codec_name(codec), static_cast<int>(result)
+                )
+            );
         }
     }
     context->Terminate();
-    return support;
+    return probe;
 }
 
 AmfEncoder::AmfEncoder(const EncoderSettings& settings, std::unique_ptr<State> state) noexcept

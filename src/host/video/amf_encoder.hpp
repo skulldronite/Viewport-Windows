@@ -21,8 +21,8 @@ namespace viewport::host {
 
 class AmfEncoder final : public VideoEncoder {
 public:
-    /// The codecs AMF offers on `gpu` (none without AMD's runtime).
-    [[nodiscard]] static EncoderSupport probe(const GpuDevice& gpu);
+    /// The codecs AMF offers on `gpu` (none without AMD's runtime), with refusal reasons.
+    [[nodiscard]] static EncoderProbe probe(const GpuDevice& gpu);
 
     [[nodiscard]] static Result<std::unique_ptr<AmfEncoder>>
     create(const GpuDevice& gpu, const EncoderSettings& settings, ID3D11Texture2D& input);
