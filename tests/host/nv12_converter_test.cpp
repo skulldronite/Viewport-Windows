@@ -13,10 +13,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "host/broker/stream_config.hpp"
 #include "host/video/gpu_device.hpp"
+#include "host/video/rotation.hpp"
 
 namespace viewport::host {
 namespace {
@@ -35,8 +37,7 @@ struct Nv12Sample {
 };
 
 [[nodiscard]] wil::com_ptr_nothrow<ID3D11Texture2D>
-solid_texture(ID3D11Device& device, SourceSize size, Bgra colour) {
-    const std::vector<Bgra> pixels(std::size_t{size.width} * size.height, colour);
+texture_from(ID3D11Device& device, SourceSize size, const std::vector<Bgra>& pixels) {
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = size.width;
     desc.Height = size.height;
@@ -56,8 +57,17 @@ solid_texture(ID3D11Device& device, SourceSize size, Bgra colour) {
     return texture;
 }
 
-/// Reads the Y, Cb and Cr values at the centre of the converted frame.
-[[nodiscard]] Nv12Sample read_centre(const GpuDevice& gpu, ID3D11Texture2D& nv12, SourceSize size) {
+[[nodiscard]] wil::com_ptr_nothrow<ID3D11Texture2D>
+solid_texture(ID3D11Device& device, SourceSize size, Bgra colour) {
+    return texture_from(
+        device, size, std::vector<Bgra>(std::size_t{size.width} * size.height, colour)
+    );
+}
+
+/// Reads the Y, Cb and Cr values at pixel (x, y) of the converted frame.
+[[nodiscard]] Nv12Sample read_at(
+    const GpuDevice& gpu, ID3D11Texture2D& nv12, SourceSize size, std::size_t x, std::size_t y
+) {
     D3D11_TEXTURE2D_DESC desc{};
     nv12.GetDesc(&desc);
     desc.Usage = D3D11_USAGE_STAGING;
@@ -75,8 +85,6 @@ solid_texture(ID3D11Device& device, SourceSize size, Bgra colour) {
         static_cast<const std::uint8_t*>(mapped.pData), pitch * size.height * 3 / 2
     };
     const std::vector<std::uint8_t> bytes(mapped_bytes.begin(), mapped_bytes.end());
-    const std::size_t x = size.width / 2U;
-    const std::size_t y = size.height / 2U;
     const std::size_t chroma = (pitch * size.height) + (pitch * (y / 2)) + ((x / 2) * 2);
     const Nv12Sample sample{
         .y = bytes.at((y * pitch) + x),
@@ -85,6 +93,10 @@ solid_texture(ID3D11Device& device, SourceSize size, Bgra colour) {
     };
     gpu.context->Unmap(staging.get(), 0);
     return sample;
+}
+
+[[nodiscard]] Nv12Sample read_centre(const GpuDevice& gpu, ID3D11Texture2D& nv12, SourceSize size) {
+    return read_at(gpu, nv12, size, size.width / 2U, size.height / 2U);
 }
 
 class Nv12ConverterTest : public ::testing::TestWithParam<SourceSize> {
@@ -139,6 +151,96 @@ TEST(Nv12ConverterCreateTest, RejectsOddTargetDimensions) {
     }
     EXPECT_FALSE(
         Nv12Converter::create(*gpu, {.width = 64, .height = 32}, {.width = 47, .height = 24})
+    );
+}
+
+// --- Turned sources (rotated monitors, sideways panels) -------------------------------------
+
+/// Quadrants of a test image, top-left, top-right, bottom-left, bottom-right.
+enum class Quadrant : std::uint8_t {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+};
+using enum Quadrant;
+
+/// A distinct grey per quadrant, and the limited-range luma each converts to.
+constexpr std::array<std::uint8_t, 4> k_quadrant_grey{0, 255, 128, 64};
+constexpr std::array<int, 4> k_quadrant_luma{16, 235, 126, 71};
+
+[[nodiscard]] std::vector<Bgra> quadrant_image(SourceSize size) {
+    std::vector<Bgra> pixels;
+    pixels.reserve(std::size_t{size.width} * size.height);
+    for (std::uint16_t y = 0; y < size.height; ++y) {
+        for (std::uint16_t x = 0; x < size.width; ++x) {
+            const bool right = x >= size.width / 2;
+            const bool bottom = y >= size.height / 2;
+            const std::uint8_t grey = k_quadrant_grey.at((bottom ? 2U : 0U) + (right ? 1U : 0U));
+            pixels.push_back(Bgra{.b = grey, .g = grey, .r = grey});
+        }
+    }
+    return pixels;
+}
+
+/// Converts a 64x32 desktop, delivered as a quadrant image turned by `rotation`, into an
+/// upright `target` frame and checks which image quadrant ends up in each output quadrant
+/// (`expected`, in Quadrant order).
+void expect_quadrants(
+    Rotation rotation,
+    std::array<Quadrant, 4> expected,
+    SourceSize target = {.width = 64, .height = 32}
+) {
+    auto gpu = create_device_for_primary_output();
+    if (!gpu) {
+        GTEST_SKIP() << "no graphics adapter";
+    }
+    const SourceSize image = image_size({.width = 64, .height = 32}, rotation);
+    auto converter = Nv12Converter::create(*gpu, image, target, rotation);
+    ASSERT_TRUE(converter.has_value());
+    const auto source = texture_from(*gpu->device, image, quadrant_image(image));
+    ASSERT_TRUE(converter->convert(*source).has_value());
+
+    const std::size_t left = target.width / 4U;
+    const std::size_t right = left * 3U;
+    const std::size_t top = target.height / 4U;
+    const std::size_t bottom = top * 3U;
+    const auto centres = std::to_array<std::array<std::size_t, 2>>({
+        {left, top},
+        {right, top},
+        {left, bottom},
+        {right, bottom},
+    });
+    for (std::size_t quadrant = 0; quadrant < centres.size(); ++quadrant) {
+        const auto [x, y] = centres.at(quadrant);
+        const Nv12Sample sample = read_at(*gpu, *converter->output(), target, x, y);
+        const auto from = std::to_underlying(expected.at(quadrant));
+        EXPECT_NEAR(sample.y, k_quadrant_luma.at(from), 1) << "output quadrant " << quadrant;
+    }
+}
+
+TEST(Nv12ConverterRotationTest, UnturnedImageStaysAsItIs) {
+    expect_quadrants(Rotation::None, {TopLeft, TopRight, BottomLeft, BottomRight});
+}
+
+TEST(Nv12ConverterRotationTest, QuarterTurnImageIsTurnedUpright) {
+    // Desktop pixel (x, y) of width W sits at image pixel (y, W - x).
+    expect_quadrants(Rotation::Rotate90, {BottomLeft, TopLeft, BottomRight, TopRight});
+}
+
+TEST(Nv12ConverterRotationTest, HalfTurnImageIsTurnedUpright) {
+    expect_quadrants(Rotation::Rotate180, {BottomRight, BottomLeft, TopRight, TopLeft});
+}
+
+TEST(Nv12ConverterRotationTest, ThreeQuarterTurnImageIsTurnedUpright) {
+    expect_quadrants(Rotation::Rotate270, {TopRight, BottomRight, TopLeft, BottomLeft});
+}
+
+TEST(Nv12ConverterRotationTest, QuarterTurnImageIsScaledUpright) {
+    expect_quadrants(
+        Rotation::Rotate90,
+        {BottomLeft, TopLeft, BottomRight, TopRight},
+        {.width = 32, .height = 16}
     );
 }
 

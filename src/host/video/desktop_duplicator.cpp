@@ -10,12 +10,14 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <format>
 #include <utility>
 
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "host/video/gpu_device.hpp"
 #include "host/video/pointer_shape.hpp"
+#include "host/video/rotation.hpp"
 
 namespace viewport::host {
 
@@ -60,14 +62,25 @@ Result<DesktopDuplicator> DesktopDuplicator::create(const GpuDevice& gpu) {
     }
     DXGI_OUTDUPL_DESC description{};
     (*duplication)->GetDesc(&description);
-    if (description.Rotation != DXGI_MODE_ROTATION_IDENTITY
-        && description.Rotation != DXGI_MODE_ROTATION_UNSPECIFIED) {
-        log::warning("the captured monitor is rotated; the stream will appear rotated");
+    DXGI_OUTPUT_DESC output{};
+    if (const HRESULT result = gpu.output->GetDesc(&output); FAILED(result)) {
+        return std::unexpected{hresult_error("Reading the monitor's layout", result)};
     }
+    // The desktop as Windows lays it out; the image arrives in the panel's own orientation.
+    const SourceSize desktop{
+        .width = static_cast<std::uint16_t>(
+            output.DesktopCoordinates.right - output.DesktopCoordinates.left
+        ),
+        .height = static_cast<std::uint16_t>(
+            output.DesktopCoordinates.bottom - output.DesktopCoordinates.top
+        ),
+    };
+    const Rotation rotation = rotation_of(description.Rotation);
+    const SourceSize image = image_size(desktop, rotation);
 
     D3D11_TEXTURE2D_DESC texture{};
-    texture.Width = description.ModeDesc.Width;
-    texture.Height = description.ModeDesc.Height;
+    texture.Width = image.width;
+    texture.Height = image.height;
     texture.MipLevels = 1;
     texture.ArraySize = 1;
     texture.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -83,11 +96,20 @@ Result<DesktopDuplicator> DesktopDuplicator::create(const GpuDevice& gpu) {
     }
     duplicator.m_context = gpu.context;
     duplicator.m_duplication = std::move(*duplication);
-    duplicator.m_size = SourceSize{
-        .width = static_cast<std::uint16_t>(texture.Width),
-        .height = static_cast<std::uint16_t>(texture.Height),
-    };
-    log::info("capturing {}x{}", texture.Width, texture.Height);
+    duplicator.m_size = image;
+    duplicator.m_rotation = rotation;
+    if (rotation == Rotation::None) {
+        log::info("capturing {}x{}", desktop.width, desktop.height);
+    } else {
+        log::info(
+            "capturing {}x{} (the panel is turned {} degrees: {}x{} images)",
+            desktop.width,
+            desktop.height,
+            degrees(rotation),
+            image.width,
+            image.height
+        );
+    }
     return duplicator;
 }
 
@@ -111,13 +133,40 @@ Result<bool> DesktopDuplicator::acquire(std::chrono::milliseconds timeout) {
 
     // LastPresentTime is zero when only the mouse pointer changed: no new image to copy.
     const bool image_changed = info.LastPresentTime.QuadPart != 0;
+    Status copied;
     if (image_changed) {
-        if (const auto texture = resource.try_query<ID3D11Texture2D>()) {
-            m_context->CopyResource(m_image.get(), texture.get());
-        }
+        copied = copy_image(resource.get());
     }
     m_duplication->ReleaseFrame();
+    if (!copied) {
+        return std::unexpected{std::move(copied.error())};
+    }
     return image_changed;
+}
+
+Status DesktopDuplicator::copy_image(IDXGIResource* resource) {
+    const auto texture = wil::try_com_query_nothrow<ID3D11Texture2D>(resource);
+    if (!texture) {
+        return make_unexpected(ErrorKind::Internal, "the desktop image is not a texture");
+    }
+    // CopyResource silently does nothing between textures of different sizes, which would
+    // leave the stream black: start again with the size Windows now delivers.
+    D3D11_TEXTURE2D_DESC delivered{};
+    texture->GetDesc(&delivered);
+    if (delivered.Width != m_size.width || delivered.Height != m_size.height) {
+        return make_unexpected(
+            ErrorKind::Closed,
+            std::format(
+                "the desktop image is {}x{}, expected {}x{}",
+                delivered.Width,
+                delivered.Height,
+                m_size.width,
+                m_size.height
+            )
+        );
+    }
+    m_context->CopyResource(m_image.get(), texture.get());
+    return {};
 }
 
 void DesktopDuplicator::collect_pointer(const DXGI_OUTDUPL_FRAME_INFO& info) {

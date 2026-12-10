@@ -24,9 +24,12 @@ namespace viewport::host {
 
 namespace {
 
+/// Mirrors the Sampling cbuffer in shaders/nv12_common.hlsli.
 struct alignas(16) SamplingConstants {
     std::array<float, 2> tap_offset{};
-    std::array<float, 2> padding{};
+    std::array<float, 2> origin{};
+    std::array<float, 2> axis_u{};
+    std::array<float, 2> axis_v{};
 };
 
 /// Taps per axis in the sampling pattern (2 x 2).
@@ -52,8 +55,9 @@ template <typename Interface, typename Create>
 
 } // namespace
 
-Result<Nv12Converter>
-Nv12Converter::create(const GpuDevice& gpu, SourceSize source, SourceSize target) {
+Result<Nv12Converter> Nv12Converter::create(
+    const GpuDevice& gpu, SourceSize source, SourceSize target, Rotation rotation
+) {
     if (target.width % 2 != 0 || target.height % 2 != 0 || target.width == 0
         || target.height == 0) {
         return make_unexpected(ErrorKind::InvalidArgument, "NV12 output needs even dimensions");
@@ -64,6 +68,7 @@ Nv12Converter::create(const GpuDevice& gpu, SourceSize source, SourceSize target
     converter.m_context = gpu.context;
     converter.m_source = source;
     converter.m_target = target;
+    converter.m_rotation = rotation;
 
     if (auto status = converter.create_shaders(device); !status) {
         return std::unexpected{std::move(status.error())};
@@ -192,25 +197,32 @@ Status Nv12Converter::convert(ID3D11Texture2D& source) {
     const std::array buffers{m_constants.get()};
     context.PSSetConstantBuffers(0, 1, buffers.data());
 
+    // Scale factors along the output's axes, measured on the upright desktop.
+    const SourceSize desktop = desktop_size(m_source, m_rotation);
+    const float ratio_x = static_cast<float>(desktop.width) / static_cast<float>(m_target.width);
+    const float ratio_y = static_cast<float>(desktop.height) / static_cast<float>(m_target.height);
+    // The taps step along the source's own axes; on a quarter turn its x runs along the
+    // output's y.
+    const bool swapped = swaps_axes(m_rotation);
+    const float ratio_source_x = swapped ? ratio_y : ratio_x;
+    const float ratio_source_y = swapped ? ratio_x : ratio_y;
     const auto source_width = static_cast<float>(m_source.width);
     const auto source_height = static_cast<float>(m_source.height);
-    const float ratio_x = source_width / static_cast<float>(m_target.width);
-    const float ratio_y = source_height / static_cast<float>(m_target.height);
 
     // Luma: one output pixel covers `ratio` source texels. Chroma: one value covers twice that.
     draw_pass(
         m_luma_target.get(),
         m_luma_shader.get(),
-        tap_offset(ratio_x, source_width),
-        tap_offset(ratio_y, source_height),
+        tap_offset(ratio_source_x, source_width),
+        tap_offset(ratio_source_y, source_height),
         m_target.width,
         m_target.height
     );
     draw_pass(
         m_chroma_target.get(),
         m_chroma_shader.get(),
-        tap_offset(k_chroma_subsampling * ratio_x, source_width),
-        tap_offset(k_chroma_subsampling * ratio_y, source_height),
+        tap_offset(k_chroma_subsampling * ratio_source_x, source_width),
+        tap_offset(k_chroma_subsampling * ratio_source_y, source_height),
         m_target.width / 2U,
         m_target.height / 2U
     );
@@ -230,7 +242,13 @@ void Nv12Converter::draw_pass(
     UINT width,
     UINT height
 ) {
-    const SamplingConstants constants{.tap_offset = {tap_offset_x, tap_offset_y}, .padding = {}};
+    const UvMapping mapping = uv_mapping(m_rotation);
+    const SamplingConstants constants{
+        .tap_offset = {tap_offset_x, tap_offset_y},
+        .origin = mapping.origin,
+        .axis_u = mapping.axis_u,
+        .axis_v = mapping.axis_v,
+    };
     m_context->UpdateSubresource(m_constants.get(), 0, nullptr, &constants, 0, 0);
     const D3D11_VIEWPORT viewport{
         .TopLeftX = 0.0F,

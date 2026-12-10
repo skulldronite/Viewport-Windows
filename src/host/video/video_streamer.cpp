@@ -153,7 +153,8 @@ private:
             return std::unexpected{std::move(duplicator.error())};
         }
         const SourceSize target{.width = m_stream.width, .height = m_stream.height};
-        auto converter = Nv12Converter::create(m_capture, duplicator->size(), target);
+        auto converter =
+            Nv12Converter::create(m_capture, duplicator->size(), target, duplicator->rotation());
         if (!converter) {
             return std::unexpected{std::move(converter.error())};
         }

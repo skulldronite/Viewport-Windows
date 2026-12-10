@@ -5,10 +5,15 @@ Texture2D<float4> source_image : register(t0);
 SamplerState linear_clamp : register(s0);
 
 cbuffer Sampling : register(b0) {
-    // Offset (in UV units) of the four bilinear taps from the output pixel's centre. Chosen so
-    // the taps together cover the source area the output pixel represents (box filter).
+    // Offset (in source UV units, along the source's own axes) of the four bilinear taps from
+    // the output pixel's centre. Chosen so the taps together cover the source area the output
+    // pixel represents (box filter).
     float2 tap_offset;
-    float2 padding;
+    // Where an output position lies in the source (the source may be turned, see
+    // host/video/rotation.hpp): source_uv = origin + uv.x * axis_u + uv.y * axis_v.
+    float2 origin;
+    float2 axis_u;
+    float2 axis_v;
 };
 
 struct PixelInput {
@@ -17,10 +22,12 @@ struct PixelInput {
 };
 
 float3 sample_area(float2 uv) {
-    float3 sum = source_image.Sample(linear_clamp, uv + float2(-tap_offset.x, -tap_offset.y)).rgb;
-    sum += source_image.Sample(linear_clamp, uv + float2(tap_offset.x, -tap_offset.y)).rgb;
-    sum += source_image.Sample(linear_clamp, uv + float2(-tap_offset.x, tap_offset.y)).rgb;
-    sum += source_image.Sample(linear_clamp, uv + float2(tap_offset.x, tap_offset.y)).rgb;
+    const float2 centre = origin + uv.x * axis_u + uv.y * axis_v;
+    const float2 d = tap_offset;
+    float3 sum = source_image.Sample(linear_clamp, centre + float2(-d.x, -d.y)).rgb;
+    sum += source_image.Sample(linear_clamp, centre + float2(d.x, -d.y)).rgb;
+    sum += source_image.Sample(linear_clamp, centre + float2(-d.x, d.y)).rgb;
+    sum += source_image.Sample(linear_clamp, centre + float2(d.x, d.y)).rgb;
     return sum * 0.25;
 }
 

@@ -3,7 +3,8 @@
 // Two pixel-shader passes write straight into the planes of one NV12 texture (an R8 view for luma,
 // an R8G8 view for chroma), so the image never leaves video memory. Scaling uses area averaging
 // (four bilinear taps covering each output pixel's footprint): sharp text when shrinking 1440p to
-// 1080p, an exact copy at 1:1. Colour is BT.709 limited range.
+// 1080p, an exact copy at 1:1. Colour is BT.709 limited range. A turned source (see
+// host/video/rotation.hpp) is turned back on the way, so the output is always upright.
 
 #pragma once
 
@@ -14,16 +15,19 @@
 #include "common/error.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/video/gpu_device.hpp"
+#include "host/video/rotation.hpp"
 
 namespace viewport::host {
 
 class Nv12Converter {
 public:
-    /// `target` must have even dimensions (NV12 halves chroma in both directions).
+    /// `source` is the size of the images convert() receives; `rotation` how the desktop is
+    /// turned relative to them; `target` the upright output size, with even dimensions (NV12
+    /// halves chroma in both directions).
     [[nodiscard]] static Result<Nv12Converter>
-    create(const GpuDevice& gpu, SourceSize source, SourceSize target);
+    create(const GpuDevice& gpu, SourceSize source, SourceSize target, Rotation rotation = {});
 
-    /// Renders `source` (BGRA, source-sized, shader-readable) into output().
+    /// Renders `source` (BGRA, source-sized, shader-readable) into output(), upright.
     [[nodiscard]] Status convert(ID3D11Texture2D& source);
 
     /// The NV12 frame (target-sized), ready for the encoder.
@@ -63,6 +67,7 @@ private:
 
     SourceSize m_source;
     SourceSize m_target;
+    Rotation m_rotation = Rotation::None;
 };
 
 } // namespace viewport::host

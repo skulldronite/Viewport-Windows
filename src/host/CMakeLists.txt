@@ -72,6 +72,7 @@ target_sources(
         video/qsv_encoder.hpp
         video/qsv_session.cpp
         video/qsv_session.hpp
+        video/rotation.hpp
         video/send_statistics.cpp
         video/send_statistics.hpp
         video/video_encoder.hpp
