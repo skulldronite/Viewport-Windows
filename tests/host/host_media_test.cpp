@@ -14,6 +14,7 @@
 
 #include "crypto/secure_channel.hpp"
 #include "crypto/sodium.hpp"
+#include "host/broker/stream_config.hpp"
 #include "host/video/nvenc_library.hpp"
 #include "net/endpoint.hpp"
 #include "net/udp.hpp"
@@ -75,15 +76,19 @@ TEST(HostMediaTest, StreamsEncryptedVideoOnlyToTheAuthenticatedClient) {
     (*media)->begin_session(
         net::Ipv4Address::loopback(), crypto::Key{host_to_client}, crypto::Key{client_to_host}
     );
-    const protocol::StreamStarted stream{
-        .codec = protocol::Codec::Hevc,
+    const protocol::StreamRequest request{
+        .preference = protocol::CodecPreference::Hevc,
+        .decodes_h264 = true,
+        .decodes_hevc = true,
         .width = 1280,
         .height = 720,
         .frame_rate = 60,
         .bitrate_kbps = 10'000,
     };
-    const auto started = (*media)->start_video(stream);
+    constexpr SourceSize k_desktop{.width = 2560, .height = 1440};
+    const auto started = (*media)->start_video(request, k_desktop);
     ASSERT_TRUE(started.has_value()) << started.error().describe();
+    EXPECT_EQ(started->bitrate_kbps, 10'000U);
 
     const auto client = net::UdpSocket::bind(net::BindScope::LoopbackOnly, 0);
     ASSERT_TRUE(client.has_value());

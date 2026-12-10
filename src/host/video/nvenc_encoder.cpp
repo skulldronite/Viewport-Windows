@@ -4,6 +4,7 @@
 
 #include <ffnvcodec/nvEncodeAPI.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -13,8 +14,10 @@
 
 #include "common/error.hpp"
 #include "common/log.hpp"
+#include "host/broker/stream_config.hpp"
 #include "host/video/gpu_device.hpp"
 #include "host/video/nvenc_library.hpp"
+#include "host/video/video_encoder.hpp"
 #include "protocol/control_messages.hpp"
 
 namespace viewport::host {
@@ -89,14 +92,40 @@ NvencEncoder::NvencEncoder(
 )
     : m_library{std::move(library)}, m_settings{settings} {}
 
+EncoderSupport NvencEncoder::probe(const NvencLibrary& library, const GpuDevice& gpu) {
+    const auto& api = library.api();
+    NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS params{};
+    params.version = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER;
+    params.deviceType = NV_ENC_DEVICE_TYPE_DIRECTX;
+    params.device = gpu.device.get();
+    params.apiVersion = NVENCAPI_VERSION;
+    void* session = nullptr;
+    if (api.nvEncOpenEncodeSessionEx(&params, &session) != NV_ENC_SUCCESS) {
+        return {};
+    }
+    EncoderSupport support;
+    std::uint32_t count = 0;
+    if (api.nvEncGetEncodeGUIDCount(session, &count) == NV_ENC_SUCCESS && count > 0) {
+        std::vector<GUID> codecs(count);
+        std::uint32_t listed = 0;
+        if (api.nvEncGetEncodeGUIDs(session, codecs.data(), count, &listed) == NV_ENC_SUCCESS) {
+            for (const GUID& codec : std::span{codecs}.first(std::min(listed, count))) {
+                support.h264 = support.h264 || codec == NV_ENC_CODEC_H264_GUID;
+                support.hevc = support.hevc || codec == NV_ENC_CODEC_HEVC_GUID;
+            }
+        }
+    }
+    api.nvEncDestroyEncoder(session);
+    return support;
+}
+
 Result<std::unique_ptr<NvencEncoder>> NvencEncoder::create(
     std::shared_ptr<const NvencLibrary> library,
     const GpuDevice& gpu,
     const EncoderSettings& settings,
     ID3D11Texture2D& input
 ) {
-    if (settings.width == 0 || settings.height == 0 || settings.frame_rate == 0
-        || settings.bitrate_kbps == 0) {
+    if (!settings.valid()) {
         return make_unexpected(ErrorKind::InvalidArgument, "invalid encoder settings");
     }
     // Private constructor, so std::make_unique cannot be used.
@@ -111,8 +140,8 @@ Result<std::unique_ptr<NvencEncoder>> NvencEncoder::create(
         return std::unexpected{std::move(status.error())};
     }
     log::info(
-        "encoder ready: {} {}x{} at {} fps, {} kbps",
-        settings.codec == protocol::Codec::Hevc ? "HEVC" : "H.264",
+        "encoder ready: NVENC {} {}x{} at {} fps, {} kbps",
+        codec_name(settings.codec),
         settings.width,
         settings.height,
         settings.frame_rate,

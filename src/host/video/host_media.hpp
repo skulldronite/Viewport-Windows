@@ -60,8 +60,10 @@ public:
     void
     begin_session(const net::Ipv4Address& client, crypto::Key send_key, crypto::Key receive_key);
 
-    /// Starts, or restarts with new settings, the video stream of the current session.
-    [[nodiscard]] Status start_video(const protocol::StreamStarted& stream);
+    /// Starts, or restarts with new settings, the video stream of the current session: what
+    /// `request` asks for, from a desktop of `source` size. Returns the stream as configured.
+    [[nodiscard]] Result<protocol::StreamStarted>
+    start_video(const protocol::StreamRequest& request, SourceSize source);
 
     void request_keyframe() noexcept;
 

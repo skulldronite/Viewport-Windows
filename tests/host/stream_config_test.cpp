@@ -23,38 +23,43 @@ namespace {
 }
 
 TEST(StreamConfigTest, QhdDesktopFitsAFullHdLaptopExactly) {
-    const auto stream =
-        choose_stream(request_for(1920, 1080), SourceSize{.width = 2560, .height = 1440});
+    const auto stream = choose_stream(
+        request_for(1920, 1080), SourceSize{.width = 2560, .height = 1440}, protocol::Codec::Hevc
+    );
     EXPECT_EQ(stream.width, 1920);
     EXPECT_EQ(stream.height, 1080);
 }
 
 TEST(StreamConfigTest, NeverUpscalesASmallerSource) {
-    const auto stream =
-        choose_stream(request_for(2560, 1440), SourceSize{.width = 1366, .height = 768});
+    const auto stream = choose_stream(
+        request_for(2560, 1440), SourceSize{.width = 1366, .height = 768}, protocol::Codec::Hevc
+    );
     EXPECT_EQ(stream.width, 1366);
     EXPECT_EQ(stream.height, 768);
 }
 
 TEST(StreamConfigTest, KeepsTheAspectRatioOfAWiderSource) {
     // 3440x1440 ultrawide into 1920x1080: width-limited, 1920 x 803.7 -> even 802.
-    const auto stream =
-        choose_stream(request_for(1920, 1080), SourceSize{.width = 3440, .height = 1440});
+    const auto stream = choose_stream(
+        request_for(1920, 1080), SourceSize{.width = 3440, .height = 1440}, protocol::Codec::Hevc
+    );
     EXPECT_EQ(stream.width, 1920);
     EXPECT_EQ(stream.height, 802);
 }
 
 TEST(StreamConfigTest, KeepsTheAspectRatioOfATallerSource) {
     // 1920x1200 (16:10) into 1920x1080: height-limited, 1728 x 1080.
-    const auto stream =
-        choose_stream(request_for(1920, 1080), SourceSize{.width = 1920, .height = 1200});
+    const auto stream = choose_stream(
+        request_for(1920, 1080), SourceSize{.width = 1920, .height = 1200}, protocol::Codec::Hevc
+    );
     EXPECT_EQ(stream.width, 1728);
     EXPECT_EQ(stream.height, 1080);
 }
 
 TEST(StreamConfigTest, DimensionsAreAlwaysEven) {
-    const auto stream =
-        choose_stream(request_for(1001, 1001), SourceSize{.width = 1001, .height = 999});
+    const auto stream = choose_stream(
+        request_for(1001, 1001), SourceSize{.width = 1001, .height = 999}, protocol::Codec::Hevc
+    );
     EXPECT_EQ(stream.width % 2, 0);
     EXPECT_EQ(stream.height % 2, 0);
 }
@@ -62,50 +67,66 @@ TEST(StreamConfigTest, DimensionsAreAlwaysEven) {
 TEST(StreamConfigTest, FrameRateIsCappedAtSixty) {
     auto request = request_for(1920, 1080);
     request.frame_rate = 144;
-    EXPECT_EQ(choose_stream(request, SourceSize{.width = 2560, .height = 1440}).frame_rate, 60);
+    EXPECT_EQ(
+        choose_stream(request, SourceSize{.width = 2560, .height = 1440}, protocol::Codec::Hevc)
+            .frame_rate,
+        60
+    );
     request.frame_rate = 30;
-    EXPECT_EQ(choose_stream(request, SourceSize{.width = 2560, .height = 1440}).frame_rate, 30);
+    EXPECT_EQ(
+        choose_stream(request, SourceSize{.width = 2560, .height = 1440}, protocol::Codec::Hevc)
+            .frame_rate,
+        30
+    );
 }
 
 TEST(StreamConfigTest, CodecFollowsPreferenceAndCapability) {
+    constexpr EncoderSupport k_both{.h264 = true, .hevc = true};
     auto request = request_for(1920, 1080);
-    EXPECT_EQ(
-        choose_stream(request, SourceSize{.width = 2560, .height = 1440}).codec,
-        protocol::Codec::Hevc
-    );
+    EXPECT_EQ(choose_codec(request, k_both), protocol::Codec::Hevc);
 
     request.decodes_hevc = false;
-    EXPECT_EQ(
-        choose_stream(request, SourceSize{.width = 2560, .height = 1440}).codec,
-        protocol::Codec::H264
-    );
+    EXPECT_EQ(choose_codec(request, k_both), protocol::Codec::H264);
 
     request.decodes_hevc = true;
     request.preference = protocol::CodecPreference::H264;
-    EXPECT_EQ(
-        choose_stream(request, SourceSize{.width = 2560, .height = 1440}).codec,
-        protocol::Codec::H264
-    );
+    EXPECT_EQ(choose_codec(request, k_both), protocol::Codec::H264);
+}
+
+TEST(StreamConfigTest, CodecIsOneBothSidesSupport) {
+    auto request = request_for(1920, 1080);
+    // An encoder without HEVC (Intel HD 4000/4400): H.264 even though the laptop prefers HEVC.
+    EXPECT_EQ(choose_codec(request, EncoderSupport{.h264 = true}), protocol::Codec::H264);
+    request.preference = protocol::CodecPreference::Hevc;
+    EXPECT_EQ(choose_codec(request, EncoderSupport{.h264 = true}), protocol::Codec::H264);
+    // Nothing in common.
+    request.decodes_h264 = false;
+    EXPECT_FALSE(choose_codec(request, EncoderSupport{.h264 = true}).has_value());
+    EXPECT_FALSE(choose_codec(request_for(1920, 1080), EncoderSupport{}).has_value());
 }
 
 TEST(StreamConfigTest, AFixedBitrateIsPassedThrough) {
     auto request = request_for(1920, 1080);
     request.bitrate_kbps = 45'000;
     EXPECT_EQ(
-        choose_stream(request, SourceSize{.width = 2560, .height = 1440}).bitrate_kbps, 45'000U
+        choose_stream(request, SourceSize{.width = 2560, .height = 1440}, protocol::Codec::Hevc)
+            .bitrate_kbps,
+        45'000U
     );
 }
 
 TEST(StreamConfigTest, AutomaticBitrateFollowsTheChosenStream) {
     auto thinkpad = request_for(1920, 1080);
     thinkpad.bitrate_kbps = protocol::k_automatic_bitrate;
-    const auto hevc = choose_stream(thinkpad, SourceSize{.width = 2560, .height = 1440});
+    const auto hevc =
+        choose_stream(thinkpad, SourceSize{.width = 2560, .height = 1440}, protocol::Codec::Hevc);
     EXPECT_EQ(hevc.bitrate_kbps, 29'800U); // HEVC 1920 x 1080 at 60 fps
 
     auto dell = request_for(1366, 768);
     dell.decodes_hevc = false;
     dell.bitrate_kbps = protocol::k_automatic_bitrate;
-    const auto h264 = choose_stream(dell, SourceSize{.width = 2560, .height = 1440});
+    const auto h264 =
+        choose_stream(dell, SourceSize{.width = 2560, .height = 1440}, protocol::Codec::H264);
     EXPECT_EQ(h264.width, 1364); // 16:9 of a 1366 x 768 screen, even
     EXPECT_EQ(h264.bitrate_kbps, 11'300U);
 }

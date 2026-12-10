@@ -12,6 +12,7 @@
 #include <span>
 #include <vector>
 
+#include "host/broker/stream_config.hpp"
 #include "host/video/nvenc_library.hpp"
 #include "protocol/control_messages.hpp"
 #include "protocol/video_framing.hpp"
@@ -55,17 +56,25 @@ TEST(VideoStreamerTest, StreamsTheDesktopStartingWithAKeyframe) {
     if (!NvencLibrary::load()) {
         GTEST_SKIP() << "no NVIDIA encoder";
     }
-    const protocol::StreamStarted stream{
-        .codec = protocol::Codec::Hevc,
+    const protocol::StreamRequest request{
+        .preference = protocol::CodecPreference::Hevc,
+        .decodes_h264 = true,
+        .decodes_hevc = true,
         .width = 1280,
         .height = 720,
         .frame_rate = 60,
         .bitrate_kbps = 10'000,
     };
+    constexpr SourceSize k_desktop{.width = 2560, .height = 1440};
     FrameLog log;
-    auto streamer =
-        VideoStreamer::start(stream, [&log](const auto& info, auto data) { log.add(info, data); });
+    auto streamer = VideoStreamer::start(request, k_desktop, [&log](const auto& info, auto data) {
+        log.add(info, data);
+    });
     ASSERT_TRUE(streamer.has_value()) << streamer.error().describe();
+    // The NVIDIA chip offers HEVC, so the client's preference is met; 2560 x 1440 fits 1280 x 720.
+    EXPECT_EQ((*streamer)->stream().codec, protocol::Codec::Hevc);
+    EXPECT_EQ((*streamer)->stream().width, 1280);
+    EXPECT_EQ((*streamer)->stream().height, 720);
 
     ASSERT_TRUE(log.wait_for(1, 3s));
     const auto first = log.frames().front();

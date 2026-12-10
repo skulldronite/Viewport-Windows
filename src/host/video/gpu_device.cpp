@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "common/error.hpp"
 #include "common/log.hpp"
@@ -22,15 +23,7 @@
 
 namespace viewport::host {
 
-namespace {
-
-struct OutputOnAdapter {
-    wil::com_ptr_nothrow<IDXGIAdapter1> adapter;
-    wil::com_ptr_nothrow<IDXGIOutput1> output;
-};
-
-/// Finds the adapter output showing the primary monitor.
-[[nodiscard]] Result<OutputOnAdapter> find_primary_output() {
+Result<PrimaryOutput> find_primary_output() {
     wil::com_ptr_nothrow<IDXGIFactory1> factory;
     if (const HRESULT result = CreateDXGIFactory1(IID_PPV_ARGS(factory.put())); FAILED(result)) {
         return std::unexpected{hresult_error("CreateDXGIFactory1", result)};
@@ -49,7 +42,13 @@ struct OutputOnAdapter {
                 if (!output1) {
                     return make_unexpected(ErrorKind::Unsupported, "DXGI 1.2 is not available");
                 }
-                return OutputOnAdapter{.adapter = std::move(adapter), .output = std::move(output1)};
+                DXGI_ADAPTER_DESC1 adapter_description{};
+                (void)adapter->GetDesc1(&adapter_description);
+                return PrimaryOutput{
+                    .adapter = std::move(adapter),
+                    .output = std::move(output1),
+                    .luid = adapter_description.AdapterLuid,
+                };
             }
         }
     }
@@ -57,6 +56,8 @@ struct OutputOnAdapter {
         ErrorKind::Unsupported, "No graphics adapter drives the primary monitor."
     );
 }
+
+namespace {
 
 [[nodiscard]] std::string adapter_name(IDXGIAdapter1& adapter) {
     DXGI_ADAPTER_DESC1 description{};
@@ -76,13 +77,44 @@ Result<GpuDevice> create_device_for_primary_output() {
     if (!found) {
         return std::unexpected{std::move(found.error())};
     }
+    auto gpu = create_device_on(*found->adapter);
+    if (!gpu) {
+        return std::unexpected{std::move(gpu.error())};
+    }
+    gpu->output = std::move(found->output);
+    log::info("capturing on {}", gpu->adapter_name);
+    return gpu;
+}
 
+std::vector<wil::com_ptr_nothrow<IDXGIAdapter1>> other_hardware_adapters(const LUID& excluded) {
+    std::vector<wil::com_ptr_nothrow<IDXGIAdapter1>> adapters;
+    wil::com_ptr_nothrow<IDXGIFactory1> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.put())))) {
+        return adapters;
+    }
+    for (UINT index = 0;; ++index) {
+        wil::com_ptr_nothrow<IDXGIAdapter1> adapter;
+        if (factory->EnumAdapters1(index, adapter.put()) != S_OK) {
+            break;
+        }
+        DXGI_ADAPTER_DESC1 description{};
+        if (FAILED(adapter->GetDesc1(&description))
+            || (description.Flags & static_cast<UINT>(DXGI_ADAPTER_FLAG_SOFTWARE)) != 0
+            || same_luid(description.AdapterLuid, excluded)) {
+            continue;
+        }
+        adapters.push_back(std::move(adapter));
+    }
+    return adapters;
+}
+
+Result<GpuDevice> create_device_on(IDXGIAdapter1& adapter) {
     constexpr std::array k_levels{D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
     // D3D_DRIVER_TYPE_UNKNOWN is required when an explicit adapter is given.
     constexpr UINT k_flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     GpuDevice gpu;
     const HRESULT result = D3D11CreateDevice(
-        found->adapter.get(),
+        &adapter,
         D3D_DRIVER_TYPE_UNKNOWN,
         nullptr,
         k_flags,
@@ -96,9 +128,12 @@ Result<GpuDevice> create_device_for_primary_output() {
     if (FAILED(result)) {
         return std::unexpected{hresult_error("D3D11CreateDevice", result)};
     }
-    gpu.output = std::move(found->output);
-    gpu.adapter_name = adapter_name(*found->adapter);
-    log::info("capturing on {}", gpu.adapter_name);
+    DXGI_ADAPTER_DESC1 description{};
+    if (SUCCEEDED(adapter.GetDesc1(&description))) {
+        gpu.vendor = vendor_of(description.VendorId);
+        gpu.luid = description.AdapterLuid;
+    }
+    gpu.adapter_name = adapter_name(adapter);
     return gpu;
 }
 

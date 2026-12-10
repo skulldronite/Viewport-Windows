@@ -86,6 +86,23 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
     }
 }
 
+/// Starts the video the client asked for; returns the stream as configured. If it cannot start,
+/// the client is still told what it would have been (it then simply receives no picture).
+[[nodiscard]] protocol::StreamStarted start_video(
+    HostMedia& media, HostWindow& view, const protocol::StreamRequest& request, SourceSize source
+) {
+    auto started = media.start_video(request, source);
+    if (started) {
+        return *started;
+    }
+    log::error("video could not start: {}", started.error().describe());
+    view.show_event("Video could not start: " + started.error().message());
+    constexpr EncoderSupport k_any{.h264 = true, .hevc = true};
+    return choose_stream(
+        request, source, choose_codec(request, k_any).value_or(protocol::Codec::H264)
+    );
+}
+
 /// Starts or stops sending the PC's sound as the client asked; true if it is being sent.
 [[nodiscard]] bool configure_audio(HostMedia& media, HostWindow& view, bool wanted) {
     if (!wanted) {
@@ -241,11 +258,7 @@ int run_broker(int show_command) {
             },
         .configure_stream =
             [source, &view, &media](const protocol::StreamRequest& request) {
-                auto stream = choose_stream(request, source);
-                if (auto started = media.start_video(stream); !started) {
-                    log::error("video could not start: {}", started.error().describe());
-                    view.show_event("Video could not start: " + started.error().message());
-                }
+                auto stream = start_video(media, view, request, source);
                 stream.audio = configure_audio(media, view, request.audio);
                 return stream;
             },

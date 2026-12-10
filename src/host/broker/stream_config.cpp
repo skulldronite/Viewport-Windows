@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 
 #include "protocol/constants.hpp"
 #include "protocol/control_messages.hpp"
@@ -9,18 +10,6 @@
 namespace viewport::host {
 
 namespace {
-
-[[nodiscard]] protocol::Codec choose_codec(const protocol::StreamRequest& request) noexcept {
-    switch (request.preference) {
-        case protocol::CodecPreference::H264:
-            return protocol::Codec::H264;
-        case protocol::CodecPreference::Hevc:
-            return protocol::Codec::Hevc;
-        case protocol::CodecPreference::Automatic:
-            break;
-    }
-    return request.decodes_hevc ? protocol::Codec::Hevc : protocol::Codec::H264;
-}
 
 /// Rounds down to an even value, but never below the protocol minimum.
 [[nodiscard]] std::uint16_t even_dimension(std::uint32_t value) noexcept {
@@ -32,8 +21,28 @@ namespace {
 
 } // namespace
 
-protocol::StreamStarted
-choose_stream(const protocol::StreamRequest& request, SourceSize source) noexcept {
+std::optional<protocol::Codec>
+choose_codec(const protocol::StreamRequest& request, EncoderSupport encoder) noexcept {
+    const bool hevc = request.decodes_hevc && encoder.hevc;
+    const bool h264 = request.decodes_h264 && encoder.h264;
+    if (request.preference == protocol::CodecPreference::Hevc && hevc) {
+        return protocol::Codec::Hevc;
+    }
+    if (request.preference == protocol::CodecPreference::H264 && h264) {
+        return protocol::Codec::H264;
+    }
+    if (hevc) {
+        return protocol::Codec::Hevc;
+    }
+    if (h264) {
+        return protocol::Codec::H264;
+    }
+    return std::nullopt;
+}
+
+protocol::StreamStarted choose_stream(
+    const protocol::StreamRequest& request, SourceSize source, protocol::Codec codec
+) noexcept {
     const std::uint32_t source_width = std::max<std::uint32_t>(source.width, 1);
     const std::uint32_t source_height = std::max<std::uint32_t>(source.height, 1);
 
@@ -50,7 +59,7 @@ choose_stream(const protocol::StreamRequest& request, SourceSize source) noexcep
     }
 
     protocol::StreamStarted stream{
-        .codec = choose_codec(request),
+        .codec = codec,
         .width = even_dimension(width),
         .height = even_dimension(height),
         .frame_rate = std::min(request.frame_rate, k_max_stream_frame_rate),

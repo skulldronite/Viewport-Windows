@@ -108,7 +108,9 @@ viewport_add_test(
         host/audio_bursts_test.cpp
         host/audio_capture_test.cpp
         host/desktop_capture_test.cpp
+        host/encoder_choice_test.cpp
         host/firewall_test.cpp
+        host/frame_bridge_test.cpp
         host/frame_pacer_test.cpp
         host/host_media_input_test.cpp
         host/host_media_test.cpp

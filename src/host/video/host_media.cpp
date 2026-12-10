@@ -91,19 +91,22 @@ void HostMedia::begin_session(
     m_opener.emplace(std::move(receive_key));
 }
 
-Status HostMedia::start_video(const protocol::StreamStarted& stream) {
+Result<protocol::StreamStarted>
+HostMedia::start_video(const protocol::StreamRequest& request, SourceSize source) {
     stop_video();
     auto streamer = VideoStreamer::start(
-        stream,
+        request,
+        source,
         [this](const auto& info, auto encoded) { send_frame(info, encoded); },
         m_handlers.pointer
     );
     if (!streamer) {
         return std::unexpected{std::move(streamer.error())};
     }
+    const protocol::StreamStarted stream = (*streamer)->stream();
     const std::scoped_lock lock{m_streamer_mutex};
     m_streamer = std::move(*streamer);
-    return {};
+    return stream;
 }
 
 void HostMedia::request_keyframe() noexcept {

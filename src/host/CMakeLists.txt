@@ -46,8 +46,14 @@ add_library(viewport::host_video ALIAS viewport_host_video)
 target_sources(
     viewport_host_video
     PRIVATE
+        video/amf_encoder.cpp
+        video/amf_encoder.hpp
         video/desktop_duplicator.cpp
         video/desktop_duplicator.hpp
+        video/encoder_choice.cpp
+        video/encoder_choice.hpp
+        video/frame_bridge.cpp
+        video/frame_bridge.hpp
         video/frame_pacer.cpp
         video/frame_pacer.hpp
         video/host_media.cpp
@@ -62,8 +68,11 @@ target_sources(
         video/nvenc_library.hpp
         video/pointer_shape.cpp
         video/pointer_shape.hpp
+        video/qsv_encoder.cpp
+        video/qsv_encoder.hpp
         video/send_statistics.cpp
         video/send_statistics.hpp
+        video/video_encoder.hpp
         video/video_streamer.cpp
         video/video_streamer.hpp
 )
@@ -72,9 +81,17 @@ target_sources(
 find_path(VIEWPORT_FFNVCODEC_INCLUDE_DIR "ffnvcodec/nvEncodeAPI.h" REQUIRED)
 target_include_directories(viewport_host_video SYSTEM PUBLIC "${VIEWPORT_FFNVCODEC_INCLUDE_DIR}")
 
+# AMD AMF headers (MIT, vcpkg amd-amf); amfrt64.dll comes with AMD's display driver.
+find_path(VIEWPORT_AMF_INCLUDE_DIR "AMF/core/Factory.h" REQUIRED)
+target_include_directories(viewport_host_video SYSTEM PRIVATE "${VIEWPORT_AMF_INCLUDE_DIR}")
+
+# Intel oneVPL dispatcher (MIT, vcpkg libvpl); the runtime comes with Intel's display driver.
+find_package(VPL CONFIG REQUIRED)
+
 target_link_libraries(
     viewport_host_video
     PUBLIC viewport::host_audio viewport::host_broker viewport::crypto viewport::net d3d11 dxgi
+    PRIVATE VPL::dispatcher
 )
 
 viewport_add_shader(

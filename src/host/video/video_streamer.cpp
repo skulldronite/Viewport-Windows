@@ -19,12 +19,13 @@
 #include "common/timer_resolution.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/video/desktop_duplicator.hpp"
+#include "host/video/encoder_choice.hpp"
+#include "host/video/frame_bridge.hpp"
 #include "host/video/frame_pacer.hpp"
 #include "host/video/gpu_device.hpp"
 #include "host/video/nv12_converter.hpp"
-#include "host/video/nvenc_encoder.hpp"
-#include "host/video/nvenc_library.hpp"
 #include "host/video/send_statistics.hpp"
+#include "host/video/video_encoder.hpp"
 
 namespace viewport::host {
 
@@ -49,52 +50,62 @@ constexpr std::chrono::milliseconds k_recapture_delay{200};
 /// Everything that lives on the streamer thread (D3D11 contexts are not thread-safe).
 class VideoStreamer::Pipeline {
 public:
-    [[nodiscard]] static Result<Pipeline> create(const protocol::StreamStarted& stream) {
-        auto library = NvencLibrary::load();
-        if (!library) {
-            return std::unexpected{std::move(library.error())};
+    /// Opens the capturing chip, finds an encoder and a codec both sides support, and starts.
+    [[nodiscard]] static Result<Pipeline>
+    create(const protocol::StreamRequest& request, SourceSize source) {
+        auto capture = create_device_for_primary_output();
+        if (!capture) {
+            return std::unexpected{std::move(capture.error())};
         }
-        auto gpu = create_device_for_primary_output();
-        if (!gpu) {
-            return std::unexpected{std::move(gpu.error())};
+        auto route = find_route(*capture, [&request](EncoderSupport support) {
+            return choose_codec(request, support);
+        });
+        if (!route) {
+            return std::unexpected{std::move(route.error())};
         }
-        Pipeline pipeline{stream, std::move(*library), std::move(*gpu)};
-        if (auto built = pipeline.rebuild(); !built) {
+        Pipeline pipeline{
+            choose_stream(request, source, route->codec),
+            std::move(*capture),
+            std::move(route->other),
+        };
+        if (auto built = pipeline.build(); !built) {
             return std::unexpected{std::move(built.error())};
         }
         return pipeline;
     }
 
-    /// (Re)creates capture, conversion and encoding, e.g. after capture access was lost.
+    [[nodiscard]] const protocol::StreamStarted& stream() const noexcept { return m_stream; }
+
+    /// Recreates capture, conversion and encoding after capture access was lost. If another
+    /// chip now drives the primary monitor (an Optimus laptop switching), capture moves to it
+    /// and the encoder is chosen again for the stream's codec.
     [[nodiscard]] Status rebuild() {
         m_encoder.reset();
+        m_bridge.reset();
         m_converter.reset();
         m_duplicator.reset();
-        auto duplicator = DesktopDuplicator::create(m_gpu);
-        if (!duplicator) {
-            return std::unexpected{std::move(duplicator.error())};
+        auto primary = find_primary_output();
+        if (!primary) {
+            return std::unexpected{std::move(primary.error())};
         }
-        const SourceSize target{.width = m_stream.width, .height = m_stream.height};
-        auto converter = Nv12Converter::create(m_gpu, duplicator->size(), target);
-        if (!converter) {
-            return std::unexpected{std::move(converter.error())};
+        if (!same_luid(primary->luid, m_capture.luid)) {
+            auto capture = create_device_on(*primary->adapter);
+            if (!capture) {
+                return std::unexpected{std::move(capture.error())};
+            }
+            log::info("the primary monitor moved to {}", capture->adapter_name);
+            const protocol::Codec codec = m_stream.codec;
+            auto route = find_route(*capture, [codec](EncoderSupport support) {
+                return support.supports(codec) ? std::optional{codec} : std::nullopt;
+            });
+            if (!route) {
+                return std::unexpected{std::move(route.error())};
+            }
+            m_capture = std::move(*capture);
+            m_other = std::move(route->other);
         }
-        const EncoderSettings settings{
-            .codec = m_stream.codec,
-            .width = m_stream.width,
-            .height = m_stream.height,
-            .frame_rate = m_stream.frame_rate,
-            .bitrate_kbps = m_stream.bitrate_kbps,
-        };
-        auto encoder = NvencEncoder::create(m_library, m_gpu, settings, *converter->output());
-        if (!encoder) {
-            return std::unexpected{std::move(encoder.error())};
-        }
-        m_duplicator.emplace(std::move(*duplicator));
-        m_converter.emplace(std::move(*converter));
-        m_encoder = std::move(*encoder);
-        m_has_image = false;
-        return {};
+        m_capture.output = std::move(primary->output); // the monitor may have changed too
+        return build();
     }
 
     /// Waits up to `timeout` for a desktop change. ErrorKind::Closed: rebuild needed (also
@@ -123,40 +134,91 @@ public:
         if (auto converted = m_converter->convert(*m_duplicator->image()); !converted) {
             return std::unexpected{std::move(converted.error())};
         }
+        if (m_bridge) {
+            if (auto copied = m_bridge->copy(); !copied) {
+                return std::unexpected{std::move(copied.error())};
+            }
+        }
         return m_encoder->encode(keyframe);
     }
 
 private:
-    Pipeline(
-        const protocol::StreamStarted& stream,
-        std::shared_ptr<const NvencLibrary> library,
-        GpuDevice gpu
-    )
-        : m_stream{stream}, m_library{std::move(library)}, m_gpu{std::move(gpu)} {}
+    Pipeline(protocol::StreamStarted stream, GpuDevice capture, std::optional<GpuDevice> other)
+        : m_stream{stream}, m_capture{std::move(capture)}, m_other{std::move(other)} {}
+
+    /// Creates capture, conversion, the bridge to another chip (if any) and the encoder.
+    [[nodiscard]] Status build() {
+        auto duplicator = DesktopDuplicator::create(m_capture);
+        if (!duplicator) {
+            return std::unexpected{std::move(duplicator.error())};
+        }
+        const SourceSize target{.width = m_stream.width, .height = m_stream.height};
+        auto converter = Nv12Converter::create(m_capture, duplicator->size(), target);
+        if (!converter) {
+            return std::unexpected{std::move(converter.error())};
+        }
+        ID3D11Texture2D* input = converter->output();
+        std::optional<FrameBridge> bridge;
+        if (m_other) {
+            auto made = FrameBridge::create(m_capture, *m_other, *input);
+            if (!made) {
+                return std::unexpected{std::move(made.error())};
+            }
+            bridge.emplace(std::move(*made));
+            input = bridge->output();
+        }
+        const EncoderSettings settings{
+            .codec = m_stream.codec,
+            .width = m_stream.width,
+            .height = m_stream.height,
+            .frame_rate = m_stream.frame_rate,
+            .bitrate_kbps = m_stream.bitrate_kbps,
+        };
+        auto encoder = create_encoder(m_other ? *m_other : m_capture, settings, *input);
+        if (!encoder) {
+            return std::unexpected{std::move(encoder.error())};
+        }
+        m_duplicator.emplace(std::move(*duplicator));
+        m_converter.emplace(std::move(*converter));
+        m_bridge = std::move(bridge);
+        m_encoder = std::move(*encoder);
+        m_has_image = false;
+        return {};
+    }
 
     protocol::StreamStarted m_stream;
-    std::shared_ptr<const NvencLibrary> m_library;
-    GpuDevice m_gpu;
+    GpuDevice m_capture;
+    std::optional<GpuDevice> m_other; ///< The encoding chip, when not the capturing one.
     std::optional<DesktopDuplicator> m_duplicator;
     std::optional<Nv12Converter> m_converter;
-    std::unique_ptr<NvencEncoder> m_encoder;
+    std::optional<FrameBridge> m_bridge;
+    std::unique_ptr<VideoEncoder> m_encoder;
     bool m_has_image = false;
 };
 
 VideoStreamer::VideoStreamer(
-    const protocol::StreamStarted& stream, FrameSink sink, PointerSink pointer_sink
+    const protocol::StreamRequest& request,
+    SourceSize source,
+    FrameSink sink,
+    PointerSink pointer_sink
 )
-    : m_stream{stream}, m_sink{std::move(sink)}, m_pointer_sink{std::move(pointer_sink)} {}
+    : m_request{request},
+      m_source{source},
+      m_sink{std::move(sink)},
+      m_pointer_sink{std::move(pointer_sink)} {}
 
 Result<std::unique_ptr<VideoStreamer>> VideoStreamer::start(
-    const protocol::StreamStarted& stream, FrameSink sink, PointerSink pointer_sink
+    const protocol::StreamRequest& request,
+    SourceSize source,
+    FrameSink sink,
+    PointerSink pointer_sink
 ) {
-    if (stream.frame_rate == 0 || !sink) {
-        return make_unexpected(ErrorKind::InvalidArgument, "invalid stream or sink");
+    if (request.frame_rate == 0 || !sink) {
+        return make_unexpected(ErrorKind::InvalidArgument, "invalid stream request or sink");
     }
     // Private constructor, so std::make_unique cannot be used.
     std::unique_ptr<VideoStreamer> streamer{
-        new VideoStreamer{stream, std::move(sink), std::move(pointer_sink)}
+        new VideoStreamer{request, source, std::move(sink), std::move(pointer_sink)}
     };
     std::promise<Status> started;
     auto outcome = started.get_future();
@@ -186,11 +248,12 @@ void VideoStreamer::run(const std::stop_token& stop, const std::function<void(St
         log::warning("the 1 ms timer resolution is unavailable; frame pacing may be uneven");
     }
 
-    auto pipeline = Pipeline::create(m_stream);
+    auto pipeline = Pipeline::create(m_request, m_source);
     if (!pipeline) {
         log::error("video pipeline failed to start: {}", pipeline.error().describe());
         started(std::unexpected{pipeline.error()});
     } else {
+        m_stream = pipeline->stream(); // read by start() once `started` has run
         started({});
         stream_loop(*pipeline, stop);
     }

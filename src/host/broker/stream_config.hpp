@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include "protocol/control_messages.hpp"
 
@@ -27,13 +28,31 @@ struct SourceSize {
     std::uint16_t height = 0;
 };
 
-/// - Codec: the client's explicit choice, otherwise HEVC when it can decode it, else H.264.
+/// The codecs the host's encoder can produce.
+struct EncoderSupport {
+    bool h264 = false;
+    bool hevc = false;
+
+    [[nodiscard]] constexpr bool any() const noexcept { return h264 || hevc; }
+    [[nodiscard]] constexpr bool supports(protocol::Codec codec) const noexcept {
+        return codec == protocol::Codec::Hevc ? hevc : h264;
+    }
+    bool operator==(const EncoderSupport&) const = default;
+};
+
+/// A codec both sides support: the client's explicit choice if the encoder has it, otherwise
+/// HEVC, otherwise H.264. std::nullopt if they have none in common.
+[[nodiscard]] std::optional<protocol::Codec>
+choose_codec(const protocol::StreamRequest& request, EncoderSupport encoder) noexcept;
+
+/// - Codec: `codec` (from choose_codec).
 /// - Size: the source scaled down (never up) to fit the requested size, aspect ratio kept, with
 ///   even dimensions as NV12 requires.
 /// - Frame rate: the request, capped at k_max_stream_frame_rate.
 /// - Bitrate: the request's fixed choice, or automatic_bitrate_kbps() for the chosen stream.
-[[nodiscard]] protocol::StreamStarted
-choose_stream(const protocol::StreamRequest& request, SourceSize source) noexcept;
+[[nodiscard]] protocol::StreamStarted choose_stream(
+    const protocol::StreamRequest& request, SourceSize source, protocol::Codec codec
+) noexcept;
 
 /// The automatic bitrate for a stream (see k_hevc_millibits_per_pixel), rounded down to a
 /// multiple of 100 kbps.
