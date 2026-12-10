@@ -128,7 +128,16 @@ TEST(StreamConfigTest, AutomaticBitrateFollowsTheChosenStream) {
     const auto h264 =
         choose_stream(dell, SourceSize{.width = 2560, .height = 1440}, protocol::Codec::H264);
     EXPECT_EQ(h264.width, 1364); // 16:9 of a 1366 x 768 screen, even
-    EXPECT_EQ(h264.bitrate_kbps, 11'300U);
+    EXPECT_EQ(h264.bitrate_kbps, 21'300U);
+
+    // An Intel host without HEVC: H.264 gets more bits than HEVC would for the same picture.
+    const auto intel =
+        choose_stream(thinkpad, SourceSize{.width = 1600, .height = 900}, protocol::Codec::H264);
+    EXPECT_EQ(intel.bitrate_kbps, 29'300U);
+    EXPECT_GT(
+        automatic_bitrate_kbps(protocol::Codec::H264, 1600, 900, 60),
+        automatic_bitrate_kbps(protocol::Codec::Hevc, 1600, 900, 60)
+    );
 }
 
 TEST(StreamConfigTest, AutomaticBitrateIsClamped) {

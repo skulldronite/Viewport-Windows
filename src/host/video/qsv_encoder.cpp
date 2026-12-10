@@ -82,7 +82,7 @@ struct QsvEncoder::State {
     }
 };
 
-EncoderProbe QsvEncoder::probe() {
+EncoderProbe QsvEncoder::probe(const GpuDevice& gpu) {
     EncoderProbe probe;
     const auto session = VplSession::open();
     if (!session) {
@@ -91,6 +91,10 @@ EncoderProbe QsvEncoder::probe() {
     }
     probe.note((*session)->runtime_description());
     for (const auto codec : {protocol::Codec::H264, protocol::Codec::Hevc}) {
+        if (codec == protocol::Codec::Hevc && !streams_hevc_well(gpu.device_id)) {
+            probe.note("HEVC skipped (this chip's HEVC is too slow for 60 fps; H.264 is quick)");
+            continue;
+        }
         const EncoderSettings typical{
             .codec = codec,
             .width = 1920,

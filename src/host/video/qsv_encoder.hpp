@@ -11,6 +11,7 @@
 
 #include <d3d11.h>
 
+#include <cstdint>
 #include <memory>
 #include <string_view>
 
@@ -21,11 +22,22 @@
 
 namespace viewport::host {
 
+/// Whether an Intel chip (PCI device id) encodes HEVC fast enough to stream. 6th-generation
+/// chips (Skylake, HD 510-580, ids 0x19xx) encode HEVC on their shared graphics cores rather
+/// than a dedicated circuit: about 20-30 ms per 1080p frame, too slow for 60 fps, while their
+/// H.264 circuit is quick. Dedicated HEVC circuits arrived with the 7th generation.
+[[nodiscard]] constexpr bool streams_hevc_well(std::uint32_t intel_device_id) noexcept {
+    constexpr std::uint32_t k_family_mask = 0xFF00;
+    constexpr std::uint32_t k_skylake_family = 0x1900;
+    return (intel_device_id & k_family_mask) != k_skylake_family;
+}
+
 class QsvEncoder final : public VideoEncoder {
 public:
-    /// The codecs Quick Sync offers (none without Intel's runtime), with the runtime's version
-    /// and the reasons for any refusal.
-    [[nodiscard]] static EncoderProbe probe();
+    /// The codecs Quick Sync offers on `gpu` (none without Intel's runtime; no HEVC where it
+    /// would be too slow, see streams_hevc_well), with the runtime's version and the reasons
+    /// for any refusal.
+    [[nodiscard]] static EncoderProbe probe(const GpuDevice& gpu);
 
     /// `input` must be an NV12 texture on `gpu`'s device of the settings' size.
     [[nodiscard]] static Result<std::unique_ptr<QsvEncoder>>

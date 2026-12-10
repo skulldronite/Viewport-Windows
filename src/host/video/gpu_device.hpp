@@ -49,7 +49,8 @@ struct GpuDevice {
     wil::com_ptr_nothrow<IDXGIOutput1> output; ///< The monitor being captured; empty if none.
     std::string adapter_name;                  ///< e.g. "NVIDIA GeForce RTX 2080 SUPER"
     GpuVendor vendor = GpuVendor::Other;
-    LUID luid{}; ///< Identifies the adapter while the system runs.
+    std::uint32_t device_id = 0; ///< PCI device id: which chip of the vendor's.
+    LUID luid{};                 ///< Identifies the adapter while the system runs.
 };
 
 [[nodiscard]] constexpr bool same_luid(const LUID& a, const LUID& b) noexcept {

@@ -70,7 +70,7 @@ EncoderProbe probe_encoder(const GpuDevice& gpu) {
         case GpuVendor::Amd:
             return AmfEncoder::probe(gpu);
         case GpuVendor::Intel:
-            return QsvEncoder::probe();
+            return QsvEncoder::probe(gpu);
         case GpuVendor::Other:
             break;
     }

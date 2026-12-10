@@ -23,7 +23,7 @@ namespace viewport::host {
 namespace {
 
 constexpr std::uint32_t k_bits_per_kilobit = 1000;
-constexpr std::uint32_t k_largest_field = 0xFFFF; // oneVPL rate fields are 16-bit
+constexpr std::uint32_t k_largest_field = 0xFFFF; // oneVPL's rate and GOP fields are 16-bit
 
 [[nodiscard]] constexpr mfxU16 align_up(std::uint32_t value, std::uint32_t step) noexcept {
     return static_cast<mfxU16>((value + step - 1) / step * step);
@@ -130,7 +130,9 @@ QsvParameters::QsvParameters(const EncoderSettings& settings) {
     mfx.CodecProfile = static_cast<mfxU16>(hevc ? MFX_PROFILE_HEVC_MAIN : MFX_PROFILE_AVC_HIGH);
     mfx.TargetUsage = static_cast<mfxU16>(MFX_TARGETUSAGE_BALANCED);
     mfx.RateControlMethod = static_cast<mfxU16>(MFX_RATECONTROL_CBR);
-    mfx.GopPicSize = 0;  // unlimited: keyframes only when asked for
+    // Keyframes only when asked for. 0 would mean "the runtime's default", which the Media SDK
+    // of older chips takes as a keyframe every 256 frames: the longest GOP it allows instead.
+    mfx.GopPicSize = static_cast<mfxU16>(k_largest_field);
     mfx.GopRefDist = 1;  // I and P frames only
     mfx.IdrInterval = 0; // every I frame is an IDR
     mfx.NumRefFrame = 1;
@@ -176,6 +178,10 @@ QsvParameters::QsvParameters(const EncoderSettings& settings) {
         option.Header.BufferId = static_cast<mfxU32>(MFX_EXTBUFF_CODING_OPTION);
         option.Header.BufferSz = sizeof(option);
         option.MaxDecFrameBuffering = 1; // the decoder may show each frame at once
+        // Without HRD conformance, CBR stops padding every frame with filler up to the
+        // per-frame budget (an unchanged desktop then costs almost nothing).
+        option.NalHrdConformance = static_cast<mfxU16>(MFX_CODINGOPTION_OFF);
+        option.VuiNalHrdParameters = static_cast<mfxU16>(MFX_CODINGOPTION_OFF);
         extensions.at(1) = &option.Header;
         video.NumExtParam = 2;
     }

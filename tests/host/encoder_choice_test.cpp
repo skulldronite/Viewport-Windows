@@ -86,6 +86,14 @@ TEST(EncoderChoiceTest, VendorsAreRecognisedByPciId) {
     EXPECT_EQ(vendor_of(0x1414), GpuVendor::Other); // Microsoft's software renderer
 }
 
+TEST(EncoderChoiceTest, SixthGenerationIntelStreamsH264Instead) {
+    EXPECT_FALSE(streams_hevc_well(0x1916)); // HD 520 (ThinkPad i5-6300U)
+    EXPECT_FALSE(streams_hevc_well(0x1912)); // HD 530
+    EXPECT_TRUE(streams_hevc_well(0x5916));  // HD 620 (7th generation): dedicated HEVC
+    EXPECT_TRUE(streams_hevc_well(0x9A49));  // Iris Xe (11th generation)
+    EXPECT_TRUE(streams_hevc_well(0x0412));  // HD 4600: no HEVC at all, refused by the runtime
+}
+
 TEST(EncoderChoiceTest, ProbeNotesAreJoinedForTheLog) {
     EncoderProbe probe;
     probe.note("Quick Sync runtime: Media SDK, API 1.19");
@@ -151,7 +159,7 @@ TEST(EncoderChoiceTest, IntelEncoderOnRequest) {
     const auto gpu = create_device_for_primary_output();
     ASSERT_TRUE(gpu.has_value());
     ASSERT_EQ(gpu->vendor, GpuVendor::Intel) << "the primary monitor must be on the Intel chip";
-    const EncoderProbe probe = QsvEncoder::probe();
+    const EncoderProbe probe = QsvEncoder::probe(*gpu);
     ASSERT_TRUE(probe.support.h264) << probe.notes;
     const auto picture = grey_picture(*gpu);
     auto encoder = QsvEncoder::create(*gpu, settings_for(protocol::Codec::H264), *picture);

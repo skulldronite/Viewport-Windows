@@ -131,6 +131,7 @@ Result<GpuDevice> create_device_on(IDXGIAdapter1& adapter) {
     DXGI_ADAPTER_DESC1 description{};
     if (SUCCEEDED(adapter.GetDesc1(&description))) {
         gpu.vendor = vendor_of(description.VendorId);
+        gpu.device_id = description.DeviceId;
         gpu.luid = description.AdapterLuid;
     }
     gpu.adapter_name = adapter_name(adapter);

@@ -14,11 +14,13 @@ inline constexpr std::uint8_t k_max_stream_frame_rate = 60;
 
 /// The automatic bitrate is fixed for the session (it never adapts, so quality never wobbles)
 /// and scales with the pixels sent per second. HEVC gets 0.24 bits per pixel per frame: 1080p
-/// at 60 fps is about 30 Mbps. H.264 is only chosen for clients without an HEVC decoder, which
-/// are older laptops that often sit on weaker (2.4 GHz) Wi-Fi, so it gets 0.18: 1366 x 768 at
-/// 60 fps is about 11 Mbps, well within such a link. Both are clamped to a sensible range.
+/// at 60 fps is about 30 Mbps. H.264 needs about 1.4 times the bits of HEVC for the same
+/// sharpness, so it gets 0.34: a 1600 x 900 Intel host at 60 fps sends about 29 Mbps. (H.264 is
+/// chosen for any client when the host's chip has no HEVC encoder, so it must not be starved
+/// to suit weak Wi-Fi; a laptop on such a link can ask for a fixed lower bitrate instead.) Both
+/// are clamped to a sensible range.
 inline constexpr std::uint32_t k_hevc_millibits_per_pixel = 240;
-inline constexpr std::uint32_t k_h264_millibits_per_pixel = 180;
+inline constexpr std::uint32_t k_h264_millibits_per_pixel = 340;
 inline constexpr std::uint32_t k_min_automatic_bitrate_kbps = 5'000;
 inline constexpr std::uint32_t k_max_automatic_bitrate_kbps = 50'000;
 
