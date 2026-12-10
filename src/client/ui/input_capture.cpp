@@ -10,6 +10,7 @@
 #include <variant>
 #include <vector>
 
+#include "client/input/hook_key_rule.hpp"
 #include "client/input/input_mapping.hpp"
 #include "client/video/letterbox.hpp"
 #include "protocol/input_events.hpp"
@@ -117,7 +118,7 @@ LRESULT InputCapture::on_key(UINT message, WPARAM wparam, LPARAM lparam) {
     return 0;
 }
 
-bool InputCapture::on_hook_key(const KBDLLHOOKSTRUCT& key) {
+bool InputCapture::on_hook_key(const KBDLLHOOKSTRUCT& key, bool window_in_front) {
     if ((key.flags & static_cast<DWORD>(LLKHF_INJECTED)) != 0) {
         return false; // synthesised by some program on this laptop; leave it alone
     }
@@ -127,7 +128,19 @@ bool InputCapture::on_hook_key(const KBDLLHOOKSTRUCT& key) {
         .pressed = (key.flags & static_cast<DWORD>(LLKHF_UP)) == 0,
     };
     if (event.scan_code == 0) {
-        return false;
+        return false; // nothing to send; Windows sees both its press and its release
+    }
+    // Inside the hook, Windows' key state still describes the moment before this event: it says
+    // whether Windows saw this key go down (see hook_key_rule.hpp).
+    const bool swallow = hook_swallows(
+        HookKey{
+            .pressed = event.pressed,
+            .window_in_front = window_in_front,
+            .windows_holds_key = GetAsyncKeyState(static_cast<int>(key.vkCode)) < 0,
+        }
+    );
+    if (event.pressed && !window_in_front) {
+        return swallow; // typed into another window
     }
     if (key.vkCode == VK_RETURN) {
         // The hook swallows Ctrl and Alt, so Windows' key state cannot be asked: use ours.
@@ -136,14 +149,14 @@ bool InputCapture::on_hook_key(const KBDLLHOOKSTRUCT& key) {
             if (m_events.toggle_full_screen) {
                 m_events.toggle_full_screen();
             }
-            return true;
+            return swallow;
         }
         if (!event.pressed && std::exchange(m_swallow_enter_release, false)) {
-            return true;
+            return swallow;
         }
     }
-    forward_key(event);
-    return true;
+    forward_key(event); // a release goes to the host only if the host holds the key
+    return swallow;
 }
 
 bool InputCapture::host_holds(std::uint8_t scan_code) const {

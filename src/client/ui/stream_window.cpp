@@ -154,8 +154,10 @@ void StreamWindow::toggle_full_screen() {
     m_full_screen = true;
 
     // Win, Alt+Tab and the like now go to the host, but only while this window is in front.
+    // Every key event is shown to InputCapture, even when another window is in front, so it can
+    // let Windows see the release of any key Windows saw pressed.
     auto hook = KeyboardHook::install([this](const KBDLLHOOKSTRUCT& key) {
-        return GetForegroundWindow() == handle() && m_input.on_hook_key(key);
+        return m_input.on_hook_key(key, GetForegroundWindow() == handle());
     });
     if (hook) {
         m_hook = std::move(*hook);

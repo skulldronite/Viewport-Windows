@@ -45,8 +45,10 @@ public:
     handle(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
 
     /// A key from the full-screen keyboard hook (see KeyboardHook); returns true to swallow it.
-    /// Every key goes to the host this way, except Ctrl+Alt+Enter, which toggles full screen.
-    [[nodiscard]] bool on_hook_key(const KBDLLHOOKSTRUCT& key);
+    /// While the stream window is in front, every key goes to the host this way, except
+    /// Ctrl+Alt+Enter, which toggles full screen. Which events Windows still sees follows
+    /// hook_key_rule.hpp, so no key is ever left held on this laptop when the hook goes away.
+    [[nodiscard]] bool on_hook_key(const KBDLLHOOKSTRUCT& key, bool window_in_front);
 
     /// Sends a key to the host, keeping track of what is held.
     void forward_key(const protocol::KeyEvent& key);

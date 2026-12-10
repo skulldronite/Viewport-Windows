@@ -53,7 +53,10 @@ viewport_add_shader(
 add_library(viewport_client_input STATIC)
 add_library(viewport::client_input ALIAS viewport_client_input)
 
-target_sources(viewport_client_input PRIVATE input/input_mapping.cpp input/input_mapping.hpp)
+target_sources(
+    viewport_client_input
+    PRIVATE input/hook_key_rule.hpp input/input_mapping.cpp input/input_mapping.hpp
+)
 target_link_libraries(viewport_client_input PUBLIC viewport::protocol user32)
 
 add_executable(ViewportClient WIN32)
