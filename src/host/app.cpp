@@ -213,6 +213,12 @@ int run_broker(int show_command) {
                 injector.release_all();
                 view.show_disconnected(reason);
             },
+        .client_lost =
+            [&view, &video, &injector](const net::Endpoint& client) {
+                video.end_session(); // nothing is captured or sent while the laptop is away
+                injector.release_all();
+                view.show_waiting(client);
+            },
         .wrong_pin =
             [&view](const net::Endpoint& from) {
                 view.show_event(

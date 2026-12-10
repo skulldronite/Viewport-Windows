@@ -62,7 +62,10 @@ viewport_add_test(
 
 viewport_add_test(
     viewport_session_tests
-    SOURCES session/handshake_io_test.cpp session/session_flow_test.cpp
+    SOURCES
+        session/handshake_io_test.cpp
+        session/resume_slot_test.cpp
+        session/session_flow_test.cpp
     LIBRARIES viewport::session
 )
 
@@ -74,10 +77,16 @@ viewport_add_test(
         client/input_mapping_test.cpp
         client/keyframe_gate_test.cpp
         client/media_receiver_test.cpp
+        client/reconnector_test.cpp
+        client/settings_test.cpp
         client/stream_statistics_test.cpp
         client/video_decoder_test.cpp
     # The host's encoder produces real video for the decoder tests.
-    LIBRARIES viewport::client_input viewport::client_video viewport::host_video
+    LIBRARIES
+        viewport::client_core
+        viewport::client_input
+        viewport::client_video
+        viewport::host_video
 )
 
 viewport_add_test(

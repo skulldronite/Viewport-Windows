@@ -1,0 +1,29 @@
+// The client's remembered preferences, kept in %APPDATA%\Viewport\client.ini.
+//
+// The file holds one "name=value" line per setting. Unknown lines are ignored and missing ones
+// keep their defaults, so older and newer versions of the client can share the file.
+
+#pragma once
+
+#include <string>
+#include <string_view>
+
+namespace viewport::client {
+
+struct ClientSettings {
+    /// Stop this laptop from sleeping while a stream is shown or being reconnected.
+    bool keep_awake = true;
+
+    bool operator==(const ClientSettings&) const = default;
+};
+
+[[nodiscard]] ClientSettings parse_settings(std::string_view text);
+[[nodiscard]] std::string format_settings(const ClientSettings& settings);
+
+/// The saved settings, or the defaults if there are none (or they cannot be read).
+[[nodiscard]] ClientSettings load_settings();
+
+/// Saves the settings; a failure is logged, never fatal.
+void save_settings(const ClientSettings& settings);
+
+} // namespace viewport::client

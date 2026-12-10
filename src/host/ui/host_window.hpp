@@ -48,6 +48,8 @@ public:
     void show_pin(const crypto::Pin& pin);
     void show_connected(const net::Endpoint& client);
     void show_disconnected(const std::string& reason);
+    /// The connection to `client` was lost; the session waits for it to come back.
+    void show_waiting(const net::Endpoint& client);
     void show_event(const std::string& event);
 
 private:

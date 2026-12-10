@@ -59,6 +59,16 @@ target_sources(
 )
 target_link_libraries(viewport_client_input PUBLIC viewport::protocol user32)
 
+# Session-level client logic that needs no window: reconnection timing and saved settings.
+add_library(viewport_client_core STATIC)
+add_library(viewport::client_core ALIAS viewport_client_core)
+
+target_sources(
+    viewport_client_core
+    PRIVATE reconnector.cpp reconnector.hpp settings.cpp settings.hpp
+)
+target_link_libraries(viewport_client_core PUBLIC viewport::common PRIVATE ole32 shell32)
+
 add_executable(ViewportClient WIN32)
 
 target_sources(
@@ -67,6 +77,8 @@ target_sources(
         app.cpp
         app.hpp
         main.cpp
+        session_controller.cpp
+        session_controller.hpp
         session_mailbox.cpp
         session_mailbox.hpp
         stats_reporter.cpp
@@ -81,6 +93,8 @@ target_sources(
         ui/input_capture.hpp
         ui/keyboard_hook.cpp
         ui/keyboard_hook.hpp
+        ui/status_banner.cpp
+        ui/status_banner.hpp
         ui/stream_window.cpp
         ui/stream_window.hpp
         wifi_link.cpp
@@ -91,6 +105,7 @@ target_link_libraries(
     ViewportClient
     PRIVATE
         viewport::options
+        viewport::client_core
         viewport::client_input
         viewport::client_video
         viewport::session

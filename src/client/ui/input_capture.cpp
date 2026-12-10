@@ -38,9 +38,17 @@ InputCapture::InputCapture(int picture_width, int picture_height)
       m_picture_height{static_cast<float>(picture_height)} {}
 
 void InputCapture::set_window_size(UINT width, UINT height) noexcept {
+    m_window_width = width;
+    m_window_height = height;
     m_picture = fit_picture(
         static_cast<float>(width), static_cast<float>(height), m_picture_width, m_picture_height
     );
+}
+
+void InputCapture::set_picture_size(int picture_width, int picture_height) noexcept {
+    m_picture_width = static_cast<float>(picture_width);
+    m_picture_height = static_cast<float>(picture_height);
+    set_window_size(m_window_width, m_window_height);
 }
 
 std::optional<LRESULT>

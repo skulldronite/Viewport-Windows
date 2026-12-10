@@ -13,8 +13,8 @@
 
 #include "common/error.hpp"
 #include "crypto/cpace.hpp"
+#include "crypto/credential.hpp"
 #include "crypto/handshake_messages.hpp"
-#include "crypto/pin.hpp"
 #include "crypto/secret.hpp"
 #include "crypto/secure_channel.hpp"
 #include "crypto/sodium.hpp"
@@ -39,6 +39,7 @@ constexpr std::string_view k_label_c2h_datagram = "client-to-host datagram";
 constexpr std::string_view k_label_h2c_datagram = "host-to-client datagram";
 constexpr std::string_view k_label_client_confirmation = "client confirmation key";
 constexpr std::string_view k_label_host_confirmation = "host confirmation key";
+constexpr std::string_view k_label_resume = "resume key";
 constexpr std::string_view k_client_confirmation_message = "Viewport client confirmation";
 constexpr std::string_view k_host_confirmation_message = "Viewport host confirmation";
 
@@ -90,6 +91,7 @@ session_id(const HandshakeNonce& client_nonce, const HandshakeNonce& host_nonce)
                           && expand(keys.session.host_to_client_control, k_label_h2c_control, prk)
                           && expand(keys.session.client_to_host_datagram, k_label_c2h_datagram, prk)
                           && expand(keys.session.host_to_client_datagram, k_label_h2c_datagram, prk)
+                          && expand(keys.session.resume, k_label_resume, prk)
                           && expand(keys.client_confirmation, k_label_client_confirmation, prk)
                           && expand(keys.host_confirmation, k_label_host_confirmation, prk);
     if (!expanded) {
@@ -140,6 +142,8 @@ session_id(const HandshakeNonce& client_nonce, const HandshakeNonce& host_nonce)
             return Error{
                 ErrorKind::Authentication, "Too many wrong PINs. The host is now showing a new PIN."
             };
+        case RejectReason::ResumeUnavailable:
+            return Error{ErrorKind::Refused, "The host is no longer waiting for this computer."};
         case RejectReason::ProtocolError:
             break;
     }
@@ -150,9 +154,14 @@ session_id(const HandshakeNonce& client_nonce, const HandshakeNonce& host_nonce)
     return make_unexpected(ErrorKind::Protocol, std::move(message));
 }
 
-[[nodiscard]] std::vector<std::byte> encode_client_hello(const HandshakeNonce& nonce) {
+[[nodiscard]] std::vector<std::byte>
+encode_client_hello(CredentialKind credential, const HandshakeNonce& nonce) {
     return encode_handshake_message(
-        ClientHello{.version = protocol::k_protocol_version, .nonce = nonce}
+        ClientHello{
+            .version = protocol::k_protocol_version,
+            .credential = credential,
+            .nonce = nonce,
+        }
     );
 }
 
@@ -160,16 +169,18 @@ session_id(const HandshakeNonce& client_nonce, const HandshakeNonce& host_nonce)
 
 // --- Client -----------------------------------------------------------------------------------
 
-ClientHandshake::ClientHandshake(Pin pin, const HandshakeNonce& nonce)
-    : m_pin{std::move(pin)}, m_nonce{nonce}, m_hello{encode_client_hello(nonce)} {}
+ClientHandshake::ClientHandshake(Credential credential, const HandshakeNonce& nonce)
+    : m_credential{std::move(credential)},
+      m_nonce{nonce},
+      m_hello{encode_client_hello(m_credential.kind(), nonce)} {}
 
-Result<ClientHandshake> ClientHandshake::start(const Pin& pin) {
+Result<ClientHandshake> ClientHandshake::start(Credential credential) {
     if (auto status = initialise(); !status) {
         return std::unexpected{std::move(status.error())};
     }
     HandshakeNonce nonce{};
     random_bytes(nonce);
-    return ClientHandshake{pin, nonce};
+    return ClientHandshake{std::move(credential), nonce};
 }
 
 Result<std::vector<std::byte>> ClientHandshake::on_host_hello(std::span<const std::byte> message) {
@@ -196,7 +207,8 @@ Result<std::vector<std::byte>> ClientHandshake::on_host_hello(std::span<const st
     }
 
     const auto sid = session_id(m_nonce, host->nonce);
-    const auto generator = cpace::calculate_generator(m_pin.bytes(), channel_identifier(), sid);
+    const auto generator =
+        cpace::calculate_generator(m_credential.bytes(), channel_identifier(), sid);
     const auto scalar = cpace::sample_scalar();
     const auto share = cpace::public_share(scalar, generator);
     const auto shared_point = cpace::scalar_mult_vfy(scalar, host->share);
@@ -245,12 +257,8 @@ Result<SessionKeys> ClientHandshake::on_host_proof(std::span<const std::byte> me
 
 // --- Host -------------------------------------------------------------------------------------
 
-Result<HostHandshake>
-HostHandshake::accept(const Pin& pin, std::span<const std::byte> client_hello) {
-    if (auto status = initialise(); !status) {
-        return std::unexpected{std::move(status.error())};
-    }
-    auto decoded = decode_handshake_message(client_hello);
+Result<ClientHello> read_client_hello(std::span<const std::byte> message) {
+    auto decoded = decode_handshake_message(message);
     if (!decoded) {
         return std::unexpected{std::move(decoded.error())};
     }
@@ -258,8 +266,23 @@ HostHandshake::accept(const Pin& pin, std::span<const std::byte> client_hello) {
     if (client == nullptr) {
         return protocol_error("expected ClientHello");
     }
+    return *client;
+}
+
+Result<HostHandshake>
+HostHandshake::accept(const Credential& credential, std::span<const std::byte> client_hello) {
+    if (auto status = initialise(); !status) {
+        return std::unexpected{std::move(status.error())};
+    }
+    const auto client = read_client_hello(client_hello);
+    if (!client) {
+        return std::unexpected{client.error()};
+    }
     if (client->version != protocol::k_protocol_version) {
         return make_unexpected(ErrorKind::Unsupported, "client runs a different protocol version");
+    }
+    if (client->credential != credential.kind()) {
+        return make_unexpected(ErrorKind::Internal, "the credential does not match ClientHello");
     }
 
     HostHandshake handshake;
@@ -268,8 +291,9 @@ HostHandshake::accept(const Pin& pin, std::span<const std::byte> client_hello) {
     handshake.m_session_id = session_id(client->nonce, nonce);
     handshake.m_client_hello.assign(client_hello.begin(), client_hello.end());
 
-    const auto generator =
-        cpace::calculate_generator(pin.bytes(), channel_identifier(), handshake.m_session_id);
+    const auto generator = cpace::calculate_generator(
+        credential.bytes(), channel_identifier(), handshake.m_session_id
+    );
     handshake.m_scalar = cpace::sample_scalar();
     const auto share = cpace::public_share(handshake.m_scalar, generator);
     if (!share) {
@@ -328,6 +352,8 @@ RejectReason reject_reason_for(const Error& error) noexcept {
             return RejectReason::WrongPin;
         case ErrorKind::Unsupported:
             return RejectReason::VersionMismatch;
+        case ErrorKind::Refused:
+            return RejectReason::ResumeUnavailable;
         default:
             return RejectReason::ProtocolError;
     }

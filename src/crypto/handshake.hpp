@@ -1,12 +1,14 @@
-// The Viewport session handshake: CPace over the six-digit PIN, then explicit key confirmation.
+// The Viewport session handshake: CPace over a credential (the six-digit PIN, or the resume key
+// of an earlier session; see credential.hpp), then explicit key confirmation.
 //
 //   CI   = lv_cat("ViewportClient", "ViewportHost")
 //   sid  = client nonce || host nonce
-//   ADa  = the encoded ClientHello; ADb = the encoded HostHello without its share
-//   ISK  = CPace-ristretto255-SHA512(PIN, CI, sid, Ya, ADa, Yb, ADb)
+//   ADa  = the encoded ClientHello (which names the credential kind); ADb = the encoded
+//          HostHello without its share
+//   ISK  = CPace-ristretto255-SHA512(credential, CI, sid, Ya, ADa, Yb, ADb)
 //   PRK  = HKDF-SHA-512-Extract(salt = "Viewport/1 session keys", ISK)
 //   keys = HKDF-SHA-512-Expand(PRK, label): one per channel direction, one confirmation key
-//          per role
+//          per role, and the resume key for the next reconnection
 //   tags = HMAC-SHA-512-256(role confirmation key, role message)
 //
 // The host checks the client's tag before revealing its own, so a client with the wrong PIN
@@ -21,25 +23,26 @@
 
 #include "common/error.hpp"
 #include "crypto/cpace.hpp"
+#include "crypto/credential.hpp"
 #include "crypto/handshake_messages.hpp"
-#include "crypto/pin.hpp"
 #include "crypto/secure_channel.hpp"
 
 namespace viewport::crypto {
 
-/// The four channel keys of an established session.
+/// The four channel keys of an established session, and the key that can resume it.
 struct SessionKeys {
     Key client_to_host_control;
     Key host_to_client_control;
     Key client_to_host_datagram;
     Key host_to_client_datagram;
+    Key resume; ///< The credential for reconnecting after this session's connection drops.
 };
 
 /// Client side (CPace initiator).
 class ClientHandshake {
 public:
     /// Starts a handshake; send hello() first.
-    [[nodiscard]] static Result<ClientHandshake> start(const Pin& pin);
+    [[nodiscard]] static Result<ClientHandshake> start(Credential credential);
 
     [[nodiscard]] std::span<const std::byte> hello() const noexcept { return m_hello; }
 
@@ -56,9 +59,9 @@ private:
         Finished, ///< Succeeded or failed; no further calls are accepted.
     };
 
-    ClientHandshake(Pin pin, const HandshakeNonce& nonce);
+    ClientHandshake(Credential credential, const HandshakeNonce& nonce);
 
-    Pin m_pin;
+    Credential m_credential;
     HandshakeNonce m_nonce;
     std::vector<std::byte> m_hello;
     Stage m_stage = Stage::AwaitingHostHello;
@@ -74,10 +77,11 @@ public:
         std::vector<std::byte> proof; ///< HostProof to send to the client.
     };
 
-    /// Handles ClientHello; on success send hello(). On failure send
+    /// Handles ClientHello with the credential of the kind it names (read it first with
+    /// read_client_hello). On success send hello(). On failure send
     /// encode_reject(reject_reason_for(error)) and close.
     [[nodiscard]] static Result<HostHandshake>
-    accept(const Pin& pin, std::span<const std::byte> client_hello);
+    accept(const Credential& credential, std::span<const std::byte> client_hello);
 
     [[nodiscard]] std::span<const std::byte> hello() const noexcept { return m_hello; }
 
@@ -94,6 +98,10 @@ private:
     std::vector<std::byte> m_hello;
     bool m_finished = false;
 };
+
+/// Host: parses a ClientHello so the host can pick the credential it names. Protocol errors
+/// for anything that is not a well-formed ClientHello.
+[[nodiscard]] Result<ClientHello> read_client_hello(std::span<const std::byte> message);
 
 /// The Reject reason the host should send after a failed handshake step.
 [[nodiscard]] RejectReason reject_reason_for(const Error& error) noexcept;

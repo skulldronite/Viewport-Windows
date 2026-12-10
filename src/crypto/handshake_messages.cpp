@@ -38,6 +38,7 @@ void write_message(ByteWriter& writer, const ClientHello& message) {
     write_type(writer, HandshakeType::ClientHello);
     writer.write(protocol::k_magic);
     writer.write(message.version);
+    writer.write(std::to_underlying(message.credential));
     writer.write_bytes(message.nonce);
 }
 
@@ -87,11 +88,23 @@ template <std::size_t N>
         return std::nullopt;
     }
     const auto version = reader.read<std::uint16_t>();
+    const auto credential = reader.read<std::uint8_t>();
     const auto nonce = read_array<k_handshake_nonce_size>(reader);
-    if (!version || !nonce) {
+    if (!version || !credential || !nonce) {
         return std::nullopt;
     }
-    return ClientHello{.version = *version, .nonce = *nonce};
+    CredentialKind kind = CredentialKind::Pin;
+    switch (*credential) {
+        case std::to_underlying(CredentialKind::Pin):
+            kind = CredentialKind::Pin;
+            break;
+        case std::to_underlying(CredentialKind::Resume):
+            kind = CredentialKind::Resume;
+            break;
+        default:
+            return std::nullopt;
+    }
+    return ClientHello{.version = *version, .credential = kind, .nonce = *nonce};
 }
 
 [[nodiscard]] std::optional<HandshakeMessage> read_host_hello(ByteReader& reader) {
@@ -140,6 +153,8 @@ template <std::size_t N>
             return Reject{.reason = RejectReason::LockedOut};
         case std::to_underlying(RejectReason::ProtocolError):
             return Reject{.reason = RejectReason::ProtocolError};
+        case std::to_underlying(RejectReason::ResumeUnavailable):
+            return Reject{.reason = RejectReason::ResumeUnavailable};
         default:
             return std::nullopt;
     }

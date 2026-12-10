@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -10,6 +11,7 @@
 
 #include "client/ui/cursor_image.hpp"
 #include "client/ui/keyboard_hook.hpp"
+#include "client/ui/status_banner.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "common/text.hpp"
@@ -58,7 +60,28 @@ StreamWindow::create(std::string_view title, int stream_width, int stream_height
         return std::unexpected{std::move(created.error())};
     }
     window->fit_to_work_area(stream_width, stream_height);
+    if (auto banner = StatusBanner::create(window->handle())) {
+        window->m_banner = std::move(*banner);
+    } else {
+        log::warning("no reconnect banner: {}", banner.error().describe());
+    }
     return window;
+}
+
+void StreamWindow::set_stream_size(int stream_width, int stream_height) noexcept {
+    m_input.set_picture_size(stream_width, stream_height);
+}
+
+void StreamWindow::show_reconnecting(std::chrono::steady_clock::time_point deadline) {
+    if (m_banner) {
+        m_banner->show_until(deadline);
+    }
+}
+
+void StreamWindow::hide_reconnecting() {
+    if (m_banner) {
+        m_banner->hide();
+    }
 }
 
 StreamWindow::StreamWindow(int stream_width, int stream_height)
@@ -233,6 +256,14 @@ std::optional<LRESULT> StreamWindow::on_message(UINT message, WPARAM wparam, LPA
                 if (m_events.resized) {
                     m_events.resized(LOWORD(lparam), HIWORD(lparam));
                 }
+            }
+            if (m_banner) {
+                m_banner->follow_owner();
+            }
+            return 0;
+        case WM_MOVE:
+            if (m_banner) {
+                m_banner->follow_owner();
             }
             return 0;
         case WM_GETMINMAXINFO: {

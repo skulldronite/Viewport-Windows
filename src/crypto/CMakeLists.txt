@@ -8,6 +8,8 @@ target_sources(
     PRIVATE
         cpace.cpp
         cpace.hpp
+        credential.cpp
+        credential.hpp
         handshake.cpp
         handshake.hpp
         handshake_messages.cpp

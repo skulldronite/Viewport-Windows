@@ -10,8 +10,11 @@ target_sources(
         control_channel.hpp
         handshake_io.cpp
         handshake_io.hpp
+        host_connections.cpp
         host_server.cpp
         host_server.hpp
+        resume_slot.cpp
+        resume_slot.hpp
 )
 
 target_link_libraries(viewport_session PUBLIC viewport::crypto viewport::net viewport::protocol)

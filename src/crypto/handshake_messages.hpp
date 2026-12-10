@@ -3,7 +3,7 @@
 // They are the only bytes Viewport parses from a peer that has not proven knowledge of the PIN,
 // so every message has a fixed size and is validated completely.
 //
-//   client -> host  ClientHello  [type][magic][version][client nonce]
+//   client -> host  ClientHello  [type][magic][version][credential kind][client nonce]
 //   host -> client  HostHello    [type][magic][version][host nonce][Yb]   (or Reject)
 //   client -> host  ClientProof  [type][Ya][client confirmation]
 //   host -> client  HostProof    [type][host confirmation]                (or Reject)
@@ -19,6 +19,7 @@
 
 #include "common/error.hpp"
 #include "crypto/cpace.hpp"
+#include "crypto/credential.hpp"
 
 namespace viewport::crypto {
 
@@ -34,10 +35,12 @@ enum class RejectReason : std::uint8_t {
     Busy = 3,      ///< Another client is connected.
     LockedOut = 4, ///< Too many wrong PINs; the host has generated a new one.
     ProtocolError = 5,
+    ResumeUnavailable = 6, ///< The host is not waiting for this client to come back.
 };
 
 struct ClientHello {
     std::uint16_t version = 0;
+    CredentialKind credential = CredentialKind::Pin;
     HandshakeNonce nonce{};
 
     bool operator==(const ClientHello&) const = default;

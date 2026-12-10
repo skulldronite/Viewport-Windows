@@ -23,6 +23,7 @@ enum class ErrorKind : std::uint8_t {
     Unsupported,     ///< The hardware or OS lacks a required capability.
     Timeout,         ///< An operation did not complete in time.
     Closed,          ///< The connection was closed by either side.
+    Refused,         ///< The peer refused for good; asking again cannot help.
 };
 
 /// A failure: its kind, a human-readable message and the native OS code (if any).

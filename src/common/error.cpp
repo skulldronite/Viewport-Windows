@@ -101,6 +101,8 @@ std::string_view to_string(ErrorKind kind) noexcept {
             return "timed out";
         case ErrorKind::Closed:
             return "connection closed";
+        case ErrorKind::Refused:
+            return "refused";
     }
     return "unknown error kind";
 }

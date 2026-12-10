@@ -41,6 +41,7 @@ protected:
         DWORD ex_style = 0;
         int width_dips = CW_USEDEFAULT;  ///< Client-area width at 100% scaling.
         int height_dips = CW_USEDEFAULT; ///< Client-area height at 100% scaling.
+        HWND owner = nullptr;            ///< For a pop-up: the window it stays above.
     };
 
     /// Registers the class (once) and creates the window; on_message starts receiving messages

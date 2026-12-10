@@ -9,12 +9,13 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <thread>
 
 #include "common/error.hpp"
-#include "crypto/pin.hpp"
+#include "crypto/credential.hpp"
 #include "crypto/secure_channel.hpp"
 #include "net/endpoint.hpp"
 #include "protocol/control_messages.hpp"
@@ -24,14 +25,16 @@ namespace viewport::session {
 
 inline constexpr std::chrono::seconds k_ping_interval{1};
 /// The session ends if the host sends nothing (not even a pong) for this long.
-inline constexpr std::chrono::seconds k_host_silence_limit{5};
+inline constexpr std::chrono::seconds k_host_silence_limit{3};
 inline constexpr std::chrono::seconds k_default_connect_timeout{3};
 
 /// Called on the session thread: keep them short (e.g. post a window message). Never destroy
 /// the ClientSession from inside one.
 struct ClientSessionEvents {
     std::function<void(const protocol::StreamStarted&)> stream_started;
-    std::function<void(const std::string& reason)> disconnected;
+    /// The session ended. `resumable`: the connection was lost (not ended by either side), so
+    /// take_resume_key() can bring the session back.
+    std::function<void(const std::string& reason, bool resumable)> disconnected;
     /// The host's mouse pointer changed shape, or was hidden or shown.
     std::function<void(const protocol::CursorShape&)> cursor_shape;
     std::function<void(bool visible)> cursor_visibility;
@@ -44,12 +47,13 @@ public:
         crypto::Key receive;
     };
 
-    /// Connects, authenticates with `pin` and requests `request`. Blocks for up to the connect
-    /// timeout plus the handshake timeout, so call it off the UI thread. Errors are worded for
-    /// the user (wrong PIN, host busy, host not found...).
+    /// Connects, authenticates with `credential` (the PIN, or the resume key of a lost session)
+    /// and requests `request`. Blocks for up to the connect timeout plus the handshake timeout,
+    /// so call it off the UI thread. Errors are worded for the user (wrong PIN, host busy, host
+    /// not found, no longer waiting...).
     [[nodiscard]] static Result<std::unique_ptr<ClientSession>> connect(
         const net::Endpoint& host,
-        const crypto::Pin& pin,
+        crypto::Credential credential,
         const protocol::StreamRequest& request,
         ClientSessionEvents events,
         std::chrono::milliseconds connect_timeout = k_default_connect_timeout
@@ -74,12 +78,21 @@ public:
     /// Hands the session's datagram keys to the media pipeline. Call once.
     [[nodiscard]] DatagramKeys take_datagram_keys() noexcept;
 
+    /// The key that resumes this session after its connection is lost. Call once, after the
+    /// disconnected event said the session can be resumed.
+    [[nodiscard]] crypto::Key take_resume_key() noexcept;
+
 private:
+    struct Ending {
+        std::string reason;
+        bool resumable = false;
+    };
+
     ClientSession(EstablishedSession session, ClientSessionEvents events);
 
     void run(const std::stop_token& stop);
-    /// Returns why the session must end, or an empty string to continue.
-    [[nodiscard]] std::string handle_message(const protocol::ControlMessage& message);
+    /// Why the session must end, or std::nullopt to continue.
+    [[nodiscard]] std::optional<Ending> handle_message(const protocol::ControlMessage& message);
 
     EstablishedSession m_session;
     ClientSessionEvents m_events;

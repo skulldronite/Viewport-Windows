@@ -12,6 +12,7 @@
 
 #include <wil/resource.h>
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -21,6 +22,7 @@
 
 #include "client/ui/input_capture.hpp"
 #include "client/ui/keyboard_hook.hpp"
+#include "client/ui/status_banner.hpp"
 #include "common/error.hpp"
 #include "protocol/control_messages.hpp"
 #include "protocol/input_events.hpp"
@@ -63,6 +65,16 @@ public:
     void toggle_full_screen();
     [[nodiscard]] bool full_screen() const noexcept { return m_full_screen; }
 
+    /// The stream's picture changed size (a resumed session with a different stream).
+    void set_stream_size(int stream_width, int stream_height) noexcept;
+
+    /// Forgets every key and button held for the host (the session feeding it is gone).
+    void release_input() { m_input.release_all(); }
+
+    /// Shows the "reconnecting" banner counting down to `deadline`, or hides it.
+    void show_reconnecting(std::chrono::steady_clock::time_point deadline);
+    void hide_reconnecting();
+
 protected:
     std::optional<LRESULT> on_message(UINT message, WPARAM wparam, LPARAM lparam) override;
 
@@ -78,7 +90,8 @@ private:
 
     Events m_events;
     InputCapture m_input;
-    std::unique_ptr<KeyboardHook> m_hook; ///< Installed only while full screen.
+    std::unique_ptr<StatusBanner> m_banner; ///< May be empty if it could not be created.
+    std::unique_ptr<KeyboardHook> m_hook;   ///< Installed only while full screen.
     bool m_full_screen = false;
     wil::unique_hcursor m_cursor; ///< The host's pointer shape; empty until it arrives.
     bool m_cursor_visible = true;

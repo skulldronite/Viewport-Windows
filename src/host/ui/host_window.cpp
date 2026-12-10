@@ -110,6 +110,15 @@ void HostWindow::show_disconnected(const std::string& reason) {
     });
 }
 
+void HostWindow::show_waiting(const net::Endpoint& client) {
+    update_status([&client](Status& status) {
+        status.connected = true; // "Disconnect" stops the waiting
+        status.headline =
+            std::format("Waiting for {} to reconnect", net::to_string(client.address));
+        status.event = "The connection was lost. The laptop can come back within 30 minutes.";
+    });
+}
+
 void HostWindow::show_event(const std::string& event) {
     update_status([&event](Status& status) { status.event = event; });
 }

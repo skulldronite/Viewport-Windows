@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <format>
 #include <memory>
 #include <span>
 #include <utility>
@@ -10,9 +11,9 @@
 
 #include "common/error.hpp"
 #include "common/log.hpp"
+#include "crypto/credential.hpp"
 #include "crypto/handshake.hpp"
 #include "crypto/handshake_messages.hpp"
-#include "crypto/pin.hpp"
 #include "net/endpoint.hpp"
 #include "net/tcp.hpp"
 #include "session/control_channel.hpp"
@@ -40,20 +41,45 @@ receive_before(const net::TcpConnection& connection, Clock::time_point deadline)
     return connection.receive_frame(k_max_handshake_frame);
 }
 
+void send_reject(const net::TcpConnection& connection, crypto::RejectReason reason) {
+    if (auto status = connection.send_frame(crypto::encode_reject(reason)); !status) {
+        log::debug("could not send handshake rejection: {}", status.error().describe());
+    }
+}
+
 /// Sends the Reject for `error`, then passes the error on.
 [[nodiscard]] std::unexpected<Error>
 reject_with(const net::TcpConnection& connection, Error error) {
-    const auto reject = crypto::encode_reject(crypto::reject_reason_for(error));
-    if (auto status = connection.send_frame(reject); !status) {
-        log::debug("could not send handshake rejection: {}", status.error().describe());
-    }
+    send_reject(connection, crypto::reject_reason_for(error));
     return std::unexpected{std::move(error)};
+}
+
+/// Picks the credential the client asked for, or refuses (the refusal is sent).
+[[nodiscard]] Result<crypto::Credential> choose_credential(
+    const net::TcpConnection& connection,
+    std::span<const std::byte> client_hello,
+    const CredentialSource& choose
+) {
+    auto hello = crypto::read_client_hello(client_hello);
+    if (!hello) {
+        return reject_with(connection, std::move(hello.error()));
+    }
+    auto chosen = choose(hello->credential);
+    if (!chosen) {
+        send_reject(connection, chosen.error());
+        return make_unexpected(
+            ErrorKind::Refused, std::format("refused (reason {})", static_cast<int>(chosen.error()))
+        );
+    }
+    return std::move(*chosen);
 }
 
 } // namespace
 
 Result<EstablishedSession> connect_to_host(
-    const net::Endpoint& host, const crypto::Pin& pin, std::chrono::milliseconds connect_timeout
+    const net::Endpoint& host,
+    crypto::Credential credential,
+    std::chrono::milliseconds connect_timeout
 ) {
     auto connection = net::TcpConnection::connect(host, connect_timeout);
     if (!connection) {
@@ -61,7 +87,8 @@ Result<EstablishedSession> connect_to_host(
     }
     const auto deadline = Clock::now() + k_handshake_timeout;
 
-    auto handshake = crypto::ClientHandshake::start(pin);
+    const crypto::CredentialKind kind = credential.kind();
+    auto handshake = crypto::ClientHandshake::start(std::move(credential));
     if (!handshake) {
         return std::unexpected{std::move(handshake.error())};
     }
@@ -98,17 +125,24 @@ Result<EstablishedSession> connect_to_host(
         ),
         .send_datagram_key = std::move(keys->client_to_host_datagram),
         .receive_datagram_key = std::move(keys->host_to_client_datagram),
+        .resume_key = std::move(keys->resume),
+        .credential = kind,
     };
 }
 
-Result<EstablishedSession> accept_client(net::TcpConnection connection, const crypto::Pin& pin) {
+Result<EstablishedSession>
+accept_client(net::TcpConnection connection, const CredentialSource& choose) {
     const auto deadline = Clock::now() + k_handshake_timeout;
 
     auto client_hello = receive_before(connection, deadline);
     if (!client_hello) {
         return std::unexpected{std::move(client_hello.error())};
     }
-    auto handshake = crypto::HostHandshake::accept(pin, *client_hello);
+    auto credential = choose_credential(connection, *client_hello, choose);
+    if (!credential) {
+        return std::unexpected{std::move(credential.error())};
+    }
+    auto handshake = crypto::HostHandshake::accept(*credential, *client_hello);
     if (!handshake) {
         return reject_with(connection, std::move(handshake.error()));
     }
@@ -137,6 +171,8 @@ Result<EstablishedSession> accept_client(net::TcpConnection connection, const cr
         ),
         .send_datagram_key = std::move(keys.host_to_client_datagram),
         .receive_datagram_key = std::move(keys.client_to_host_datagram),
+        .resume_key = std::move(keys.resume),
+        .credential = credential->kind(),
     };
 }
 

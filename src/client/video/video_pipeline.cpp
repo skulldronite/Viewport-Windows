@@ -92,6 +92,15 @@ void VideoPipeline::submit(protocol::AssembledFrame frame) {
     m_wake.notify_one();
 }
 
+void VideoPipeline::restart_stream() noexcept {
+    {
+        const std::scoped_lock lock{m_mutex};
+        m_queue.clear();
+        m_restart.store(true, std::memory_order_release);
+    }
+    m_wake.notify_one();
+}
+
 void VideoPipeline::resize(UINT width, UINT height) noexcept {
     m_pending_size.store(
         (std::uint64_t{width} << k_size_shift) | height, std::memory_order_release
@@ -110,6 +119,9 @@ void VideoPipeline::run(const std::stop_token& stop) {
                 return !m_queue.empty() || m_pending_size.load(std::memory_order_acquire) != 0;
             });
             batch.swap(m_queue);
+            if (m_restart.exchange(false, std::memory_order_acq_rel)) {
+                gate = KeyframeGate{}; // the new stream starts with a keyframe
+            }
         }
         if (const auto size = m_pending_size.exchange(0, std::memory_order_acq_rel); size != 0) {
             const auto width = static_cast<UINT>(size >> k_size_shift);

@@ -65,6 +65,11 @@ public:
     /// The window's client area changed size (physical pixels). Safe from any thread.
     void resize(UINT width, UINT height) noexcept;
 
+    /// A new stream of the same format follows (a resumed session): frames still queued from
+    /// the old one are dropped and decoding waits for the new stream's keyframe. The last
+    /// picture stays on screen until then. Safe from any thread.
+    void restart_stream() noexcept;
+
     /// Present without waiting for the display refresh (may tear). Safe from any thread.
     void set_low_latency(bool enabled) noexcept {
         m_low_latency.store(enabled, std::memory_order_relaxed);
@@ -114,6 +119,7 @@ private:
 
     std::atomic<std::uint64_t> m_pending_size{0}; ///< (width << 32 | height), 0 = none.
     std::atomic<bool> m_low_latency{false};
+    std::atomic<bool> m_restart{false};
     std::atomic<std::uint64_t> m_presented{0};
     std::jthread m_thread; ///< Last member: joined before the others are destroyed.
 };

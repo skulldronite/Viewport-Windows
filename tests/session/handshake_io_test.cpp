@@ -6,11 +6,14 @@
 #include <cstddef>
 #include <future>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "crypto/credential.hpp"
+#include "crypto/handshake_messages.hpp"
 #include "crypto/pin.hpp"
 #include "crypto/secure_channel.hpp"
 #include "net/endpoint.hpp"
@@ -23,8 +26,18 @@ namespace {
 
 using namespace std::chrono_literals;
 
-[[nodiscard]] crypto::Pin pin_of(std::string_view digits) {
-    return crypto::Pin::parse(digits).value();
+[[nodiscard]] crypto::Credential pin_of(std::string_view digits) {
+    return crypto::Credential::from_pin(crypto::Pin::parse(digits).value());
+}
+
+/// A host that only accepts the PIN `digits` (and refuses any attempt to resume).
+[[nodiscard]] CredentialSource pin_source(std::string_view digits) {
+    return [pin = std::string{digits}](crypto::CredentialKind kind) -> CredentialChoice {
+        if (kind != crypto::CredentialKind::Pin) {
+            return std::unexpected{crypto::RejectReason::ResumeUnavailable};
+        }
+        return pin_of(pin);
+    };
 }
 
 class HandshakeIoTest : public ::testing::Test {
@@ -59,7 +72,7 @@ protected:
 
 TEST_F(HandshakeIoTest, CorrectPinEstablishesAnEncryptedSession) {
     auto host_future = serve([](net::TcpConnection connection) {
-        return accept_client(std::move(connection), pin_of("482915"));
+        return accept_client(std::move(connection), pin_source("482915"));
     });
     auto client = connect_to_host(host_endpoint(), pin_of("482915"), 2s);
     auto host = host_future.get();
@@ -81,7 +94,7 @@ TEST_F(HandshakeIoTest, CorrectPinEstablishesAnEncryptedSession) {
 
 TEST_F(HandshakeIoTest, DatagramKeysInteroperate) {
     auto host_future = serve([](net::TcpConnection connection) {
-        return accept_client(std::move(connection), pin_of("111222"));
+        return accept_client(std::move(connection), pin_source("111222"));
     });
     auto client = connect_to_host(host_endpoint(), pin_of("111222"), 2s).value();
     auto host = host_future.get().value();
@@ -100,7 +113,7 @@ TEST_F(HandshakeIoTest, DatagramKeysInteroperate) {
 
 TEST_F(HandshakeIoTest, WrongPinFailsOnBothSides) {
     auto host_future = serve([](net::TcpConnection connection) {
-        return accept_client(std::move(connection), pin_of("000001"));
+        return accept_client(std::move(connection), pin_source("000001"));
     });
     const auto client = connect_to_host(host_endpoint(), pin_of("000002"), 2s);
     const auto host = host_future.get();
@@ -112,7 +125,7 @@ TEST_F(HandshakeIoTest, WrongPinFailsOnBothSides) {
 
 TEST_F(HandshakeIoTest, SilentClientTimesOutInsteadOfHanging) {
     auto host_future = serve([](net::TcpConnection connection) {
-        return accept_client(std::move(connection), pin_of("123123"));
+        return accept_client(std::move(connection), pin_source("123123"));
     });
     // Connect but never send a hello; the host gives up after k_handshake_timeout.
     const auto silent = net::TcpConnection::connect(host_endpoint(), 2s);
@@ -124,13 +137,55 @@ TEST_F(HandshakeIoTest, SilentClientTimesOutInsteadOfHanging) {
 
 TEST_F(HandshakeIoTest, ReceiveReturnsNothingWhenIdle) {
     auto host_future = serve([](net::TcpConnection connection) {
-        return accept_client(std::move(connection), pin_of("777777"));
+        return accept_client(std::move(connection), pin_source("777777"));
     });
     const auto client = connect_to_host(host_endpoint(), pin_of("777777"), 2s).value();
     const auto host = host_future.get().value();
     const auto nothing = host.control->receive(30ms);
     ASSERT_TRUE(nothing.has_value());
     EXPECT_FALSE(nothing->has_value());
+}
+
+TEST_F(HandshakeIoTest, ResumeKeyFromASessionOpensTheNext) {
+    auto first_host = serve([](net::TcpConnection connection) {
+        return accept_client(std::move(connection), pin_source("246802"));
+    });
+    const auto first = connect_to_host(host_endpoint(), pin_of("246802"), 2s).value();
+    auto first_at_host = first_host.get().value();
+    EXPECT_EQ(first.credential, crypto::CredentialKind::Pin);
+
+    auto resumed_host = serve([&first_at_host](net::TcpConnection connection) {
+        return accept_client(
+            std::move(connection),
+            [&first_at_host](crypto::CredentialKind kind) -> CredentialChoice {
+                if (kind != crypto::CredentialKind::Resume) {
+                    return std::unexpected{crypto::RejectReason::Busy};
+                }
+                return crypto::Credential::from_resume_key(first_at_host.resume_key);
+            }
+        );
+    });
+    auto resumed =
+        connect_to_host(host_endpoint(), crypto::Credential::from_resume_key(first.resume_key), 2s);
+    auto resumed_at_host = resumed_host.get();
+    ASSERT_TRUE(resumed.has_value()) << resumed.error().describe();
+    ASSERT_TRUE(resumed_at_host.has_value()) << resumed_at_host.error().describe();
+    EXPECT_EQ(resumed->credential, crypto::CredentialKind::Resume);
+    EXPECT_EQ(resumed_at_host->credential, crypto::CredentialKind::Resume);
+}
+
+TEST_F(HandshakeIoTest, RefusalReachesTheClient) {
+    auto host_future = serve([](net::TcpConnection connection) {
+        return accept_client(std::move(connection), pin_source("123456"));
+    });
+    const crypto::Key stale{};
+    const auto client =
+        connect_to_host(host_endpoint(), crypto::Credential::from_resume_key(stale), 2s);
+    const auto host = host_future.get();
+    ASSERT_FALSE(client.has_value());
+    ASSERT_FALSE(host.has_value());
+    EXPECT_EQ(client.error().kind(), ErrorKind::Refused);
+    EXPECT_EQ(host.error().kind(), ErrorKind::Refused);
 }
 
 } // namespace

@@ -15,11 +15,16 @@
 #include <utility>
 #include <vector>
 
+#include "crypto/credential.hpp"
+#include "crypto/handshake_messages.hpp"
 #include "crypto/pin.hpp"
+#include "crypto/secure_channel.hpp"
 #include "net/endpoint.hpp"
+#include "net/tcp.hpp"
 #include "net/winsock.hpp"
 #include "protocol/control_messages.hpp"
 #include "session/client_session.hpp"
+#include "session/handshake_io.hpp"
 #include "session/host_server.hpp"
 
 namespace viewport::session {
@@ -93,6 +98,7 @@ protected:
             .client_disconnected = [this](
                                        const std::string& reason
                                    ) { m_host_events.record("disconnected:" + reason); },
+            .client_lost = [this](const net::Endpoint&) { m_host_events.record("lost"); },
             .wrong_pin = [this](const net::Endpoint&) { m_host_events.record("wrong-pin"); },
             .configure_stream =
                 [](const protocol::StreamRequest& request) {
@@ -108,18 +114,41 @@ protected:
         m_server = HostServer::start(options, std::move(events)).value();
     }
 
+    [[nodiscard]] net::Endpoint host() const {
+        return net::Endpoint{.address = net::Ipv4Address::loopback(), .port = m_server->port()};
+    }
+
+    [[nodiscard]] Result<std::unique_ptr<ClientSession>> connect(crypto::Credential credential) {
+        return ClientSession::connect(
+            host(), std::move(credential), stream_request(), client_events(), 2s
+        );
+    }
+
     [[nodiscard]] Result<std::unique_ptr<ClientSession>> connect(const crypto::Pin& pin) {
-        const net::Endpoint host{.address = net::Ipv4Address::loopback(), .port = m_server->port()};
-        ClientSessionEvents events{
+        return connect(crypto::Credential::from_pin(pin));
+    }
+
+    [[nodiscard]] Result<std::unique_ptr<ClientSession>> resume(const crypto::Key& key) {
+        return connect(crypto::Credential::from_resume_key(key));
+    }
+
+    /// A bare client that completes the handshake and nothing more: dropping it loses the
+    /// connection without a goodbye, as a laptop whose Wi-Fi fails would.
+    [[nodiscard]] EstablishedSession connect_bare() {
+        return connect_to_host(host(), crypto::Credential::from_pin(m_server->pin()), 2s).value();
+    }
+
+    [[nodiscard]] ClientSessionEvents client_events() {
+        return ClientSessionEvents{
             .stream_started =
                 [this](const protocol::StreamStarted& started) {
                     m_client_events.record("stream:" + std::to_string(started.width));
                 },
-            .disconnected = [this](
-                                const std::string& reason
-                            ) { m_client_events.record("disconnected:" + reason); },
+            .disconnected =
+                [this](const std::string& reason, bool resumable) {
+                    m_client_events.record((resumable ? "lost:" : "disconnected:") + reason);
+                },
         };
-        return ClientSession::connect(host, pin, stream_request(), std::move(events), 2s);
     }
 
     std::optional<net::WinsockSession> m_winsock;
@@ -217,6 +246,117 @@ TEST_F(SessionFlowTest, RoundTripTimeIsMeasured) {
         std::this_thread::sleep_for(100ms);
     }
     EXPECT_GT((*client)->round_trip_time().count(), 0);
+}
+
+TEST_F(SessionFlowTest, LostSessionWaitsAndCanBeResumed) {
+    start_server();
+    auto bare = connect_bare();
+    ASSERT_TRUE(m_host_events.wait_for("connected"));
+    const crypto::Key key = std::move(bare.resume_key);
+    bare.control.reset(); // the connection breaks without a goodbye
+    ASSERT_TRUE(m_host_events.wait_for("lost"));
+    EXPECT_EQ(m_host_events.count("disconnected:"), 0U);
+
+    const auto resumed = resume(key);
+    ASSERT_TRUE(resumed.has_value()) << resumed.error().describe();
+    EXPECT_TRUE(m_client_events.wait_for("stream:1920"));
+    EXPECT_EQ(m_host_events.count("connected"), 2U);
+}
+
+TEST_F(SessionFlowTest, ResumeAfterTheGracePeriodIsRefused) {
+    start_server(HostServerOptions{.resume_grace = 300ms});
+    auto bare = connect_bare();
+    ASSERT_TRUE(m_host_events.wait_for("connected"));
+    const crypto::Key key = std::move(bare.resume_key);
+    bare.control.reset();
+    ASSERT_TRUE(m_host_events.wait_for("lost"));
+    ASSERT_TRUE(m_host_events.wait_for("disconnected:")); // gave up waiting
+
+    const auto late = resume(key);
+    ASSERT_FALSE(late.has_value());
+    EXPECT_EQ(late.error().kind(), ErrorKind::Refused);
+}
+
+TEST_F(SessionFlowTest, PinConnectionReplacesAWaitingSession) {
+    start_server();
+    auto bare = connect_bare();
+    ASSERT_TRUE(m_host_events.wait_for("connected"));
+    const crypto::Key old_key = std::move(bare.resume_key);
+    bare.control.reset();
+    ASSERT_TRUE(m_host_events.wait_for("lost"));
+
+    const auto fresh = connect(m_server->pin());
+    ASSERT_TRUE(fresh.has_value()) << fresh.error().describe();
+    EXPECT_FALSE(resume(old_key).has_value()); // the waiting session is gone
+}
+
+TEST_F(SessionFlowTest, ResumeTakesOverASessionTheHostStillThinksIsAlive) {
+    start_server();
+    const auto bare = connect_bare(); // the laptop noticed a drop the host has not seen yet
+    ASSERT_TRUE(m_host_events.wait_for("connected"));
+    const auto resumed = resume(bare.resume_key);
+    ASSERT_TRUE(resumed.has_value()) << resumed.error().describe();
+    EXPECT_TRUE(m_client_events.wait_for("stream:1920"));
+    EXPECT_EQ(m_host_events.count("connected"), 2U);
+    EXPECT_EQ(m_host_events.count("lost"), 0U);
+    EXPECT_EQ(m_host_events.count("disconnected:"), 0U);
+}
+
+TEST_F(SessionFlowTest, SessionsEndedOnPurposeCannotBeResumed) {
+    start_server();
+    auto client = connect(m_server->pin());
+    ASSERT_TRUE(client.has_value());
+    ASSERT_TRUE(m_host_events.wait_for("connected"));
+    const crypto::Key key = (*client)->take_resume_key();
+    client->reset(); // says goodbye
+    ASSERT_TRUE(m_host_events.wait_for("disconnected:The client disconnected."));
+    EXPECT_EQ(m_host_events.count("lost"), 0U);
+    const auto again = resume(key);
+    ASSERT_FALSE(again.has_value());
+    EXPECT_EQ(again.error().kind(), ErrorKind::Refused);
+}
+
+TEST_F(SessionFlowTest, ClientReportsALostHostAsResumable) {
+    auto listener = net::TcpListener::listen(net::BindScope::LoopbackOnly, 0).value();
+    const net::Endpoint fake_host{.address = net::Ipv4Address::loopback(), .port = listener.port()};
+    const std::jthread host_side{[&listener] {
+        auto accepted = listener.accept(5s).value();
+        const auto session = accept_client(std::move(accepted.value()), [](crypto::CredentialKind) {
+            return CredentialChoice{
+                crypto::Credential::from_pin(crypto::Pin::parse("123456").value())
+            };
+        });
+        std::this_thread::sleep_for(200ms);
+        // Returning drops the session: the connection breaks without a goodbye.
+    }};
+    const auto client = ClientSession::connect(
+        fake_host,
+        crypto::Credential::from_pin(crypto::Pin::parse("123456").value()),
+        stream_request(),
+        client_events(),
+        2s
+    );
+    ASSERT_TRUE(client.has_value()) << client.error().describe();
+    EXPECT_TRUE(m_client_events.wait_for("lost:"));
+    EXPECT_EQ(m_client_events.count("disconnected:"), 0U);
+}
+
+TEST_F(SessionFlowTest, WrongResumeKeysDoNotLockOutThePin) {
+    start_server(HostServerOptions{.max_failed_attempts = 2});
+    auto bare = connect_bare();
+    ASSERT_TRUE(m_host_events.wait_for("connected"));
+    bare.control.reset();
+    ASSERT_TRUE(m_host_events.wait_for("lost"));
+
+    crypto::Key forged;
+    forged.bytes().front() = std::byte{0x5A};
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        const auto refused = resume(forged);
+        ASSERT_FALSE(refused.has_value());
+        EXPECT_EQ(refused.error().kind(), ErrorKind::Authentication);
+    }
+    const auto by_pin = connect(m_server->pin());
+    EXPECT_TRUE(by_pin.has_value()) << by_pin.error().describe();
 }
 
 } // namespace

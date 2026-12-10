@@ -26,11 +26,13 @@ namespace {
 
 TEST(HandshakeMessagesTest, EveryMessageRoundTrips) {
     const std::vector<HandshakeMessage> messages{
-        ClientHello{.version = 1, .nonce = nonce_of(1)},
+        ClientHello{.version = 1, .credential = CredentialKind::Pin, .nonce = nonce_of(1)},
+        ClientHello{.version = 1, .credential = CredentialKind::Resume, .nonce = nonce_of(5)},
         HostHello{.version = 1, .nonce = nonce_of(2), .share = element_of(3)},
         ClientProof{.share = element_of(4), .confirmation = Confirmation{}},
         HostProof{.confirmation = Confirmation{}},
         Reject{.reason = RejectReason::LockedOut},
+        Reject{.reason = RejectReason::ResumeUnavailable},
     };
     for (const auto& message : messages) {
         const auto decoded = decode_handshake_message(encode_handshake_message(message));
@@ -41,12 +43,22 @@ TEST(HandshakeMessagesTest, EveryMessageRoundTrips) {
 
 TEST(HandshakeMessagesTest, HelloStartsWithTypeAndMagic) {
     const auto encoded = encode_handshake_message(ClientHello{.version = 1, .nonce = nonce_of(0)});
-    ASSERT_EQ(encoded.size(), 1U + 4U + 2U + k_handshake_nonce_size);
+    ASSERT_EQ(encoded.size(), 1U + 4U + 2U + 1U + k_handshake_nonce_size);
     EXPECT_EQ(encoded.at(0), std::byte{0x01});
     EXPECT_EQ(encoded.at(1), std::byte{'V'});
     EXPECT_EQ(encoded.at(2), std::byte{'P'});
     EXPECT_EQ(encoded.at(3), std::byte{'R'});
     EXPECT_EQ(encoded.at(4), std::byte{'T'});
+    EXPECT_EQ(encoded.at(7), std::byte{0x01}); // the credential kind: PIN
+}
+
+TEST(HandshakeMessagesTest, RejectsUnknownCredentialKinds) {
+    constexpr std::size_t k_credential_offset = 7;
+    for (const auto kind : {std::byte{0x00}, std::byte{0x03}, std::byte{0xFF}}) {
+        auto encoded = encode_handshake_message(ClientHello{.version = 1, .nonce = nonce_of(0)});
+        encoded.at(k_credential_offset) = kind;
+        EXPECT_FALSE(decode_handshake_message(encoded).has_value());
+    }
 }
 
 TEST(HandshakeMessagesTest, LargestMessagesAreAccepted) {

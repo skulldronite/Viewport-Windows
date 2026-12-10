@@ -70,7 +70,7 @@ Status Window::create_window(const Creation& creation) {
                              CW_USEDEFAULT,
                              sized ? frame.right - frame.left : CW_USEDEFAULT,
                              sized ? frame.bottom - frame.top : CW_USEDEFAULT,
-                             nullptr,
+                             creation.owner,
                              nullptr,
                              instance,
                              this

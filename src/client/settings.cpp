@@ -1,0 +1,117 @@
+#include "client/settings.hpp"
+
+#include <windows.h>
+
+#include <shlobj.h>
+
+#include <wil/resource.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+
+#include "common/error.hpp"
+#include "common/log.hpp"
+
+namespace viewport::client {
+
+namespace {
+
+constexpr std::string_view k_keep_awake = "keep_awake";
+/// A settings file is a few lines; anything far larger is not ours.
+constexpr std::uintmax_t k_max_file_size = std::uintmax_t{64} * 1024;
+
+[[nodiscard]] std::string_view trim(std::string_view text) noexcept {
+    constexpr std::string_view k_blank = " \t\r\n";
+    const auto first = text.find_first_not_of(k_blank);
+    if (first == std::string_view::npos) {
+        return {};
+    }
+    const auto last = text.find_last_not_of(k_blank);
+    return text.substr(first, last - first + 1);
+}
+
+[[nodiscard]] std::optional<bool> parse_flag(std::string_view value) noexcept {
+    if (value == "1") {
+        return true;
+    }
+    if (value == "0") {
+        return false;
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] Result<std::filesystem::path> settings_path() {
+    wil::unique_cotaskmem_string roaming;
+    const HRESULT result =
+        SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, nullptr, roaming.put());
+    if (FAILED(result)) {
+        return std::unexpected{hresult_error("Locating %APPDATA%", result)};
+    }
+    return std::filesystem::path{roaming.get()} / L"Viewport" / L"client.ini";
+}
+
+} // namespace
+
+ClientSettings parse_settings(std::string_view text) {
+    ClientSettings settings;
+    while (!text.empty()) {
+        const auto end = text.find('\n');
+        const std::string_view line = trim(text.substr(0, end));
+        text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+
+        const auto equals = line.find('=');
+        if (equals == std::string_view::npos) {
+            continue;
+        }
+        const std::string_view name = trim(line.substr(0, equals));
+        const std::string_view value = trim(line.substr(equals + 1));
+        if (name == k_keep_awake) {
+            settings.keep_awake = parse_flag(value).value_or(settings.keep_awake);
+        }
+    }
+    return settings;
+}
+
+std::string format_settings(const ClientSettings& settings) {
+    return std::format("{}={}\n", k_keep_awake, settings.keep_awake ? 1 : 0);
+}
+
+ClientSettings load_settings() {
+    const auto path = settings_path();
+    if (!path) {
+        log::warning("settings unavailable: {}", path.error().describe());
+        return {};
+    }
+    std::error_code error;
+    const auto size = std::filesystem::file_size(*path, error);
+    if (error || size > k_max_file_size) {
+        return {}; // not saved yet (or not ours): the defaults
+    }
+    std::ifstream file{*path, std::ios::binary};
+    const std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    return parse_settings(text);
+}
+
+void save_settings(const ClientSettings& settings) {
+    const auto path = settings_path();
+    if (!path) {
+        log::warning("settings not saved: {}", path.error().describe());
+        return;
+    }
+    std::error_code error;
+    std::filesystem::create_directories(path->parent_path(), error);
+    std::ofstream file{*path}; // replaces the old file
+    file << format_settings(settings);
+    if (!file) {
+        log::warning("settings not saved to {}", path->string());
+    }
+}
+
+} // namespace viewport::client

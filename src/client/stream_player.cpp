@@ -2,9 +2,11 @@
 
 #include <windows.h>
 
+#include <chrono>
 #include <format>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <utility>
 
@@ -41,84 +43,147 @@ void log_decoder(const VideoDevice& device) {
     );
 }
 
+[[nodiscard]] bool
+same_format(const protocol::StreamStarted& a, const protocol::StreamStarted& b) noexcept {
+    return a.codec == b.codec && a.width == b.width && a.height == b.height;
+}
+
 } // namespace
 
 Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
     const VideoDevice& device,
-    const session::ClientSession& session,
-    session::ClientSession::DatagramKeys keys,
+    const net::Endpoint& host,
     const protocol::StreamStarted& stream,
     std::function<void()> close_requested
 ) {
     // Private constructor, so std::make_unique cannot be used.
-    std::unique_ptr<StreamPlayer> player{new StreamPlayer{}};
+    std::unique_ptr<StreamPlayer> player{new StreamPlayer{device}};
     player->m_statistics = std::make_unique<StreamStatistics>(monotonic_microseconds());
-    StreamStatistics* const statistics = player->m_statistics.get();
 
-    const auto title = std::format("{} - Viewport", net::to_string(session.host().address));
+    const auto title = std::format("{} - Viewport", net::to_string(host.address));
     auto window = StreamWindow::create(title, stream.width, stream.height);
     if (!window) {
         return std::unexpected{std::move(window.error())};
     }
     player->m_window = std::move(*window);
-
-    auto pipeline = VideoPipeline::start(
-        device,
-        player->m_window->handle(),
-        stream.codec,
-        [&session] {
-            if (auto sent = session.send(protocol::KeyframeRequest{}); !sent) {
-                log::warning("keyframe request not sent: {}", sent.error().describe());
-            }
-        },
-        statistics
-    );
-    if (!pipeline) {
-        return std::unexpected{std::move(pipeline.error())};
+    if (auto started = player->start_pipeline(stream); !started) {
+        return std::unexpected{std::move(started.error())};
     }
-    player->m_pipeline = std::move(*pipeline);
 
-    VideoPipeline* const video = player->m_pipeline.get();
-    auto receiver = MediaReceiver::start(
-        session.host(),
-        std::move(keys.send),
-        std::move(keys.receive),
-        [video](protocol::AssembledFrame frame) { video->submit(std::move(frame)); },
-        statistics
-    );
-    if (!receiver) {
-        return std::unexpected{std::move(receiver.error())};
-    }
-    player->m_receiver = std::move(*receiver);
-
-    // Window events run on this (the window's) thread; the destructor clears them before the
-    // receiver and the pipeline go, so both pointers are valid whenever they run.
-    MediaReceiver* const media = player->m_receiver.get();
+    // Window events run on this (the window's) thread, like attach() and detach(), so the
+    // receiver they reach is always the current one. The destructor clears them first.
+    const StreamPlayer* const self = player.get();
     player->m_window->set_events(
         StreamWindow::Events{
             .close_requested = std::move(close_requested),
-            .resized = [video](UINT width, UINT height) { video->resize(width, height); },
-            .input = [media](
-                         std::span<const protocol::InputEvent> events
-                     ) { media->send_input(events); },
+            .resized = [self](UINT width, UINT height) { self->m_pipeline->resize(width, height); },
+            .input =
+                [self](std::span<const protocol::InputEvent> events) {
+                    if (self->m_receiver) {
+                        self->m_receiver->send_input(events);
+                    }
+                },
         }
     );
-
-    player->m_reporter = StatsReporter::start(*statistics, session);
     log_decoder(device);
     player->m_window->show();
-    log::info(
-        "playing {} x {} at {} fps",
-        stream.width,
-        stream.height,
-        static_cast<int>(stream.frame_rate)
-    );
     return player;
 }
 
 StreamPlayer::~StreamPlayer() {
     if (m_window) {
         m_window->set_events({});
+    }
+    detach();
+}
+
+Status StreamPlayer::start_pipeline(const protocol::StreamStarted& stream) {
+    m_pipeline.reset(); // one swap chain per window: the old one goes first
+    StreamPlayer* const self = this;
+    auto pipeline = VideoPipeline::start(
+        *m_device,
+        m_window->handle(),
+        stream.codec,
+        [self] { self->request_keyframe(); },
+        m_statistics.get()
+    );
+    if (!pipeline) {
+        return std::unexpected{std::move(pipeline.error())};
+    }
+    m_pipeline = std::move(*pipeline);
+    m_window->set_stream_size(stream.width, stream.height);
+    m_stream = stream;
+    return {};
+}
+
+Status StreamPlayer::attach(
+    const session::ClientSession& session,
+    session::ClientSession::DatagramKeys keys,
+    const protocol::StreamStarted& stream
+) {
+    detach();
+    if (!same_format(stream, m_stream)) {
+        if (auto started = start_pipeline(stream); !started) {
+            return started;
+        }
+    } else {
+        m_pipeline->restart_stream();
+    }
+
+    VideoPipeline* const video = m_pipeline.get();
+    auto receiver = MediaReceiver::start(
+        session.host(),
+        std::move(keys.send),
+        std::move(keys.receive),
+        [video](protocol::AssembledFrame frame) { video->submit(std::move(frame)); },
+        m_statistics.get()
+    );
+    if (!receiver) {
+        return std::unexpected{std::move(receiver.error())};
+    }
+    {
+        const std::scoped_lock lock{m_session_mutex};
+        m_session = &session;
+    }
+    m_receiver = std::move(*receiver);
+    m_reporter = StatsReporter::start(*m_statistics, session);
+    m_window->hide_reconnecting();
+    log::info(
+        "playing {} x {} at {} fps",
+        stream.width,
+        stream.height,
+        static_cast<int>(stream.frame_rate)
+    );
+    return {};
+}
+
+void StreamPlayer::detach() {
+    m_reporter.reset();
+    m_receiver.reset();
+    {
+        const std::scoped_lock lock{m_session_mutex};
+        m_session = nullptr;
+    }
+    if (m_window) {
+        m_window->release_input();
+    }
+}
+
+void StreamPlayer::show_reconnecting(std::chrono::steady_clock::time_point deadline) {
+    m_window->show_reconnecting(deadline);
+}
+
+void StreamPlayer::hide_reconnecting() {
+    m_window->hide_reconnecting();
+}
+
+void StreamPlayer::request_keyframe() {
+    const std::scoped_lock lock{m_session_mutex};
+    if (m_session == nullptr) {
+        return; // between sessions: the next one starts with a keyframe anyway
+    }
+    if (auto sent = m_session->send(protocol::KeyframeRequest{}); !sent) {
+        log::warning("keyframe request not sent: {}", sent.error().describe());
     }
 }
 
