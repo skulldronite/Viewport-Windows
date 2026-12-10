@@ -132,6 +132,10 @@ struct SecureAttention {
 /// Largest cursor sent, per side; the host shrinks bigger ones (large accessibility cursors).
 inline constexpr std::uint16_t k_max_cursor_dimension = 96;
 
+/// Windows' 100 % scaling, and the range of scalings a CursorShape may report (100-1000 %).
+inline constexpr std::uint16_t k_standard_dpi = 96;
+inline constexpr std::uint16_t k_max_cursor_dpi = 960;
+
 /// Host -> client: the mouse pointer's new shape, in the form Windows cursors take: a 32-bit
 /// colour image plus a 1-bit AND mask. Shown as (screen AND mask) XOR colour unless
 /// `has_alpha`, in which case the colour's alpha blends it and the mask is ignored.
@@ -143,6 +147,9 @@ struct CursorShape {
     std::uint16_t hotspot_x = 0; ///< Inside the image.
     std::uint16_t hotspot_y = 0;
     bool has_alpha = false;
+    /// The scaling the image was drawn for (k_standard_dpi..k_max_cursor_dpi): a host at 200 %
+    /// sends a twice-as-big pointer with 192, so the client can show it at its own scaling.
+    std::uint16_t dpi = k_standard_dpi;
     std::vector<std::byte> color; ///< BGRA, top row first, width * height * 4 bytes.
     std::vector<std::byte> mask;  ///< Rows of ceil(width / 8) bytes, top row first, MSB first.
 

@@ -25,7 +25,7 @@ template <typename T>
 using Tag = std::type_identity<T>;
 
 // The largest cursor (type, header fields, colour and mask) must fit one control message.
-constexpr std::size_t k_cursor_header_size = 2 + (4 * sizeof(std::uint16_t)) + 1;
+constexpr std::size_t k_cursor_header_size = 2 + (5 * sizeof(std::uint16_t)) + 1;
 static_assert(
     k_cursor_header_size + (std::size_t{k_max_cursor_dimension} * k_max_cursor_dimension * 4U)
         + (cursor_mask_stride(k_max_cursor_dimension) * k_max_cursor_dimension)
@@ -88,6 +88,7 @@ void write_payload(ByteWriter& writer, const CursorShape& message) {
     writer.write(message.hotspot_x);
     writer.write(message.hotspot_y);
     writer.write_bool(message.has_alpha);
+    writer.write(message.dpi);
     writer.write_bytes(message.color);
     writer.write_bytes(message.mask);
 }
@@ -164,13 +165,15 @@ read_payload(ByteReader& reader, Tag<CursorShape> /*tag*/) {
     const auto hotspot_x = reader.read<std::uint16_t>();
     const auto hotspot_y = reader.read<std::uint16_t>();
     const auto has_alpha = reader.read_bool();
-    if (!width || !height || !hotspot_x || !hotspot_y || !has_alpha) {
+    const auto dpi = reader.read<std::uint16_t>();
+    if (!width || !height || !hotspot_x || !hotspot_y || !has_alpha || !dpi) {
         return std::nullopt;
     }
     const auto fits = [](std::uint16_t side) {
         return side >= 1 && side <= k_max_cursor_dimension;
     };
-    if (!fits(*width) || !fits(*height) || *hotspot_x >= *width || *hotspot_y >= *height) {
+    if (!fits(*width) || !fits(*height) || *hotspot_x >= *width || *hotspot_y >= *height
+        || *dpi < k_standard_dpi || *dpi > k_max_cursor_dpi) {
         return std::nullopt;
     }
     const auto color = reader.read_bytes(std::size_t{*width} * *height * 4U);
@@ -184,6 +187,7 @@ read_payload(ByteReader& reader, Tag<CursorShape> /*tag*/) {
         .hotspot_x = *hotspot_x,
         .hotspot_y = *hotspot_y,
         .has_alpha = *has_alpha,
+        .dpi = *dpi,
         .color = {color->begin(), color->end()},
         .mask = {mask->begin(), mask->end()},
     };

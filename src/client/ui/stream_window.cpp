@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "client/ui/cursor_image.hpp"
+#include "client/ui/cursor_scale.hpp"
 #include "client/ui/keyboard_hook.hpp"
 #include "client/ui/status_banner.hpp"
 #include "common/error.hpp"
@@ -104,7 +105,16 @@ void StreamWindow::set_events(Events events) {
 }
 
 void StreamWindow::set_cursor(const protocol::CursorShape& shape) {
-    auto cursor = create_cursor(shape);
+    m_cursor_shape = shape;
+    apply_cursor_shape();
+}
+
+void StreamWindow::apply_cursor_shape() {
+    if (!m_cursor_shape) {
+        return;
+    }
+    // Drawn for this window's scaling, so a 200 % host's pointer is not twice the usual size.
+    auto cursor = create_cursor(scale_cursor(*m_cursor_shape, GetDpiForWindow(handle())));
     if (!cursor) {
         log::warning("host cursor not shown: {}", cursor.error().describe());
         return;
@@ -292,6 +302,7 @@ std::optional<LRESULT> StreamWindow::on_message(UINT message, WPARAM wparam, LPA
                 suggested->bottom - suggested->top,
                 SWP_NOZORDER | SWP_NOACTIVATE
             );
+            apply_cursor_shape(); // the pointer's size follows the new scaling
             return 0;
         }
         case WM_CLOSE:

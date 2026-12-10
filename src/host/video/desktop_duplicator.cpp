@@ -4,6 +4,7 @@
 
 #include <d3d11.h>
 #include <dxgi1_6.h>
+#include <shellscalingapi.h>
 
 #include <wil/com.h>
 
@@ -98,6 +99,13 @@ Result<DesktopDuplicator> DesktopDuplicator::create(const GpuDevice& gpu) {
     duplicator.m_duplication = std::move(*duplication);
     duplicator.m_size = image;
     duplicator.m_rotation = rotation;
+    // The scaling Windows draws this monitor's pointer for (this process is per-monitor aware,
+    // so the real value is reported).
+    UINT dpi_x = protocol::k_standard_dpi;
+    UINT dpi_y = protocol::k_standard_dpi;
+    if (SUCCEEDED(GetDpiForMonitor(output.Monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y))) {
+        duplicator.m_dpi = dpi_x;
+    }
     if (rotation == Rotation::None) {
         log::info("capturing {}x{}", desktop.width, desktop.height);
     } else {
@@ -194,7 +202,7 @@ void DesktopDuplicator::collect_pointer(const DXGI_OUTDUPL_FRAME_INFO& info) {
         );
         return;
     }
-    if (auto converted = to_cursor_shape(shape, m_pointer_buffer)) {
+    if (auto converted = to_cursor_shape(shape, m_pointer_buffer, m_dpi)) {
         m_pointer.shape = std::move(*converted);
     } else {
         log::debug("pointer shape of type {} ignored", shape.Type);

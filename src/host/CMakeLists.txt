@@ -94,7 +94,7 @@ find_package(VPL CONFIG REQUIRED)
 target_link_libraries(
     viewport_host_video
     PUBLIC viewport::host_audio viewport::host_broker viewport::crypto viewport::net d3d11 dxgi
-    PRIVATE VPL::dispatcher
+    PRIVATE VPL::dispatcher shcore
 )
 
 viewport_add_shader(

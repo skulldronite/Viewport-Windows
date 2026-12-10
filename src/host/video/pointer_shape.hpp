@@ -25,8 +25,13 @@ struct PointerUpdate {
     [[nodiscard]] bool empty() const noexcept { return !shape && !visible; }
 };
 
-/// std::nullopt if the shape's type is unknown or its buffer is smaller than it claims.
-[[nodiscard]] std::optional<protocol::CursorShape>
-to_cursor_shape(const DXGI_OUTDUPL_POINTER_SHAPE_INFO& info, std::span<const std::byte> buffer);
+/// `dpi` is the scaling of the monitor the shape was drawn for (Windows draws the pointer bigger
+/// at higher scalings). std::nullopt if the shape's type is unknown or its buffer is smaller
+/// than it claims.
+[[nodiscard]] std::optional<protocol::CursorShape> to_cursor_shape(
+    const DXGI_OUTDUPL_POINTER_SHAPE_INFO& info,
+    std::span<const std::byte> buffer,
+    UINT dpi = protocol::k_standard_dpi
+);
 
 } // namespace viewport::host

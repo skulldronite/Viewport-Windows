@@ -67,7 +67,8 @@ target_sources(
 )
 target_link_libraries(viewport_client_audio PUBLIC viewport::audio)
 
-# Translation of window messages into input events.
+# Translation of window messages into input events, and the host's pointer resized for this
+# display (window-free, so the unit tests can link them).
 add_library(viewport_client_input STATIC)
 add_library(viewport::client_input ALIAS viewport_client_input)
 
@@ -78,6 +79,8 @@ target_sources(
         input/input_mapping.cpp
         input/input_mapping.hpp
         input/local_keys.hpp
+        ui/cursor_scale.cpp
+        ui/cursor_scale.hpp
 )
 target_link_libraries(viewport_client_input PUBLIC viewport::protocol user32)
 

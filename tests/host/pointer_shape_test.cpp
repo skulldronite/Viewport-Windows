@@ -95,6 +95,24 @@ TEST(PointerShapeTest, LargeShapesShrinkToFit) {
     EXPECT_EQ(shape->color.size(), std::size_t{86} * 86 * 4);
 }
 
+TEST(PointerShapeTest, ScalingTravelsWithTheShapeAndFollowsShrinking) {
+    const std::vector<std::byte> normal_buffer(std::size_t{64} * 64 * 4, std::byte{0x40});
+    const auto normal = to_cursor_shape(
+        shape_info(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR, 64, 64, 64 * 4), normal_buffer, 192
+    );
+    ASSERT_TRUE(normal.has_value());
+    EXPECT_EQ(normal->dpi, 192); // a 200 % monitor's pointer, sent as it is
+
+    constexpr UINT k_side = 192; // too big: halved, so it now matches 100 %
+    const std::vector<std::byte> large(std::size_t{k_side} * k_side * 4, std::byte{0x40});
+    const auto shrunk = to_cursor_shape(
+        shape_info(DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR, k_side, k_side, k_side * 4), large, 192
+    );
+    ASSERT_TRUE(shrunk.has_value());
+    EXPECT_EQ(shrunk->width, 96);
+    EXPECT_EQ(shrunk->dpi, 96);
+}
+
 TEST(PointerShapeTest, RejectsShortBuffersAndUnknownTypes) {
     const std::vector<std::byte> buffer(15);
     EXPECT_FALSE(

@@ -96,8 +96,9 @@ private:
 
 } // namespace
 
-std::optional<protocol::CursorShape>
-to_cursor_shape(const DXGI_OUTDUPL_POINTER_SHAPE_INFO& info, std::span<const std::byte> buffer) {
+std::optional<protocol::CursorShape> to_cursor_shape(
+    const DXGI_OUTDUPL_POINTER_SHAPE_INFO& info, std::span<const std::byte> buffer, UINT dpi
+) {
     const bool known = info.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME
                        || info.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR
                        || info.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR;
@@ -123,6 +124,10 @@ to_cursor_shape(const DXGI_OUTDUPL_POINTER_SHAPE_INFO& info, std::span<const std
         .hotspot_y =
             static_cast<std::uint16_t>(std::min<UINT>(info.HotSpot.y / factor, height - 1U)),
         .has_alpha = info.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR,
+        // Shrinking by `factor` draws it as if for a `factor` times smaller scaling.
+        .dpi = static_cast<std::uint16_t>(
+            std::clamp<UINT>(dpi / factor, protocol::k_standard_dpi, protocol::k_max_cursor_dpi)
+        ),
         .color = std::vector<std::byte>(std::size_t{width} * height * k_bytes_per_pixel),
         .mask = std::vector<std::byte>(stride * height),
     };

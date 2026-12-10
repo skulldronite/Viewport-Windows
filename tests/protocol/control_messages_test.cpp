@@ -159,6 +159,21 @@ TEST(ControlMessagesTest, RejectsVideoProblemLongerThanTheLimit) {
     expect_rejected(encoded);
 }
 
+TEST(ControlMessagesTest, CursorCarriesItsScalingWithinRange) {
+    CursorShape scaled = small_cursor();
+    scaled.dpi = 192;
+    const auto decoded = decode_control_message(encode_control_message(scaled));
+    ASSERT_TRUE(decoded.has_value()) << decoded.error().describe();
+    EXPECT_EQ(std::get<CursorShape>(*decoded).dpi, 192);
+
+    CursorShape too_small = small_cursor();
+    too_small.dpi = k_standard_dpi - 1;
+    expect_rejected(too_small);
+    CursorShape too_large = small_cursor();
+    too_large.dpi = k_max_cursor_dpi + 1;
+    expect_rejected(too_large);
+}
+
 TEST(ControlMessagesTest, RejectsEmptyAndTruncatedInput) {
     expect_rejected(std::span<const std::byte>{});
     expect_rejected(bytes_of({0x01}));

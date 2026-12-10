@@ -68,6 +68,7 @@ private:
     wil::com_ptr_nothrow<ID3D11Texture2D> m_image;
     SourceSize m_size;
     Rotation m_rotation = Rotation::None;
+    UINT m_dpi = protocol::k_standard_dpi; ///< The monitor's scaling, sent with pointer shapes.
 
     PointerUpdate m_pointer;                 ///< Not yet taken.
     std::optional<bool> m_pointer_visible;   ///< As last reported.

@@ -81,6 +81,7 @@ viewport_add_test(
     SOURCES
         client/audio_chain_test.cpp
         client/audio_output_test.cpp
+        client/cursor_scale_test.cpp
         client/decoder_choice_test.cpp
         client/drift_resampler_test.cpp
         client/hook_key_rule_test.cpp

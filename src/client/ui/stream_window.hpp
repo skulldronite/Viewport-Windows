@@ -94,6 +94,8 @@ private:
     [[nodiscard]] HCURSOR current_cursor() const noexcept;
     /// Applies a changed cursor at once if the pointer is over the client area.
     void refresh_cursor() const noexcept;
+    /// Turns m_cursor_shape into m_cursor at this window's scaling.
+    void apply_cursor_shape();
 
     Events m_events;
     InputCapture m_input;
@@ -101,6 +103,7 @@ private:
     std::unique_ptr<KeyboardHook> m_hook;   ///< Installed only while full screen.
     bool m_full_screen = false;
     wil::unique_hcursor m_cursor; ///< The host's pointer shape; empty until it arrives.
+    std::optional<protocol::CursorShape> m_cursor_shape; ///< As sent, redrawn on DPI changes.
     bool m_cursor_visible = true;
     WINDOWPLACEMENT m_windowed_placement{}; ///< Where to return from full screen.
 };
