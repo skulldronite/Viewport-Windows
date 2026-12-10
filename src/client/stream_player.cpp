@@ -111,6 +111,7 @@ Status StreamPlayer::start_pipeline(const protocol::StreamStarted& stream) {
         return std::unexpected{std::move(pipeline.error())};
     }
     m_pipeline = std::move(*pipeline);
+    m_pipeline->set_enlarge(m_enlarge);
     m_window->set_stream_size(stream.width, stream.height);
     m_stream = stream;
     return {};
@@ -193,6 +194,14 @@ void StreamPlayer::detach() {
     }
     if (m_window) {
         m_window->release_input();
+    }
+}
+
+void StreamPlayer::set_enlarge(bool enabled) {
+    m_enlarge = enabled;
+    m_window->set_enlarge(enabled);
+    if (m_pipeline) {
+        m_pipeline->set_enlarge(enabled);
     }
 }
 

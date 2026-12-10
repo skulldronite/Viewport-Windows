@@ -14,10 +14,22 @@ TEST(SettingsTest, DefaultsKeepTheLaptopAwakeAndPlaySound) {
 TEST(SettingsTest, RoundTrips) {
     for (const bool keep_awake : {true, false}) {
         for (const bool audio : {true, false}) {
-            const ClientSettings settings{.keep_awake = keep_awake, .audio = audio};
-            EXPECT_EQ(parse_settings(format_settings(settings)), settings);
+            for (const bool never_enlarge : {true, false}) {
+                const ClientSettings settings{
+                    .keep_awake = keep_awake,
+                    .audio = audio,
+                    .never_enlarge = never_enlarge,
+                };
+                EXPECT_EQ(parse_settings(format_settings(settings)), settings);
+            }
         }
     }
+}
+
+TEST(SettingsTest, PicturesStretchUnlessAskedNotTo) {
+    EXPECT_FALSE(ClientSettings{}.never_enlarge);
+    EXPECT_FALSE(parse_settings("keep_awake=1\naudio=1\n").never_enlarge);
+    EXPECT_TRUE(parse_settings("never_enlarge=1\n").never_enlarge);
 }
 
 TEST(SettingsTest, ToleratesSpacesWindowsLineEndingsAndUnknownLines) {

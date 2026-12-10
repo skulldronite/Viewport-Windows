@@ -35,6 +35,20 @@ TEST(LetterboxTest, FitsTheWidthOrTheHeightAndCentres) {
     EXPECT_FLOAT_EQ(empty.width, 0.0F);
 }
 
+TEST(LetterboxTest, WithoutEnlargingASmallerPictureStaysPixelForPixel) {
+    // A 1600 x 900 PC in a 2560 x 1440 window: centred at its own size.
+    const PictureRect actual = fit_picture(2560.0F, 1440.0F, 1600.0F, 900.0F, false);
+    EXPECT_FLOAT_EQ(actual.width, 1600.0F);
+    EXPECT_FLOAT_EQ(actual.height, 900.0F);
+    EXPECT_FLOAT_EQ(actual.left, 480.0F);
+    EXPECT_FLOAT_EQ(actual.top, 270.0F);
+
+    // A bigger picture still shrinks to fit.
+    const PictureRect shrunk = fit_picture(1280.0F, 720.0F, 1600.0F, 900.0F, false);
+    EXPECT_FLOAT_EQ(shrunk.width, 1280.0F);
+    EXPECT_FLOAT_EQ(shrunk.height, 720.0F);
+}
+
 TEST(InputMappingTest, KeysComeFromTheScanCodeAndExtendedBit) {
     const auto a = key_event_from_message(WM_KEYDOWN, 'A', key_lparam(0x1E, false));
     ASSERT_TRUE(a.has_value());

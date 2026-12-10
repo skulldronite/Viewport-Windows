@@ -34,12 +34,14 @@ constexpr std::array k_black{0.0F, 0.0F, 0.0F, 1.0F};
 constexpr float k_half_texel = 0.5F;
 
 /// The viewport that draws the picture letterboxed in the window.
-[[nodiscard]] D3D11_VIEWPORT letterbox(UINT window_w, UINT window_h, int picture_w, int picture_h) {
+[[nodiscard]] D3D11_VIEWPORT
+letterbox(UINT window_w, UINT window_h, int picture_w, int picture_h, bool enlarge) {
     const PictureRect rect = fit_picture(
         static_cast<float>(window_w),
         static_cast<float>(window_h),
         static_cast<float>(picture_w),
-        static_cast<float>(picture_h)
+        static_cast<float>(picture_h),
+        enlarge
     );
     return D3D11_VIEWPORT{
         .TopLeftX = rect.left,
@@ -315,7 +317,8 @@ Status VideoRenderer::draw_and_present(int picture_width, int picture_height) {
     const std::array targets{m_back_buffer.get()};
     context.OMSetRenderTargets(1, targets.data(), nullptr);
     context.ClearRenderTargetView(m_back_buffer.get(), k_black.data());
-    const D3D11_VIEWPORT viewport = letterbox(m_width, m_height, picture_width, picture_height);
+    const D3D11_VIEWPORT viewport =
+        letterbox(m_width, m_height, picture_width, picture_height, m_enlarge);
     context.RSSetViewports(1, &viewport);
     context.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context.IASetInputLayout(nullptr);

@@ -75,6 +75,10 @@ public:
         m_low_latency.store(enabled, std::memory_order_relaxed);
     }
 
+    /// false: never draw the picture bigger than it is. Applies from the next frame. Safe from
+    /// any thread.
+    void set_enlarge(bool enabled) noexcept { m_enlarge.store(enabled, std::memory_order_relaxed); }
+
     [[nodiscard]] std::uint64_t frames_presented() const noexcept {
         return m_presented.load(std::memory_order_relaxed);
     }
@@ -119,6 +123,7 @@ private:
 
     std::atomic<std::uint64_t> m_pending_size{0}; ///< (width << 32 | height), 0 = none.
     std::atomic<bool> m_low_latency{false};
+    std::atomic<bool> m_enlarge{true};
     std::atomic<bool> m_restart{false};
     std::atomic<std::uint64_t> m_presented{0};
     std::jthread m_thread; ///< Last member: joined before the others are destroyed.

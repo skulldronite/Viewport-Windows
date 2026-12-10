@@ -197,6 +197,7 @@ void VideoPipeline::show(const ReadyPicture& ready) {
     }
     const std::uint64_t waited_us = monotonic_microseconds() - wait_started;
     m_renderer->set_low_latency(m_low_latency.load(std::memory_order_relaxed));
+    m_renderer->set_enlarge(m_enlarge.load(std::memory_order_relaxed));
     if (auto shown = m_renderer->present(ready.picture); !shown) {
         log::warning("present failed: {}", shown.error().describe());
         return;

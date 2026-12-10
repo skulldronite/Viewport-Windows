@@ -47,6 +47,9 @@ public:
     /// The stream's picture changed size; mouse positions map onto the new one.
     void set_picture_size(int picture_width, int picture_height) noexcept;
 
+    /// false: the picture is never shown bigger than it is (matches the renderer's choice).
+    void set_enlarge(bool enabled) noexcept;
+
     /// Handles an input message for `window`; std::nullopt for messages it does not own.
     [[nodiscard]] std::optional<LRESULT>
     handle(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
@@ -76,6 +79,7 @@ private:
     float m_picture_height;
     UINT m_window_width = 0;
     UINT m_window_height = 0;
+    bool m_enlarge = true;
     PictureRect m_picture{};
     std::optional<protocol::MouseMove> m_last_position;
     std::set<std::pair<std::uint8_t, bool>> m_keys_down; ///< (scan code, extended).

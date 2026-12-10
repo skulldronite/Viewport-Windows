@@ -25,11 +25,12 @@ constexpr UINT k_wake = WM_APP + 1;
 constexpr int k_connect_id = 101;
 constexpr int k_keep_awake_id = 102;
 constexpr int k_audio_id = 103;
+constexpr int k_enlarge_id = 104;
 constexpr int k_max_address_length = 15; // "255.255.255.255"
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 420;
-constexpr int k_height = 330;
+constexpr int k_height = 358;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
 
@@ -85,6 +86,7 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             );
             m_controller->set_keep_awake(m_settings.keep_awake);
             m_controller->set_audio(m_settings.audio);
+            m_controller->set_enlarge(!m_settings.never_enlarge);
             create_controls();
             apply_fonts();
             layout();
@@ -136,6 +138,10 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
                 on_audio_clicked();
                 return 0;
             }
+            if (HIWORD(wparam) == BN_CLICKED && LOWORD(wparam) == k_enlarge_id) {
+                on_enlarge_clicked();
+                return 0;
+            }
             return std::nullopt;
         case k_wake:
             if (m_controller) {
@@ -185,6 +191,13 @@ void ConnectWindow::create_controls() {
         BS_AUTOCHECKBOX | WS_TABSTOP,
         k_keep_awake_id
     );
+    m_never_enlarge = ui::create_control(
+        parent,
+        L"BUTTON",
+        "Never stretch a smaller PC screen",
+        BS_AUTOCHECKBOX | WS_TABSTOP,
+        k_enlarge_id
+    );
     m_connect = ui::create_control(
         parent, L"BUTTON", "Connect", BS_DEFPUSHBUTTON | WS_TABSTOP, k_connect_id
     );
@@ -194,6 +207,9 @@ void ConnectWindow::create_controls() {
     SendMessageW(m_pin, EM_SETLIMITTEXT, crypto::k_pin_digits, 0);
     SendMessageW(m_audio, BM_SETCHECK, m_settings.audio ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(m_keep_awake, BM_SETCHECK, m_settings.keep_awake ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(
+        m_never_enlarge, BM_SETCHECK, m_settings.never_enlarge ? BST_CHECKED : BST_UNCHECKED, 0
+    );
 }
 
 void ConnectWindow::apply_fonts() {
@@ -207,6 +223,7 @@ void ConnectWindow::apply_fonts() {
              m_pin,
              m_audio,
              m_keep_awake,
+             m_never_enlarge,
              m_connect,
              m_status,
          }) {
@@ -227,8 +244,9 @@ void ConnectWindow::layout() const {
     ui::move(m_pin, field_left, scale(108), field_width, scale(28));
     ui::move(m_audio, field_left, scale(146), field_width, scale(24));
     ui::move(m_keep_awake, field_left, scale(174), field_width, scale(24));
-    ui::move(m_connect, field_left, scale(212), scale(128), scale(34));
-    ui::move(m_status, left, scale(262), scale(k_width - 48), scale(48));
+    ui::move(m_never_enlarge, field_left, scale(202), field_width, scale(24));
+    ui::move(m_connect, field_left, scale(240), scale(128), scale(34));
+    ui::move(m_status, left, scale(290), scale(k_width - 48), scale(48));
 }
 // NOLINTEND(readability-magic-numbers)
 
@@ -269,6 +287,12 @@ void ConnectWindow::on_audio_clicked() {
     m_settings.audio = SendMessageW(m_audio, BM_GETCHECK, 0, 0) == BST_CHECKED;
     save_settings(m_settings);
     m_controller->set_audio(m_settings.audio);
+}
+
+void ConnectWindow::on_enlarge_clicked() {
+    m_settings.never_enlarge = SendMessageW(m_never_enlarge, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    save_settings(m_settings);
+    m_controller->set_enlarge(!m_settings.never_enlarge); // applies to a running stream too
 }
 
 void ConnectWindow::show_stage(SessionController::Stage stage) {

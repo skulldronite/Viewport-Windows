@@ -57,6 +57,9 @@ public:
     /// Present without waiting for the display refresh (may tear). Ignored if unsupported.
     void set_low_latency(bool enabled) noexcept { m_low_latency = enabled && m_tearing_supported; }
 
+    /// false: never draw the picture bigger than it is (see letterbox.hpp).
+    void set_enlarge(bool enabled) noexcept { m_enlarge = enabled; }
+
 private:
     VideoRenderer() = default;
 
@@ -107,6 +110,7 @@ private:
     UINT m_swap_flags = 0;
     bool m_tearing_supported = false;
     bool m_low_latency = false;
+    bool m_enlarge = true;
 };
 
 } // namespace viewport::client

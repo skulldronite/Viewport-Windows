@@ -72,6 +72,9 @@ public:
     void set_cursor(const protocol::CursorShape& shape) { m_window->set_cursor(shape); }
     void set_cursor_visible(bool visible) { m_window->set_cursor_visible(visible); }
 
+    /// false: the picture is never shown bigger than it is (sharper for a smaller screen).
+    void set_enlarge(bool enabled);
+
 private:
     explicit StreamPlayer(const VideoDevice& device) noexcept : m_device{&device} {}
 
@@ -84,6 +87,7 @@ private:
 
     const VideoDevice* m_device;
     protocol::StreamStarted m_stream;
+    bool m_enlarge = true; ///< Also given to each new pipeline.
 
     std::mutex m_session_mutex; ///< Guards m_session, read on the video thread.
     const session::ClientSession* m_session = nullptr;

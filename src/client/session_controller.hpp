@@ -72,6 +72,9 @@ public:
     /// Whether to ask for the PC's sound (from the next connection on).
     void set_audio(bool enabled) noexcept { m_audio_enabled = enabled; }
 
+    /// Whether the picture may be shown bigger than the PC's screen (applies at once).
+    void set_enlarge(bool enabled);
+
     [[nodiscard]] Stage stage() const noexcept { return m_stage; }
 
 private:
@@ -101,6 +104,7 @@ private:
     Stage m_stage = Stage::Idle;
     bool m_keep_awake_enabled = true;
     bool m_audio_enabled = true;
+    bool m_enlarge_enabled = true;
     bool m_stream_closed = false; ///< The user closed the stream window (UI thread only).
     std::uint64_t m_generation = 0;
 

@@ -46,6 +46,7 @@ private:
     void layout() const;
     void on_connect_clicked();
     void on_keep_awake_clicked();
+    void on_enlarge_clicked();
     void on_audio_clicked();
     void show_stage(SessionController::Stage stage);
     void set_status(const std::string& text) const;
@@ -64,6 +65,7 @@ private:
     HWND m_pin = nullptr;
     HWND m_audio = nullptr;
     HWND m_keep_awake = nullptr;
+    HWND m_never_enlarge = nullptr;
     HWND m_connect = nullptr;
     HWND m_status = nullptr;
 

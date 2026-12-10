@@ -205,6 +205,13 @@ void SessionController::set_keep_awake(bool enabled) {
     update_keep_awake();
 }
 
+void SessionController::set_enlarge(bool enabled) {
+    m_enlarge_enabled = enabled;
+    if (m_player) {
+        m_player->set_enlarge(enabled);
+    }
+}
+
 void SessionController::on_wake() {
     std::optional<Outcome> outcome;
     {
@@ -299,6 +306,7 @@ void SessionController::start_stream(const protocol::StreamStarted& stream) {
         return;
     }
     m_player = std::move(*player);
+    m_player->set_enlarge(m_enlarge_enabled);
     if (m_cursor) {
         m_player->set_cursor(*m_cursor);
     }

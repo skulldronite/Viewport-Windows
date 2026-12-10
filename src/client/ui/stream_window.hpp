@@ -68,6 +68,9 @@ public:
     /// The stream's picture changed size (a resumed session with a different stream).
     void set_stream_size(int stream_width, int stream_height) noexcept;
 
+    /// false: the picture is never shown bigger than it is (mouse aiming follows).
+    void set_enlarge(bool enabled) noexcept { m_input.set_enlarge(enabled); }
+
     /// True while the PC's sound plays here: the volume keys then change this laptop's volume.
     void set_local_volume_keys(bool local) noexcept { m_input.set_local_volume_keys(local); }
 
