@@ -122,5 +122,5 @@ viewport_add_test(
         host/send_statistics_test.cpp
         host/video_streamer_test.cpp
         host/stream_config_test.cpp
-    LIBRARIES viewport::host_broker viewport::host_input viewport::host_video ole32
+    LIBRARIES viewport::host_broker viewport::host_engine ole32
 )

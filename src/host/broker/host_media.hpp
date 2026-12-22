@@ -8,7 +8,10 @@
 // Input datagrams from the client are sequenced by an InputInbox (each event applied once, in
 // order), handed to the input handler on the receiver thread, and acknowledged at once.
 //
-// The PC's sound goes out the same way when the client asks for it (AudioStreamer).
+// The PC's sound goes out the same way when the client asks for it.
+//
+// The picture, sound and input themselves are the HostEngine's work; this class is only their
+// network side.
 //
 // Sending (streamer and audio threads) and receiving (receiver thread) use separate locks, so a
 // keyframe burst never delays incoming datagrams.
@@ -26,8 +29,8 @@
 
 #include "common/error.hpp"
 #include "crypto/secure_channel.hpp"
-#include "host/audio/audio_streamer.hpp"
-#include "host/video/video_streamer.hpp"
+#include "host/broker/stream_config.hpp"
+#include "host/engine/host_engine.hpp"
 #include "net/endpoint.hpp"
 #include "net/udp.hpp"
 #include "protocol/control_messages.hpp"
@@ -39,15 +42,13 @@ namespace viewport::host {
 
 class HostMedia {
 public:
-    struct Handlers {
-        /// Each client input event once, in order, on the receiver thread.
-        std::function<void(std::span<const protocol::InputEvent>)> input;
-        /// Mouse pointer changes while video runs, on the streamer thread.
-        PointerSink pointer;
-    };
+    /// Mouse pointer changes while video runs, on the engine's thread. May be empty.
+    using PointerHandler = std::function<void(const PointerUpdate&)>;
 
-    [[nodiscard]] static Result<std::unique_ptr<HostMedia>>
-    start(net::BindScope scope, std::uint16_t port, Handlers handlers);
+    /// `engine` does the work and must outlive the returned object.
+    [[nodiscard]] static Result<std::unique_ptr<HostMedia>> start(
+        net::BindScope scope, std::uint16_t port, HostEngine& engine, PointerHandler pointer = {}
+    );
 
     HostMedia(const HostMedia&) = delete;
     HostMedia& operator=(const HostMedia&) = delete;
@@ -71,14 +72,14 @@ public:
     [[nodiscard]] Status start_audio();
     void stop_audio();
 
-    /// Stops video and sound and forgets the session's keys and endpoint. On return the input
-    /// handler is not running and will not be called for this session again.
+    /// Stops video and sound, forgets the session's keys and endpoint, and releases whatever the
+    /// client was holding down. On return no input of this session will be applied any more.
     void end_session();
 
     [[nodiscard]] std::uint16_t port() const noexcept { return m_socket.port(); }
 
 private:
-    HostMedia(net::UdpSocket socket, Handlers handlers);
+    HostMedia(net::UdpSocket socket, HostEngine& engine);
 
     void receive_loop(const std::stop_token& stop);
     void handle_datagram(const net::Endpoint& from, std::span<const std::byte> datagram);
@@ -86,16 +87,15 @@ private:
     void handle_input(const net::Endpoint& from, std::span<const std::byte> payload);
     void send_frame(const protocol::FrameInfo& info, std::span<const std::byte> encoded);
     void send_audio(std::span<const std::byte> payload);
-    void stop_video();
 
     net::UdpSocket m_socket;
-    Handlers m_handlers;
+    HostEngine& m_engine;
 
     std::mutex m_receive_mutex; ///< Guards the fields below (receiver thread side).
     std::optional<net::Ipv4Address> m_client;
     std::optional<crypto::DatagramOpener> m_opener;
 
-    /// Guards m_inbox and is held while the input handler runs, so once end_session() returns
+    /// Guards m_inbox and is held while the engine applies input, so once end_session() returns
     /// no event of the old session can still be injected (it would undo a release_all()).
     std::mutex m_input_mutex;
     std::optional<protocol::InputInbox> m_inbox;
@@ -103,12 +103,6 @@ private:
     std::mutex m_send_mutex; ///< Guards the fields below (streamer thread side).
     std::optional<crypto::DatagramSealer> m_sealer;
     std::optional<net::Endpoint> m_endpoint;
-
-    std::mutex m_streamer_mutex; ///< Guards m_streamer itself (not its work).
-    std::unique_ptr<VideoStreamer> m_streamer;
-
-    std::mutex m_audio_mutex; ///< Guards m_audio itself (not its work).
-    std::unique_ptr<AudioStreamer> m_audio;
 
     std::jthread m_receiver; ///< Last member: joined before the others are destroyed.
 };

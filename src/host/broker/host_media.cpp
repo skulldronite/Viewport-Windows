@@ -1,4 +1,4 @@
-#include "host/video/host_media.hpp"
+#include "host/broker/host_media.hpp"
 
 #include <array>
 #include <chrono>
@@ -16,8 +16,6 @@
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "crypto/secure_channel.hpp"
-#include "host/audio/audio_streamer.hpp"
-#include "host/video/video_streamer.hpp"
 #include "net/endpoint.hpp"
 #include "net/tcp.hpp"
 #include "net/udp.hpp"
@@ -44,11 +42,12 @@ constexpr auto k_audio = static_cast<std::uint8_t>(protocol::DatagramType::Audio
 
 } // namespace
 
-HostMedia::HostMedia(net::UdpSocket socket, Handlers handlers)
-    : m_socket{std::move(socket)}, m_handlers{std::move(handlers)} {}
+HostMedia::HostMedia(net::UdpSocket socket, HostEngine& engine)
+    : m_socket{std::move(socket)}, m_engine{engine} {}
 
-Result<std::unique_ptr<HostMedia>>
-HostMedia::start(net::BindScope scope, std::uint16_t port, Handlers handlers) {
+Result<std::unique_ptr<HostMedia>> HostMedia::start(
+    net::BindScope scope, std::uint16_t port, HostEngine& engine, PointerHandler pointer
+) {
     auto socket = net::UdpSocket::bind(scope, port);
     if (!socket) {
         return std::unexpected{std::move(socket.error())};
@@ -58,19 +57,28 @@ HostMedia::start(net::BindScope scope, std::uint16_t port, Handlers handlers) {
         log::warning("could not enlarge UDP buffers: {}", sized.error().describe());
     }
     // Private constructor, so std::make_unique cannot be used.
-    std::unique_ptr<HostMedia> media{new HostMedia{std::move(*socket), std::move(handlers)}};
+    std::unique_ptr<HostMedia> media{new HostMedia{std::move(*socket), engine}};
+    auto* const raw = media.get();
+    engine.connect_outputs(
+        EngineOutputs{
+            .frame = [raw](const auto& info, auto encoded) { raw->send_frame(info, encoded); },
+            .audio = [raw](auto payload) { raw->send_audio(payload); },
+            .pointer = std::move(pointer),
+        }
+    );
     media->m_receiver =
-        std::jthread{[raw = media.get()](const std::stop_token& stop) { raw->receive_loop(stop); }};
+        std::jthread{[raw](const std::stop_token& stop) { raw->receive_loop(stop); }};
     return media;
 }
 
 HostMedia::~HostMedia() {
-    stop_video();
-    stop_audio();
+    m_engine.stop_video();
+    m_engine.stop_audio();
     m_receiver.request_stop();
     if (m_receiver.joinable()) {
         m_receiver.join();
     }
+    m_engine.release_input();
 }
 
 void HostMedia::begin_session(
@@ -93,56 +101,24 @@ void HostMedia::begin_session(
 
 Result<protocol::StreamStarted>
 HostMedia::start_video(const protocol::StreamRequest& request, SourceSize source) {
-    stop_video();
-    auto streamer = VideoStreamer::start(
-        request,
-        source,
-        [this](const auto& info, auto encoded) { send_frame(info, encoded); },
-        m_handlers.pointer
-    );
-    if (!streamer) {
-        return std::unexpected{std::move(streamer.error())};
-    }
-    protocol::StreamStarted stream = (*streamer)->stream();
-    const std::scoped_lock lock{m_streamer_mutex};
-    m_streamer = std::move(*streamer);
-    return stream;
+    return m_engine.start_video(request, source);
 }
 
 void HostMedia::request_keyframe() noexcept {
-    const std::scoped_lock lock{m_streamer_mutex};
-    if (m_streamer) {
-        m_streamer->request_keyframe();
-    }
+    m_engine.request_keyframe();
 }
 
 Status HostMedia::start_audio() {
-    const std::scoped_lock lock{m_audio_mutex};
-    if (m_audio) {
-        return {};
-    }
-    auto streamer =
-        AudioStreamer::start([this](std::span<const std::byte> payload) { send_audio(payload); });
-    if (!streamer) {
-        return std::unexpected{std::move(streamer.error())};
-    }
-    m_audio = std::move(*streamer);
-    return {};
+    return m_engine.start_audio();
 }
 
 void HostMedia::stop_audio() {
-    std::unique_ptr<AudioStreamer> stopping;
-    {
-        const std::scoped_lock lock{m_audio_mutex};
-        stopping = std::move(m_audio);
-    }
-    // Destroyed (and joined) with no lock held: its sink may be waiting for m_send_mutex.
-    stopping.reset();
+    m_engine.stop_audio();
 }
 
 void HostMedia::end_session() {
-    stop_video();
-    stop_audio();
+    m_engine.stop_video();
+    m_engine.stop_audio();
     {
         const std::scoped_lock lock{m_receive_mutex};
         m_client.reset();
@@ -152,19 +128,10 @@ void HostMedia::end_session() {
         const std::scoped_lock lock{m_input_mutex};
         m_inbox.reset();
     }
+    m_engine.release_input(); // after the inbox is gone, so nothing can be pressed again
     const std::scoped_lock lock{m_send_mutex};
     m_sealer.reset();
     m_endpoint.reset();
-}
-
-void HostMedia::stop_video() {
-    std::unique_ptr<VideoStreamer> stopping;
-    {
-        const std::scoped_lock lock{m_streamer_mutex};
-        stopping = std::move(m_streamer);
-    }
-    // Destroyed (and joined) with no lock held: its sink may be waiting for m_send_mutex.
-    stopping.reset();
 }
 
 void HostMedia::receive_loop(const std::stop_token& stop) {
@@ -230,8 +197,8 @@ void HostMedia::handle_input(const net::Endpoint& from, std::span<const std::byt
         }
         const auto fresh = m_inbox->accept(*packet);
         ack = m_inbox->acknowledgement();
-        if (!fresh.empty() && m_handlers.input) {
-            m_handlers.input(fresh);
+        if (!fresh.empty()) {
+            m_engine.apply_input(fresh);
         }
     }
 

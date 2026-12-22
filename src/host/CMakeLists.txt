@@ -7,13 +7,15 @@ target_sources(
     PRIVATE
         broker/firewall.cpp
         broker/firewall.hpp
+        broker/host_media.cpp
+        broker/host_media.hpp
         broker/stream_config.cpp
         broker/stream_config.hpp
 )
 
 target_link_libraries(
     viewport_host_broker
-    PUBLIC viewport::common viewport::protocol
+    PUBLIC viewport::common viewport::protocol viewport::crypto viewport::net
     PRIVATE ole32 oleaut32
 )
 
@@ -56,8 +58,6 @@ target_sources(
         video/frame_bridge.hpp
         video/frame_pacer.cpp
         video/frame_pacer.hpp
-        video/host_media.cpp
-        video/host_media.hpp
         video/gpu_device.cpp
         video/gpu_device.hpp
         video/nv12_converter.cpp
@@ -93,7 +93,7 @@ find_package(VPL CONFIG REQUIRED)
 
 target_link_libraries(
     viewport_host_video
-    PUBLIC viewport::host_audio viewport::host_broker viewport::crypto viewport::net d3d11 dxgi
+    PUBLIC viewport::host_broker d3d11 dxgi
     PRIVATE VPL::dispatcher shcore
 )
 
@@ -118,6 +118,19 @@ viewport_add_shader(
     DEPENDS video/shaders/nv12_common.hlsli
 )
 
+# The work on the desktop itself, behind the HostEngine interface.
+add_library(viewport_host_engine STATIC)
+add_library(viewport::host_engine ALIAS viewport_host_engine)
+
+target_sources(
+    viewport_host_engine
+    PRIVATE engine/host_engine.hpp engine/local_engine.cpp engine/local_engine.hpp
+)
+target_link_libraries(
+    viewport_host_engine
+    PUBLIC viewport::host_video viewport::host_audio viewport::host_input
+)
+
 add_executable(ViewportHost WIN32)
 
 target_sources(
@@ -130,8 +143,7 @@ target_link_libraries(
     PRIVATE
         viewport::options
         viewport::host_broker
-        viewport::host_input
-        viewport::host_video
+        viewport::host_engine
         viewport::session
         viewport::ui
         ole32

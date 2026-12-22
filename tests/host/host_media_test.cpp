@@ -2,7 +2,7 @@
 // with an encrypted Hello, then receives, decrypts and reassembles live desktop frames.
 // Skips itself on machines without an NVIDIA encoder.
 
-#include "host/video/host_media.hpp"
+#include "host/broker/host_media.hpp"
 
 #include <gtest/gtest.h>
 
@@ -15,6 +15,7 @@
 #include "crypto/secure_channel.hpp"
 #include "crypto/sodium.hpp"
 #include "host/broker/stream_config.hpp"
+#include "host/engine/local_engine.hpp"
 #include "host/video/nvenc_library.hpp"
 #include "net/endpoint.hpp"
 #include "net/udp.hpp"
@@ -69,7 +70,8 @@ TEST(HostMediaTest, StreamsEncryptedVideoOnlyToTheAuthenticatedClient) {
     ASSERT_TRUE(winsock.has_value());
     ASSERT_TRUE(crypto::initialise().has_value());
 
-    auto media = HostMedia::start(net::BindScope::LoopbackOnly, 0, {});
+    LocalEngine engine;
+    auto media = HostMedia::start(net::BindScope::LoopbackOnly, 0, engine);
     ASSERT_TRUE(media.has_value()) << media.error().describe();
     const auto host_to_client = random_key_bytes();
     const auto client_to_host = random_key_bytes();

@@ -1,7 +1,7 @@
-// The host's input path over real UDP on loopback: authenticated input datagrams reach the input
-// handler exactly once and are acknowledged; anything else is ignored. No GPU needed.
+// The host's input path over real UDP on loopback: authenticated input datagrams reach the
+// engine exactly once and are acknowledged; anything else is ignored. No GPU needed.
 
-#include "host/video/host_media.hpp"
+#include "host/broker/host_media.hpp"
 
 #include <gtest/gtest.h>
 
@@ -17,6 +17,7 @@
 
 #include "crypto/secure_channel.hpp"
 #include "crypto/sodium.hpp"
+#include "host/engine/host_engine.hpp"
 #include "net/endpoint.hpp"
 #include "net/udp.hpp"
 #include "net/winsock.hpp"
@@ -39,23 +40,48 @@ constexpr auto k_input_ack = static_cast<std::uint8_t>(protocol::DatagramType::I
     return bytes;
 }
 
+/// Records the input it is given and counts the releases; produces nothing.
+class RecordingEngine final : public HostEngine {
+public:
+    void connect_outputs(EngineOutputs /*outputs*/) override {}
+    Result<protocol::StreamStarted>
+    start_video(const protocol::StreamRequest& /*request*/, SourceSize /*source*/) override {
+        return make_unexpected(ErrorKind::Unsupported, "no video in this test");
+    }
+    void stop_video() override {}
+    void request_keyframe() noexcept override {}
+    Status start_audio() override { return {}; }
+    void stop_audio() override {}
+    void apply_input(std::span<const protocol::InputEvent> events) override {
+        const std::scoped_lock lock{m_mutex};
+        m_applied.insert(m_applied.end(), events.begin(), events.end());
+    }
+    void release_input() override {
+        const std::scoped_lock lock{m_mutex};
+        ++m_releases;
+    }
+
+    [[nodiscard]] std::vector<protocol::InputEvent> applied() {
+        const std::scoped_lock lock{m_mutex};
+        return m_applied;
+    }
+    [[nodiscard]] int releases() {
+        const std::scoped_lock lock{m_mutex};
+        return m_releases;
+    }
+
+private:
+    std::mutex m_mutex;
+    std::vector<protocol::InputEvent> m_applied;
+    int m_releases = 0;
+};
+
 class HostMediaInputTest : public ::testing::Test {
 protected:
     void SetUp() override {
         ASSERT_TRUE(m_winsock.has_value());
         ASSERT_TRUE(crypto::initialise().has_value());
-        auto media = HostMedia::start(
-            net::BindScope::LoopbackOnly,
-            0,
-            HostMedia::Handlers{
-                .input =
-                    [this](std::span<const protocol::InputEvent> events) {
-                        const std::scoped_lock lock{m_mutex};
-                        m_applied.insert(m_applied.end(), events.begin(), events.end());
-                    },
-                .pointer = {},
-            }
-        );
+        auto media = HostMedia::start(net::BindScope::LoopbackOnly, 0, m_engine);
         ASSERT_TRUE(media.has_value()) << media.error().describe();
         m_media = std::move(*media);
         m_media->begin_session(
@@ -89,20 +115,14 @@ protected:
         return protocol::decode_input_ack(opened->payload);
     }
 
-    [[nodiscard]] std::vector<protocol::InputEvent> applied() {
-        const std::scoped_lock lock{m_mutex};
-        return m_applied;
-    }
-
     Result<net::WinsockSession> m_winsock = net::WinsockSession::start();
     std::array<std::byte, crypto::k_key_size> m_host_to_client = random_key_bytes();
     std::array<std::byte, crypto::k_key_size> m_client_to_host = random_key_bytes();
     crypto::DatagramSealer m_sealer{crypto::Key{m_client_to_host}};
     crypto::DatagramOpener m_opener{crypto::Key{m_host_to_client}};
+    RecordingEngine m_engine; ///< Before m_media, which uses it until destroyed.
     std::unique_ptr<HostMedia> m_media;
     std::optional<net::UdpSocket> m_client;
-    std::mutex m_mutex;
-    std::vector<protocol::InputEvent> m_applied;
 };
 
 /// A move and a click (a function: a static vector's initialisation could throw).
@@ -121,7 +141,7 @@ TEST_F(HostMediaInputTest, AppliesAndAcknowledgesInput) {
     const auto ack = receive_ack(2s);
     ASSERT_TRUE(ack.has_value());
     EXPECT_EQ(ack->next_sequence, 2U);
-    EXPECT_EQ(applied(), sample_packet().events);
+    EXPECT_EQ(m_engine.applied(), sample_packet().events);
 }
 
 TEST_F(HostMediaInputTest, DuplicatesAreAcknowledgedButNotReapplied) {
@@ -131,21 +151,23 @@ TEST_F(HostMediaInputTest, DuplicatesAreAcknowledgedButNotReapplied) {
     const auto ack = receive_ack(2s);
     ASSERT_TRUE(ack.has_value());
     EXPECT_EQ(ack->next_sequence, 2U);
-    EXPECT_EQ(applied().size(), 2U);
+    EXPECT_EQ(m_engine.applied().size(), 2U);
 }
 
 TEST_F(HostMediaInputTest, IgnoresInputSealedWithAnotherKey) {
     crypto::DatagramSealer forger{crypto::Key{random_key_bytes()}};
     send(forger, sample_packet());
     EXPECT_FALSE(receive_ack(300ms).has_value());
-    EXPECT_TRUE(applied().empty());
+    EXPECT_TRUE(m_engine.applied().empty());
 }
 
 TEST_F(HostMediaInputTest, NothingIsAppliedAfterTheSessionEnds) {
+    const int before = m_engine.releases();
     m_media->end_session();
+    EXPECT_EQ(m_engine.releases(), before + 1); // held keys are lifted
     send(m_sealer, sample_packet());
     EXPECT_FALSE(receive_ack(300ms).has_value());
-    EXPECT_TRUE(applied().empty());
+    EXPECT_TRUE(m_engine.applied().empty());
 }
 
 } // namespace

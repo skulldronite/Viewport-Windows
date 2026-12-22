@@ -12,7 +12,6 @@
 #include <format>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,10 +20,10 @@
 #include "common/log.hpp"
 #include "common/version.hpp"
 #include "host/broker/firewall.hpp"
+#include "host/broker/host_media.hpp"
 #include "host/broker/stream_config.hpp"
-#include "host/input/input_injector.hpp"
+#include "host/engine/local_engine.hpp"
 #include "host/ui/host_window.hpp"
-#include "host/video/host_media.hpp"
 #include "host/video/pointer_shape.hpp"
 #include "net/endpoint.hpp"
 #include "net/winsock.hpp"
@@ -203,24 +202,20 @@ int run_broker(int show_command) {
 
     const net::BindScope scope =
         k_development_build ? net::BindScope::LoopbackOnly : net::BindScope::AnyInterface;
-    // Input from the client lands here; declared before the media socket that feeds it.
-    InputInjector injector;
+    // Capture, sound and input; declared before the media socket that drives it.
+    LocalEngine engine;
     // Video and other datagrams. Declared before the server, so it outlives the server's
     // callbacks that drive it.
     auto started_media = HostMedia::start(
         scope,
         protocol::k_default_port,
-        HostMedia::Handlers{
-            .input =
-                [&injector](std::span<const protocol::InputEvent> input) { injector.apply(input); },
-            // The streamer runs only during a session, which the server ends (and the streamer
-            // with it) before it is destroyed, so the server outlives every call.
-            .pointer =
-                [&server_ref](const PointerUpdate& pointer) {
-                    if (auto* const server = server_ref.load(); server != nullptr) {
-                        send_pointer(*server, pointer);
-                    }
-                },
+        engine,
+        // Video runs only during a session, which the server ends (and the video with it)
+        // before it is destroyed, so the server outlives every call.
+        [&server_ref](const PointerUpdate& pointer) {
+            if (auto* const server = server_ref.load(); server != nullptr) {
+                send_pointer(*server, pointer);
+            }
         }
     );
     if (!started_media) {
@@ -233,23 +228,18 @@ int run_broker(int show_command) {
     session::HostServerEvents events{
         .pin_changed = [&view](const crypto::Pin& pin) { view.show_pin(pin); },
         .client_connected =
-            [&view,
-             &media,
-             &injector](const net::Endpoint& client, session::SessionDatagramKeys keys) {
+            [&view, &media](const net::Endpoint& client, session::SessionDatagramKeys keys) {
                 media.begin_session(client.address, std::move(keys.send), std::move(keys.receive));
-                injector.release_all(); // nothing held over from an earlier session
                 view.show_connected(client);
             },
         .client_disconnected =
-            [&view, &media, &injector](const std::string& reason) {
+            [&view, &media](const std::string& reason) {
                 media.end_session(); // no further input from this session after this
-                injector.release_all();
                 view.show_disconnected(reason);
             },
         .client_lost =
-            [&view, &media, &injector](const net::Endpoint& client) {
+            [&view, &media](const net::Endpoint& client) {
                 media.end_session(); // nothing is captured or sent while the laptop is away
-                injector.release_all();
                 view.show_waiting(client);
             },
         .wrong_pin =
