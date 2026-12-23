@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 
 project(
     Viewport
-    VERSION 1.0.3
+    VERSION 1.0.4
     DESCRIPTION "Low-latency LAN remote desktop for Windows"
     LANGUAGES CXX
 )
@@ -10,7 +10,7 @@ project(
 # The version people see (title bars, file properties, logs). Test builds before the first
 # release are "1.0-preview.N"; the first release is "1.0", then "1.0.1", "1.0.2" and so on.
 # Change the project VERSION above together with it (1.0.1 -> VERSION 1.0.1).
-set(VIEWPORT_VERSION_LABEL "1.0.3")
+set(VIEWPORT_VERSION_LABEL "1.0.4")
 
 if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
     message(FATAL_ERROR "In-source builds are not supported; configure with a CMake preset.")
