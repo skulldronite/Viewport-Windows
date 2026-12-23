@@ -146,8 +146,26 @@ target_sources(
         ipc/pipe.cpp
         ipc/pipe.hpp
         ipc/pipe_endpoints.cpp
+        ipc/remote_engine.cpp
+        ipc/remote_engine.hpp
 )
-target_link_libraries(viewport_host_ipc PUBLIC viewport::host_video PRIVATE advapi32 bcrypt)
+target_link_libraries(viewport_host_ipc PUBLIC viewport::host_engine PRIVATE advapi32 bcrypt)
+
+# The agent process: serving the desktop work over the pipe, and starting it.
+add_library(viewport_host_agent STATIC)
+add_library(viewport::host_agent ALIAS viewport_host_agent)
+
+target_sources(
+    viewport_host_agent
+    PRIVATE
+        agent/agent_main.cpp
+        agent/agent_main.hpp
+        agent/agent_server.cpp
+        agent/agent_server.hpp
+        broker/helper_process.cpp
+        broker/helper_process.hpp
+)
+target_link_libraries(viewport_host_agent PUBLIC viewport::host_ipc PRIVATE viewport::ui ole32)
 
 add_executable(ViewportHost WIN32)
 
@@ -162,9 +180,11 @@ target_link_libraries(
         viewport::options
         viewport::host_broker
         viewport::host_engine
+        viewport::host_agent
         viewport::session
         viewport::ui
         ole32
+        shell32
 )
 
 # The host registers a temporary service and a firewall rule, so it must run elevated.

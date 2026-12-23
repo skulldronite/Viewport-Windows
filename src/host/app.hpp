@@ -4,7 +4,8 @@
 
 namespace viewport::host {
 
-/// Runs the host until its window is closed; returns the process exit code.
-[[nodiscard]] int run_broker(int show_command);
+/// Runs the host until its window is closed; returns the process exit code. `helper_requested`
+/// (development builds only, for now) does the desktop work in a separate agent process.
+[[nodiscard]] int run_broker(int show_command, bool helper_requested);
 
 } // namespace viewport::host
