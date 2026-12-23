@@ -63,6 +63,11 @@ def build(arguments: argparse.Namespace) -> None:
         raise BuildError("VCPKG_ROOT is not set; point it at your vcpkg checkout")
 
     environment = msvc_environment()
+    # vcpkg picks the newest Visual Studio by itself. Its libraries must come from the toolset
+    # that links them, or newer STL symbols are left unresolved.
+    installation = environment.get("VSINSTALLDIR")
+    if installation:
+        environment["VCPKG_VISUAL_STUDIO_PATH"] = installation.rstrip("\\")
 
     configure = [cmake, "--preset", arguments.preset]
     if arguments.fresh:
