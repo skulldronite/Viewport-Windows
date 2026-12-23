@@ -1,0 +1,152 @@
+#include "host/service/service_main.hpp"
+
+#include <windows.h>
+
+#include <combaseapi.h>
+
+#include <wil/resource.h>
+
+#include <array>
+#include <exception>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "common/error.hpp"
+#include "common/log.hpp"
+#include "common/version.hpp"
+#include "host/broker/firewall.hpp"
+#include "host/ipc/identity.hpp"
+#include "host/service/service_control.hpp"
+#include "ui/controls.hpp"
+
+namespace viewport::host::service {
+
+namespace {
+
+struct State {
+    SERVICE_STATUS_HANDLE status = nullptr;
+    wil::unique_event_nothrow stop;
+};
+
+void report(const State& state, DWORD current) noexcept {
+    SERVICE_STATUS status{};
+    status.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+    status.dwCurrentState = current;
+    if (current == SERVICE_RUNNING) {
+        status.dwControlsAccepted = SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN;
+    }
+    SetServiceStatus(state.status, &status);
+}
+
+DWORD WINAPI
+on_control(DWORD control, DWORD /*event_type*/, LPVOID /*event_data*/, LPVOID context) noexcept {
+    const auto* const state = static_cast<const State*>(context);
+    if (control == SERVICE_CONTROL_STOP || control == SERVICE_CONTROL_SHUTDOWN) {
+        report(*state, SERVICE_STOP_PENDING);
+        state->stop.SetEvent();
+        return NO_ERROR;
+    }
+    return control == SERVICE_CONTROL_INTERROGATE ? NO_ERROR : ERROR_CALL_NOT_IMPLEMENTED;
+}
+
+/// Deletes the staged exe and its folder at the next restart: a running exe cannot be deleted
+/// now. The next start of the host removes them sooner.
+void delete_own_files_later() {
+    std::array<wchar_t, MAX_PATH> buffer{};
+    const DWORD length =
+        GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    const std::filesystem::path self{std::wstring_view{buffer.data(), length}};
+    MoveFileExW(self.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    MoveFileExW(self.parent_path().c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+}
+
+/// The window is gone without tidying up: undo its changes and remove this service.
+void clean_up_after_window() {
+    log::warning("the host window ended unexpectedly; cleaning up");
+    const auto com = wil::CoInitializeEx_failfast(COINIT_MULTITHREADED);
+    if (auto removed = FirewallRule::remove_all(); !removed) {
+        log::error("could not remove firewall rules: {}", removed.error().describe());
+    }
+    const wil::unique_schandle manager{OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT)};
+    const wil::unique_schandle service{
+        manager ? OpenServiceW(manager.get(), k_service_name, DELETE) : nullptr
+    };
+    // Only marks it: Windows removes it once this process has stopped.
+    if (!service || DeleteService(service.get()) == FALSE) {
+        log::error("could not delete the service: {}", last_win32_error("deleting").describe());
+    }
+    delete_own_files_later();
+}
+
+void serve(const State& state, const ServiceArguments& arguments) {
+    const wil::unique_process_handle window{
+        OpenProcess(SYNCHRONIZE, FALSE, arguments.window_process)
+    };
+    report(state, SERVICE_RUNNING);
+    if (window) {
+        const std::array<HANDLE, 2> handles{state.stop.get(), window.get()};
+        const DWORD waited = WaitForMultipleObjects(
+            static_cast<DWORD>(handles.size()), handles.data(), FALSE, INFINITE
+        );
+        if (waited == WAIT_OBJECT_0) {
+            return; // asked to stop by the window, which tidies up itself
+        }
+    }
+    clean_up_after_window();
+}
+
+void WINAPI service_main(DWORD count, LPWSTR* values) noexcept {
+    try {
+        State state;
+        state.status = RegisterServiceCtrlHandlerExW(k_service_name, on_control, &state);
+        if (state.status == nullptr) {
+            return;
+        }
+        report(state, SERVICE_START_PENDING);
+        const std::span<const wchar_t* const> all{values, count};
+        // The first value is the service's own name.
+        const auto arguments = all.empty() ? std::nullopt : parse_service_arguments(all.subspan(1));
+        if (arguments && SUCCEEDED(state.stop.create(wil::EventOptions::ManualReset))) {
+            if (auto directory = log::default_log_directory()) {
+                if (auto started = log::start_file_logging(*directory, L"service"); !started) {
+                    log::warning("file logging unavailable: {}", started.error().describe());
+                }
+            }
+            log::info("Viewport Host {} service starting", k_version);
+            serve(state, *arguments);
+            log::info("service stopped");
+            log::stop_file_logging();
+        }
+        report(state, SERVICE_STOPPED);
+    } catch (const std::exception& failure) {
+        log::error("service failed: {}", failure.what());
+    }
+}
+
+} // namespace
+
+std::optional<ServiceArguments> parse_service_arguments(std::span<const wchar_t* const> arguments) {
+    if (arguments.size() != 2) {
+        return std::nullopt;
+    }
+    const auto process = ipc::parse_process_id(arguments.front());
+    if (!process || std::wstring_view{arguments.back()}.empty()) {
+        return std::nullopt;
+    }
+    return ServiceArguments{.window_process = *process, .pipe_name = arguments.back()};
+}
+
+int run_service() {
+    ui::harden_process();
+    std::wstring name{k_service_name};
+    const std::array<SERVICE_TABLE_ENTRYW, 2> table{
+        SERVICE_TABLE_ENTRYW{.lpServiceName = name.data(), .lpServiceProc = service_main},
+        SERVICE_TABLE_ENTRYW{},
+    };
+    return StartServiceCtrlDispatcherW(table.data()) != FALSE ? 0 : 1;
+}
+
+} // namespace viewport::host::service

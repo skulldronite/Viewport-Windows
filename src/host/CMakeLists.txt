@@ -141,6 +141,8 @@ target_sources(
         ipc/agent_commands.cpp
         ipc/agent_events.cpp
         ipc/agent_messages.hpp
+        ipc/identity.cpp
+        ipc/identity.hpp
         ipc/peer.cpp
         ipc/peer.hpp
         ipc/pipe.cpp
@@ -167,11 +169,33 @@ target_sources(
 )
 target_link_libraries(viewport_host_agent PUBLIC viewport::host_ipc PRIVATE viewport::ui ole32)
 
+# The temporary service: the locked folder it runs from, installing it, and running as it.
+add_library(viewport_host_service STATIC)
+add_library(viewport::host_service ALIAS viewport_host_service)
+
+target_sources(
+    viewport_host_service
+    PRIVATE
+        service/service_control.cpp
+        service/service_control.hpp
+        service/service_main.cpp
+        service/service_main.hpp
+        service/service_session.cpp
+        service/service_session.hpp
+        service/staging.cpp
+        service/staging.hpp
+)
+target_link_libraries(
+    viewport_host_service
+    PUBLIC viewport::common
+    PRIVATE viewport::host_broker viewport::host_ipc viewport::ui advapi32 ole32 shell32
+)
+
 add_executable(ViewportHost WIN32)
 
 target_sources(
     ViewportHost
-    PRIVATE app.cpp app.hpp main.cpp ui/host_window.cpp ui/host_window.hpp
+    PRIVATE app.cpp app.hpp desktop.cpp desktop.hpp main.cpp ui/host_window.cpp ui/host_window.hpp
 )
 
 target_link_libraries(
@@ -181,6 +205,7 @@ target_link_libraries(
         viewport::host_broker
         viewport::host_engine
         viewport::host_agent
+        viewport::host_service
         viewport::session
         viewport::ui
         ole32

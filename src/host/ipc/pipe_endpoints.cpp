@@ -4,11 +4,9 @@
 
 #include <windows.h>
 
-#include <bcrypt.h>
 #include <sddl.h>
 
 #include <wil/resource.h>
-#include <wil/token_helpers.h>
 
 #include <array>
 #include <chrono>
@@ -19,6 +17,7 @@
 #include <utility>
 
 #include "common/error.hpp"
+#include "host/ipc/identity.hpp"
 
 namespace viewport::host::ipc {
 
@@ -34,15 +33,11 @@ constexpr DWORD k_buffer_bytes = 1024 * 1024;
 [[nodiscard]] Result<std::wstring> security_text(PipeAccess access) {
     std::wstring text = L"D:P(A;;GA;;;SY)(A;;GA;;;BA)";
     if (access == PipeAccess::CurrentUser) {
-        wil::unique_tokeninfo_ptr<TOKEN_USER> user;
-        if (const HRESULT result = wil::get_token_information_nothrow(user); FAILED(result)) {
-            return std::unexpected{hresult_error("reading this user's SID", result)};
+        const auto sid = current_user_sid();
+        if (!sid) {
+            return std::unexpected{sid.error()};
         }
-        wil::unique_hlocal_string sid;
-        if (ConvertSidToStringSidW(user->User.Sid, &sid) == FALSE) {
-            return std::unexpected{last_win32_error("ConvertSidToStringSid")};
-        }
-        text += std::format(L"(A;;GA;;;{})", sid.get());
+        text += std::format(L"(A;;GA;;;{})", *sid);
     }
     return text;
 }
@@ -142,20 +137,11 @@ Result<std::unique_ptr<PipeConnection>> connect_pipe(const std::wstring& name) {
 }
 
 Result<std::wstring> random_pipe_name() {
-    std::array<unsigned char, 16> random{};
-    if (!BCRYPT_SUCCESS(BCryptGenRandom(
-            nullptr,
-            random.data(),
-            static_cast<ULONG>(random.size()),
-            BCRYPT_USE_SYSTEM_PREFERRED_RNG
-        ))) {
-        return make_unexpected(ErrorKind::Internal, "no random numbers for the pipe's name");
+    const auto suffix = random_hex(16);
+    if (!suffix) {
+        return std::unexpected{suffix.error()};
     }
-    std::wstring name = L"Viewport.Agent.";
-    for (const unsigned char value : random) {
-        name += std::format(L"{:02x}", value);
-    }
-    return name;
+    return L"Viewport.Agent." + *suffix;
 }
 
 } // namespace viewport::host::ipc

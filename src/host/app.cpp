@@ -20,13 +20,9 @@
 #include "common/log.hpp"
 #include "common/version.hpp"
 #include "host/broker/firewall.hpp"
-#include "host/broker/helper_process.hpp"
 #include "host/broker/host_media.hpp"
 #include "host/broker/stream_config.hpp"
-#include "host/engine/host_engine.hpp"
-#include "host/engine/local_engine.hpp"
-#include "host/ipc/pipe.hpp"
-#include "host/ipc/remote_engine.hpp"
+#include "host/desktop.hpp"
 #include "host/ui/host_window.hpp"
 #include "host/video/pointer_shape.hpp"
 #include "net/endpoint.hpp"
@@ -122,40 +118,6 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
     return true;
 }
 
-/// The desktop work, either in this process or in an agent process.
-class Desktop {
-public:
-    explicit Desktop(bool helper_requested) {
-        if (!helper_requested) {
-            return;
-        }
-        if (!k_development_build) {
-            log::warning("--helper is only for development builds; ignored");
-            return;
-        }
-        auto helper =
-            HelperProcess::launch(executable_path(), ipc::PipeAccess::CurrentUser, m_remote);
-        if (helper) {
-            m_helper = std::move(*helper);
-            log::info("desktop work runs in an agent process");
-        } else {
-            log::error("agent process not started: {}", helper.error().describe());
-        }
-    }
-
-    [[nodiscard]] HostEngine& engine() noexcept {
-        if (m_helper) {
-            return m_remote;
-        }
-        return m_local;
-    }
-
-private:
-    LocalEngine m_local;
-    ipc::RemoteEngine m_remote;
-    std::unique_ptr<HelperProcess> m_helper; ///< After m_remote, which it detaches when ending.
-};
-
 [[nodiscard]] int run_message_loop(HWND window) {
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
@@ -175,7 +137,7 @@ int run_broker(int show_command, bool helper_requested) {
     log::info("Viewport Host {} starting", k_version);
 
     const wil::unique_mutex_nothrow single_instance{
-        CreateMutexW(nullptr, FALSE, L"Local\\Viewport.Host")
+        CreateMutexW(nullptr, FALSE, L"Global\\Viewport.Host")
     };
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         ui::show_error(nullptr, k_title, "Viewport Host is already running.");
@@ -241,7 +203,22 @@ int run_broker(int show_command, bool helper_requested) {
     const net::BindScope scope =
         k_development_build ? net::BindScope::LoopbackOnly : net::BindScope::AnyInterface;
     // Capture, sound and input; declared before the media socket that drives it.
-    Desktop desktop{helper_requested};
+    Desktop desktop{DesktopOptions{
+        .executable = executable_path(),
+        .development = k_development_build,
+        .helper_requested = helper_requested,
+    }};
+    if (!desktop.warning().empty()) {
+        ui::show_error(
+            view.handle(),
+            k_title,
+            std::format(
+                "Windows that run as administrator, sign-in prompts and the lock screen cannot "
+                "be controlled from the laptop this time.\n\n{}",
+                desktop.warning()
+            )
+        );
+    }
     // Video and other datagrams. Declared before the server, so it outlives the server's
     // callbacks that drive it.
     auto started_media = HostMedia::start(

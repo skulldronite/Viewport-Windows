@@ -6,9 +6,6 @@
 
 #include <wil/resource.h>
 
-#include <cerrno>
-#include <cwchar>
-#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -18,6 +15,7 @@
 #include "common/version.hpp"
 #include "host/agent/agent_server.hpp"
 #include "host/engine/local_engine.hpp"
+#include "host/ipc/identity.hpp"
 #include "host/ipc/peer.hpp"
 #include "host/ipc/pipe.hpp"
 #include "ui/controls.hpp"
@@ -63,18 +61,13 @@ std::optional<AgentArguments> parse_agent_arguments(std::span<const wchar_t* con
     if (std::wstring_view{name}.empty()) {
         return std::nullopt;
     }
-    const std::wstring_view number{arguments.back()};
-    if (number.empty() || number.find_first_not_of(L"0123456789") != std::wstring_view::npos) {
-        return std::nullopt;
-    }
-    errno = 0;
-    const unsigned long long process = std::wcstoull(arguments.back(), nullptr, 10);
-    if (errno != 0 || process == 0 || process > std::numeric_limits<DWORD>::max()) {
+    const auto process = ipc::parse_process_id(arguments.back());
+    if (!process) {
         return std::nullopt;
     }
     return AgentArguments{
         .pipe_name = name,
-        .window_process = static_cast<DWORD>(process),
+        .window_process = *process,
     };
 }
 
