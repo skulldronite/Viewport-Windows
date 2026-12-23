@@ -19,12 +19,23 @@ target_link_libraries(
     PRIVATE ole32 oleaut32
 )
 
+# Following the desktop that receives input (UAC prompts, lock screen).
+add_library(viewport_host_system STATIC)
+add_library(viewport::host_system ALIAS viewport_host_system)
+
+target_sources(viewport_host_system PRIVATE system/input_desktop.cpp system/input_desktop.hpp)
+target_link_libraries(viewport_host_system PUBLIC viewport::common user32)
+
 # Input injection (SendInput).
 add_library(viewport_host_input STATIC)
 add_library(viewport::host_input ALIAS viewport_host_input)
 
 target_sources(viewport_host_input PRIVATE input/input_injector.cpp input/input_injector.hpp)
-target_link_libraries(viewport_host_input PUBLIC viewport::common viewport::protocol user32)
+target_link_libraries(
+    viewport_host_input
+    PUBLIC viewport::common viewport::protocol user32
+    PRIVATE viewport::host_system
+)
 
 # The PC's sound: loopback capture and Opus encoding.
 add_library(viewport_host_audio STATIC)
@@ -94,7 +105,7 @@ find_package(VPL CONFIG REQUIRED)
 target_link_libraries(
     viewport_host_video
     PUBLIC viewport::host_broker d3d11 dxgi
-    PRIVATE VPL::dispatcher shcore
+    PRIVATE VPL::dispatcher viewport::host_system shcore
 )
 
 viewport_add_shader(

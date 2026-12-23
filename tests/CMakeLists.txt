@@ -131,5 +131,6 @@ viewport_add_test(
         viewport::host_engine
         viewport::host_agent
         viewport::host_service
+        viewport::host_system
         ole32
 )

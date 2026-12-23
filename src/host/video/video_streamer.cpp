@@ -18,6 +18,7 @@
 #include "common/mmcss.hpp"
 #include "common/timer_resolution.hpp"
 #include "host/broker/stream_config.hpp"
+#include "host/system/input_desktop.hpp"
 #include "host/video/desktop_duplicator.hpp"
 #include "host/video/encoder_choice.hpp"
 #include "host/video/frame_bridge.hpp"
@@ -249,6 +250,7 @@ void VideoStreamer::run(const std::stop_token& stop, const std::function<void(St
         log::warning("the 1 ms timer resolution is unavailable; frame pacing may be uneven");
     }
 
+    follow_input_desktop(); // capture only sees the desktop this thread is on
     auto pipeline = Pipeline::create(m_request, m_source);
     if (!pipeline) {
         log::error("video pipeline failed to start: {}", pipeline.error().describe());
@@ -278,6 +280,7 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
         if (!captured) {
             log::info("desktop capture lost ({}); rebuilding", captured.error().describe());
             std::this_thread::sleep_for(k_recapture_delay);
+            follow_input_desktop(); // usually lost because Windows switched desktops
             if (auto rebuilt = pipeline.rebuild(); !rebuilt) {
                 log::debug("capture not yet available: {}", rebuilt.error().describe());
             }

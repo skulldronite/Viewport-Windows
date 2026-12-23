@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "common/log.hpp"
+#include "host/system/input_desktop.hpp"
 #include "protocol/input_events.hpp"
 
 // INPUT is a C union selected by its `type` field; every access below matches the type it sets.
@@ -146,6 +147,7 @@ InputInjector::InputInjector(Sender sender, GeometrySource geometry)
     : m_sender{std::move(sender)}, m_geometry{std::move(geometry)} {}
 
 UINT InputInjector::send_to_windows(std::span<INPUT> inputs) noexcept {
+    follow_input_desktop(); // UAC and lock screens have a desktop of their own
     return SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
 }
 

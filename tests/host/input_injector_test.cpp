@@ -8,8 +8,10 @@
 #include <gtest/gtest.h>
 
 #include <span>
+#include <thread>
 #include <vector>
 
+#include "host/system/input_desktop.hpp"
 #include "protocol/input_events.hpp"
 
 // INPUT is a C union; the tests read the member matching each record's type.
@@ -124,6 +126,14 @@ TEST_F(InputInjectorTest, ReleaseAllLiftsOnlyWhatIsHeld) {
     m_sent.clear();
     m_injector.release_all(); // nothing left to release
     EXPECT_TRUE(m_sent.empty());
+}
+
+TEST(InputDesktopTest, ATestThreadIsAlreadyOnTheInputDesktop) {
+    // Nothing to move to, and asking again changes nothing.
+    std::jthread{[] {
+        EXPECT_FALSE(follow_input_desktop());
+        EXPECT_FALSE(follow_input_desktop());
+    }}.join();
 }
 
 } // namespace
