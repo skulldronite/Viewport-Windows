@@ -106,6 +106,7 @@ viewport_add_test(
 viewport_add_test(
     viewport_host_tests
     SOURCES
+        host/agent_messages_test.cpp
         host/audio_bursts_test.cpp
         host/audio_capture_test.cpp
         host/desktop_capture_test.cpp
@@ -122,5 +123,5 @@ viewport_add_test(
         host/send_statistics_test.cpp
         host/video_streamer_test.cpp
         host/stream_config_test.cpp
-    LIBRARIES viewport::host_broker viewport::host_engine ole32
+    LIBRARIES viewport::host_broker viewport::host_engine viewport::host_ipc ole32
 )

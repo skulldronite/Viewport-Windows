@@ -131,6 +131,16 @@ target_link_libraries(
     PUBLIC viewport::host_video viewport::host_audio viewport::host_input
 )
 
+# What crosses between the host window and its agent process.
+add_library(viewport_host_ipc STATIC)
+add_library(viewport::host_ipc ALIAS viewport_host_ipc)
+
+target_sources(
+    viewport_host_ipc
+    PRIVATE ipc/agent_commands.cpp ipc/agent_events.cpp ipc/agent_messages.hpp
+)
+target_link_libraries(viewport_host_ipc PUBLIC viewport::host_video)
+
 add_executable(ViewportHost WIN32)
 
 target_sources(
