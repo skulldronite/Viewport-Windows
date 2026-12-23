@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <windows.h>
+
 #include <span>
 #include <string>
 
@@ -10,6 +12,12 @@
 namespace viewport::host::service {
 
 inline constexpr const wchar_t* k_service_name = L"ViewportHostService";
+
+/// The service's own control code asking it to send Ctrl+Alt+Del.
+inline constexpr DWORD k_secure_attention_control = 128;
+
+/// Sends a control code of the service's own to the running service.
+[[nodiscard]] Status send_control(const std::wstring& name, DWORD control);
 
 /// Stops the service, waits for its process to end and deletes it. Succeeds if there is none.
 [[nodiscard]] Status remove_service(const std::wstring& name);

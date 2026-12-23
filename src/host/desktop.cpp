@@ -11,6 +11,7 @@
 #include "host/broker/helper_process.hpp"
 #include "host/engine/host_engine.hpp"
 #include "host/ipc/pipe.hpp"
+#include "host/service/service_control.hpp"
 #include "host/service/service_session.hpp"
 
 namespace viewport::host {
@@ -68,6 +69,13 @@ Status Desktop::start_service(const std::filesystem::path& executable) {
         return make_unexpected(ErrorKind::Timeout, "the service's screen helper did not start");
     }
     return {};
+}
+
+Status Desktop::send_secure_attention() const {
+    if (!m_service) {
+        return make_unexpected(ErrorKind::Unsupported, "the temporary service is not running");
+    }
+    return service::send_control(service::k_service_name, service::k_secure_attention_control);
 }
 
 HostEngine& Desktop::engine() noexcept {

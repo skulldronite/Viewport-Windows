@@ -270,6 +270,12 @@ int run_broker(int show_command, bool helper_requested) {
                 return stream;
             },
         .keyframe_requested = [&media] { media.request_keyframe(); },
+        .secure_attention =
+            [&desktop, &view] {
+                if (auto sent = desktop.send_secure_attention(); !sent) {
+                    view.show_event("Ctrl+Alt+Del could not be sent: " + sent.error().message());
+                }
+            },
     };
     session::HostServerOptions options;
     options.scope = scope;

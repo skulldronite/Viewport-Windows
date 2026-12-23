@@ -257,7 +257,12 @@ HostServer::handle_message(ControlChannel& control, const protocol::ControlMessa
         log::info("client stats: {}", protocol::describe(*stats));
         return std::nullopt;
     }
-    // Ctrl+Alt+Del (SecureAttention) is wired up with the privilege model.
+    if (std::holds_alternative<protocol::SecureAttention>(message)) {
+        if (m_events.secure_attention) {
+            m_events.secure_attention();
+        }
+        return std::nullopt;
+    }
     log::debug("ignoring control message type {}", message.index());
     return std::nullopt;
 }

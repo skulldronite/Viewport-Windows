@@ -12,6 +12,7 @@
 
 #include "common/error.hpp"
 #include "common/log.hpp"
+#include "host/service/sas_policy.hpp"
 #include "host/service/service_control.hpp"
 #include "host/service/staging.hpp"
 
@@ -23,6 +24,10 @@ namespace {
 void remove_everything() {
     if (auto removed = remove_service(k_service_name); !removed) {
         log::warning("could not remove the service: {}", removed.error().describe());
+    }
+    // A service that was killed leaves the policy changed.
+    if (auto restored = restore_software_sas(system_sas_policy_keys()); !restored) {
+        log::warning("policy not restored: {}", restored.error().describe());
     }
     if (const auto root = program_data_directory()) {
         remove_stale_stages(*root, StagingAccess::Administrators);

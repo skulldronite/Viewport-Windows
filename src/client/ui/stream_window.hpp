@@ -20,6 +20,7 @@
 #include <string_view>
 #include <utility>
 
+#include "client/ui/attention_button.hpp"
 #include "client/ui/input_capture.hpp"
 #include "client/ui/keyboard_hook.hpp"
 #include "client/ui/status_banner.hpp"
@@ -39,6 +40,8 @@ public:
         std::function<void(UINT width, UINT height)> resized;
         /// Input for the host, in order.
         std::function<void(std::span<const protocol::InputEvent>)> input;
+        /// The Ctrl+Alt+Del button was clicked.
+        std::function<void()> secure_attention;
     };
 
     /// Creates the window hidden, sized so its client area fits the stream on the work area.
@@ -55,7 +58,7 @@ public:
     void set_events(Events events);
 
     /// Shows and activates the window.
-    void show() const noexcept;
+    void show();
 
     /// Shows the host's pointer shape over the picture (the arrow until the first one).
     void set_cursor(const protocol::CursorShape& shape);
@@ -99,11 +102,14 @@ private:
     void refresh_cursor() const noexcept;
     /// Turns m_cursor_shape into m_cursor at this window's scaling.
     void apply_cursor_shape();
+    /// Keeps the banner and the button in place over the picture.
+    void move_overlays();
 
     Events m_events;
     InputCapture m_input;
-    std::unique_ptr<StatusBanner> m_banner; ///< May be empty if it could not be created.
-    std::unique_ptr<KeyboardHook> m_hook;   ///< Installed only while full screen.
+    std::unique_ptr<StatusBanner> m_banner;       ///< May be empty if it could not be created.
+    std::unique_ptr<AttentionButton> m_attention; ///< Likewise.
+    std::unique_ptr<KeyboardHook> m_hook;         ///< Installed only while full screen.
     bool m_full_screen = false;
     wil::unique_hcursor m_cursor; ///< The host's pointer shape; empty until it arrives.
     std::optional<protocol::CursorShape> m_cursor_shape; ///< As sent, redrawn on DPI changes.

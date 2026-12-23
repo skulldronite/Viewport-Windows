@@ -11,11 +11,13 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <system_error>
 
 #include "host/ipc/identity.hpp"
 #include "host/service/agent_process.hpp"
+#include "host/service/sas_policy.hpp"
 #include "host/service/service_control.hpp"
 #include "host/service/service_main.hpp"
 
@@ -103,6 +105,79 @@ TEST(ServiceTest, AnAgentThatKeepsDyingIsRestartedLessAndLessOften) {
     }
     EXPECT_EQ(delay, 30'000U);
     EXPECT_EQ(restart_delay(delay, 60'000), first); // it had been working
+}
+
+/// Policy keys of this test's own, under this user's part of the registry.
+class SasPolicyTest : public testing::Test {
+protected:
+    void SetUp() override {
+        const auto suffix = ipc::random_hex(8);
+        ASSERT_TRUE(suffix.has_value());
+        m_base = LR"(Software\ViewportTests\)" + *suffix;
+        m_keys = {
+            .root = HKEY_CURRENT_USER,
+            .policy = m_base + LR"(\policy)",
+            .backup = m_base + LR"(\backup)",
+        };
+    }
+    void TearDown() override { RegDeleteTreeW(HKEY_CURRENT_USER, m_base.c_str()); }
+
+    [[nodiscard]] std::optional<DWORD> policy() const {
+        DWORD value = 0;
+        DWORD size = sizeof(value);
+        if (RegGetValueW(
+                m_keys.root,
+                m_keys.policy.c_str(),
+                L"SoftwareSASGeneration",
+                RRF_RT_REG_DWORD,
+                nullptr,
+                &value,
+                &size
+            )
+            != ERROR_SUCCESS) {
+            return std::nullopt;
+        }
+        return value;
+    }
+
+    void set_policy(DWORD value) const {
+        ASSERT_EQ(
+            RegSetKeyValueW(
+                m_keys.root,
+                m_keys.policy.c_str(),
+                L"SoftwareSASGeneration",
+                REG_DWORD,
+                &value,
+                sizeof(value)
+            ),
+            ERROR_SUCCESS
+        );
+    }
+
+    std::wstring m_base;
+    SasPolicyKeys m_keys;
+};
+
+TEST_F(SasPolicyTest, AValueThatWasNotThereIsRemovedAgain) {
+    ASSERT_TRUE(allow_software_sas(m_keys).has_value());
+    EXPECT_EQ(policy(), 1U);
+    ASSERT_TRUE(restore_software_sas(m_keys).has_value());
+    EXPECT_EQ(policy(), std::nullopt);
+}
+
+TEST_F(SasPolicyTest, TheOriginalValueSurvivesARunThatCrashed) {
+    set_policy(2);
+    ASSERT_TRUE(allow_software_sas(m_keys).has_value());
+    ASSERT_TRUE(allow_software_sas(m_keys).has_value()); // the next run, no restore between
+    EXPECT_EQ(policy(), 3U);
+    ASSERT_TRUE(restore_software_sas(m_keys).has_value());
+    EXPECT_EQ(policy(), 2U);
+}
+
+TEST_F(SasPolicyTest, RestoringWithNothingChangedLeavesThePolicyAlone) {
+    set_policy(3);
+    ASSERT_TRUE(restore_software_sas(m_keys).has_value());
+    EXPECT_EQ(policy(), 3U);
 }
 
 } // namespace

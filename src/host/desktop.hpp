@@ -30,6 +30,9 @@ public:
 
     [[nodiscard]] HostEngine& engine() noexcept;
 
+    /// Ctrl+Alt+Del, which only the temporary service can send.
+    [[nodiscard]] Status send_secure_attention() const;
+
     /// What the user should be told, or empty: the temporary service could not be set up.
     [[nodiscard]] const std::string& warning() const noexcept { return m_warning; }
 

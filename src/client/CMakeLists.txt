@@ -110,6 +110,8 @@ target_sources(
         stats_reporter.hpp
         stream_player.cpp
         stream_player.hpp
+        ui/attention_button.cpp
+        ui/attention_button.hpp
         ui/connect_window.cpp
         ui/connect_window.hpp
         ui/cursor_image.cpp

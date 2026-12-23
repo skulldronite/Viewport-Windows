@@ -195,6 +195,8 @@ target_sources(
         service/agent_keeper.hpp
         service/agent_process.cpp
         service/agent_process.hpp
+        service/sas_policy.cpp
+        service/sas_policy.hpp
         service/service_control.cpp
         service/service_control.hpp
         service/service_main.cpp

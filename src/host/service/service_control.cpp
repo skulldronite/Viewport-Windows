@@ -79,6 +79,24 @@ constexpr DWORD k_exit_wait_ms = 5'000;
 
 } // namespace
 
+Status send_control(const std::wstring& name, DWORD control) {
+    const auto manager = open_manager(SC_MANAGER_CONNECT);
+    if (!manager) {
+        return std::unexpected{manager.error()};
+    }
+    const wil::unique_schandle service{
+        OpenServiceW(manager->get(), name.c_str(), SERVICE_USER_DEFINED_CONTROL)
+    };
+    if (!service) {
+        return std::unexpected{last_win32_error("opening the service")};
+    }
+    SERVICE_STATUS status{};
+    if (ControlService(service.get(), control, &status) == FALSE) {
+        return std::unexpected{last_win32_error("signalling the service")};
+    }
+    return {};
+}
+
 Status remove_service(const std::wstring& name) {
     const auto manager = open_manager(SC_MANAGER_CONNECT);
     if (!manager) {

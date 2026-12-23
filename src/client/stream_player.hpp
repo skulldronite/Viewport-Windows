@@ -89,6 +89,9 @@ private:
     protocol::StreamStarted m_stream;
     bool m_enlarge = true; ///< Also given to each new pipeline.
 
+    /// Asks the host to send Ctrl+Alt+Del.
+    void send_secure_attention();
+
     std::mutex m_session_mutex; ///< Guards m_session, read on the video thread.
     const session::ClientSession* m_session = nullptr;
 

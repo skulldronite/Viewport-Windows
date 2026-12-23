@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 
+#include "client/ui/attention_button.hpp"
 #include "client/ui/cursor_image.hpp"
 #include "client/ui/cursor_scale.hpp"
 #include "client/ui/keyboard_hook.hpp"
@@ -65,6 +66,18 @@ StreamWindow::create(std::string_view title, int stream_width, int stream_height
         window->m_banner = std::move(*banner);
     } else {
         log::warning("no status banner: {}", banner.error().describe());
+    }
+    StreamWindow* const self = window.get();
+    auto button = AttentionButton::create(window->handle(), [self] {
+        self->m_input.release_all(); // nothing held here may reach the sign-in screen
+        if (self->m_events.secure_attention) {
+            self->m_events.secure_attention();
+        }
+    });
+    if (button) {
+        window->m_attention = std::move(*button);
+    } else {
+        log::warning("no Ctrl+Alt+Del button: {}", button.error().describe());
     }
     return window;
 }
@@ -205,9 +218,12 @@ void StreamWindow::toggle_full_screen() {
     }
 }
 
-void StreamWindow::show() const noexcept {
+void StreamWindow::show() {
     ShowWindow(handle(), SW_SHOW);
     SetForegroundWindow(handle());
+    if (m_attention) {
+        m_attention->show();
+    }
 }
 
 void StreamWindow::fit_to_work_area(int stream_width, int stream_height) const {
@@ -245,6 +261,15 @@ void StreamWindow::fit_to_work_area(int stream_width, int stream_height) const {
     );
 }
 
+void StreamWindow::move_overlays() {
+    if (m_banner) {
+        m_banner->follow_owner();
+    }
+    if (m_attention) {
+        m_attention->follow_owner();
+    }
+}
+
 std::optional<LRESULT> StreamWindow::on_message(UINT message, WPARAM wparam, LPARAM lparam) {
     if (auto handled = m_input.handle(handle(), message, wparam, lparam)) {
         return handled;
@@ -273,14 +298,10 @@ std::optional<LRESULT> StreamWindow::on_message(UINT message, WPARAM wparam, LPA
                     m_events.resized(LOWORD(lparam), HIWORD(lparam));
                 }
             }
-            if (m_banner) {
-                m_banner->follow_owner();
-            }
+            move_overlays();
             return 0;
         case WM_MOVE:
-            if (m_banner) {
-                m_banner->follow_owner();
-            }
+            move_overlays();
             return 0;
         case WM_GETMINMAXINFO: {
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)

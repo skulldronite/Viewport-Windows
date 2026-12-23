@@ -74,6 +74,8 @@ struct HostServerEvents {
     std::function<protocol::StreamStarted(const protocol::StreamRequest&)> configure_stream;
     /// The client's decoder lost sync and needs a keyframe.
     std::function<void()> keyframe_requested;
+    /// The client pressed its Ctrl+Alt+Del button.
+    std::function<void()> secure_attention;
 };
 
 class HostServer {

@@ -21,6 +21,7 @@
 #include "host/broker/firewall.hpp"
 #include "host/ipc/identity.hpp"
 #include "host/service/agent_keeper.hpp"
+#include "host/service/sas_policy.hpp"
 #include "host/service/service_control.hpp"
 #include "ui/controls.hpp"
 
@@ -45,6 +46,23 @@ void report(const State& state, DWORD current) noexcept {
     SetServiceStatus(state.status, &status);
 }
 
+/// Ctrl+Alt+Del. sas.dll is loaded from System32 only, never from beside the exe.
+void send_secure_attention() noexcept {
+    const wil::unique_hmodule library{
+        LoadLibraryExW(L"sas.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)
+    };
+    if (!library) {
+        return;
+    }
+    using SendSas = VOID(WINAPI*)(BOOL as_user);
+    // GetProcAddress gives an untyped function pointer.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    const auto send = reinterpret_cast<SendSas>(GetProcAddress(library.get(), "SendSAS"));
+    if (send != nullptr) {
+        send(FALSE); // FALSE: the caller is a service
+    }
+}
+
 DWORD WINAPI
 on_control(DWORD control, DWORD /*event_type*/, LPVOID /*event_data*/, LPVOID context) noexcept {
     const auto* const state = static_cast<const State*>(context);
@@ -55,6 +73,10 @@ on_control(DWORD control, DWORD /*event_type*/, LPVOID /*event_data*/, LPVOID co
     }
     if (control == SERVICE_CONTROL_SESSIONCHANGE) {
         state->session_changed.SetEvent();
+        return NO_ERROR;
+    }
+    if (control == k_secure_attention_control) {
+        send_secure_attention();
         return NO_ERROR;
     }
     return control == SERVICE_CONTROL_INTERROGATE ? NO_ERROR : ERROR_CALL_NOT_IMPLEMENTED;
@@ -93,6 +115,12 @@ void clean_up_after_window() {
     delete_own_files_later();
 }
 
+void restore_policy() {
+    if (auto restored = restore_software_sas(system_sas_policy_keys()); !restored) {
+        log::error("policy not restored: {}", restored.error().describe());
+    }
+}
+
 /// Keeps the agent running until the window says stop (false) or disappears (true).
 [[nodiscard]] bool
 keep_agent(const State& state, const ServiceArguments& arguments, HANDLE window) {
@@ -126,9 +154,14 @@ void serve(const State& state, const ServiceArguments& arguments) {
     const wil::unique_process_handle window{
         OpenProcess(SYNCHRONIZE, FALSE, arguments.window_process)
     };
+    if (auto allowed = allow_software_sas(system_sas_policy_keys()); !allowed) {
+        log::warning("Ctrl+Alt+Del will not work: {}", allowed.error().describe());
+    }
     report(state, SERVICE_RUNNING);
     // The keeper, and with it the agent, is gone before anything is cleaned up.
-    if (!window || keep_agent(state, arguments, window.get())) {
+    const bool window_lost = !window || keep_agent(state, arguments, window.get());
+    restore_policy();
+    if (window_lost) {
         clean_up_after_window();
     }
 }

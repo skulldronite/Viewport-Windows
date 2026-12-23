@@ -83,6 +83,7 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
                         self->m_receiver->send_input(events);
                     }
                 },
+            .secure_attention = [target = player.get()] { target->send_secure_attention(); },
         }
     );
     log_decoder(device);
@@ -211,6 +212,16 @@ void StreamPlayer::show_reconnecting(std::chrono::steady_clock::time_point deadl
 
 void StreamPlayer::hide_reconnecting() {
     m_window->hide_reconnecting();
+}
+
+void StreamPlayer::send_secure_attention() {
+    const std::scoped_lock lock{m_session_mutex};
+    if (m_session == nullptr) {
+        return; // reconnecting: there is nobody to ask
+    }
+    if (auto sent = m_session->send(protocol::SecureAttention{}); !sent) {
+        log::warning("Ctrl+Alt+Del not sent: {}", sent.error().describe());
+    }
 }
 
 void StreamPlayer::request_keyframe() {
