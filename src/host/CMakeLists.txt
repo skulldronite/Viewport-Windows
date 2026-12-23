@@ -137,9 +137,17 @@ add_library(viewport::host_ipc ALIAS viewport_host_ipc)
 
 target_sources(
     viewport_host_ipc
-    PRIVATE ipc/agent_commands.cpp ipc/agent_events.cpp ipc/agent_messages.hpp
+    PRIVATE
+        ipc/agent_commands.cpp
+        ipc/agent_events.cpp
+        ipc/agent_messages.hpp
+        ipc/peer.cpp
+        ipc/peer.hpp
+        ipc/pipe.cpp
+        ipc/pipe.hpp
+        ipc/pipe_endpoints.cpp
 )
-target_link_libraries(viewport_host_ipc PUBLIC viewport::host_video)
+target_link_libraries(viewport_host_ipc PUBLIC viewport::host_video PRIVATE advapi32 bcrypt)
 
 add_executable(ViewportHost WIN32)
 

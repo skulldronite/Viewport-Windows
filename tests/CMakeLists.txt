@@ -107,6 +107,7 @@ viewport_add_test(
     viewport_host_tests
     SOURCES
         host/agent_messages_test.cpp
+        host/agent_pipe_test.cpp
         host/audio_bursts_test.cpp
         host/audio_capture_test.cpp
         host/desktop_capture_test.cpp
