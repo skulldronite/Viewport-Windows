@@ -41,6 +41,8 @@ public:
     void attach(std::unique_ptr<PipeConnection> connection);
     /// Lets go of the agent, if any.
     void detach();
+    /// Waits up to `timeout`; true if there is no working agent (any more).
+    [[nodiscard]] bool wait_until_lost(std::chrono::milliseconds timeout);
 
     void connect_outputs(EngineOutputs outputs) override;
     [[nodiscard]] Result<protocol::StreamStarted>

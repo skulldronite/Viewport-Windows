@@ -7,6 +7,9 @@
 #include <memory>
 #include <string>
 
+#include "common/error.hpp"
+
+#include "host/broker/agent_link.hpp"
 #include "host/broker/helper_process.hpp"
 #include "host/engine/host_engine.hpp"
 #include "host/engine/local_engine.hpp"
@@ -33,9 +36,15 @@ public:
 private:
     LocalEngine m_local;
     ipc::RemoteEngine m_remote;
-    std::unique_ptr<HelperProcess> m_helper; ///< After m_remote, which it detaches when ending.
+    // Destroyed in reverse: the service stops before the link to its agent, and both before
+    // m_remote.
+    std::unique_ptr<HelperProcess> m_helper;
+    std::unique_ptr<AgentLink> m_link;
     std::unique_ptr<service::ServiceSession> m_service;
     std::string m_warning;
+
+    /// Installs the temporary service and waits for its agent.
+    [[nodiscard]] Status start_service(const std::filesystem::path& executable);
 };
 
 } // namespace viewport::host

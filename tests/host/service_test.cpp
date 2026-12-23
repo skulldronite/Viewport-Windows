@@ -8,12 +8,14 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <system_error>
 
 #include "host/ipc/identity.hpp"
+#include "host/service/agent_process.hpp"
 #include "host/service/service_control.hpp"
 #include "host/service/service_main.hpp"
 
@@ -89,6 +91,18 @@ TEST(ServiceTest, ReadsOnlyWellFormedArguments) {
     EXPECT_FALSE(parse_service_arguments(no_process).has_value());
     EXPECT_FALSE(parse_service_arguments(no_name).has_value());
     EXPECT_FALSE(parse_service_arguments({}).has_value());
+}
+
+TEST(ServiceTest, AnAgentThatKeepsDyingIsRestartedLessAndLessOften) {
+    const std::uint64_t first = restart_delay(0, 0);
+    EXPECT_GT(first, 0U);
+    EXPECT_EQ(restart_delay(first, 0), first * 2);
+    std::uint64_t delay = first;
+    for (int failures = 0; failures < 20; ++failures) {
+        delay = restart_delay(delay, 1'000);
+    }
+    EXPECT_EQ(delay, 30'000U);
+    EXPECT_EQ(restart_delay(delay, 60'000), first); // it had been working
 }
 
 } // namespace

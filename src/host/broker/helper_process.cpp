@@ -13,6 +13,7 @@
 #include "common/error.hpp"
 #include "host/ipc/peer.hpp"
 #include "host/ipc/pipe.hpp"
+#include "host/ipc/process_job.hpp"
 #include "host/ipc/remote_engine.hpp"
 
 namespace viewport::host {
@@ -20,23 +21,6 @@ namespace viewport::host {
 namespace {
 
 constexpr DWORD k_exit_wait_ms = 3'000;
-
-/// A job that ends its processes when its last handle closes.
-[[nodiscard]] Result<wil::unique_handle> kill_on_close_job() {
-    wil::unique_handle job{CreateJobObjectW(nullptr, nullptr)};
-    if (!job) {
-        return std::unexpected{last_win32_error("CreateJobObject")};
-    }
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (SetInformationJobObject(
-            job.get(), JobObjectExtendedLimitInformation, &limits, sizeof(limits)
-        )
-        == FALSE) {
-        return std::unexpected{last_win32_error("SetInformationJobObject")};
-    }
-    return job;
-}
 
 /// Starts the agent inside `job`, so it cannot outlive the window even for an instant.
 [[nodiscard]] Result<wil::unique_process_information>
@@ -89,7 +73,7 @@ Result<std::unique_ptr<HelperProcess>> HelperProcess::launch(
     if (!server) {
         return std::unexpected{std::move(server.error())};
     }
-    auto job = kill_on_close_job();
+    auto job = ipc::kill_on_close_job();
     if (!job) {
         return std::unexpected{std::move(job.error())};
     }

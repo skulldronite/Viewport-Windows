@@ -24,7 +24,9 @@
 #include "common/error.hpp"
 #include "host/agent/agent_main.hpp"
 #include "host/agent/agent_server.hpp"
+#include "host/broker/agent_link.hpp"
 #include "host/engine/host_engine.hpp"
+#include "host/ipc/peer.hpp"
 #include "host/ipc/pipe.hpp"
 
 namespace viewport::host {
@@ -259,6 +261,39 @@ TEST(RemoteEngineTest, TheAgentStopsEverythingWhenTheWindowLetsGo) {
     EXPECT_TRUE(calls.wait_for("stop_video"));
     EXPECT_TRUE(calls.wait_for("stop_audio"));
     EXPECT_TRUE(calls.wait_for("release"));
+}
+
+TEST(AgentLinkTest, TakesTheNextAgentAfterOneGoesAndGivesItWhatWasRunning) {
+    ipc::RemoteEngine remote;
+    const auto name = ipc::random_pipe_name();
+    ASSERT_TRUE(name.has_value());
+    const auto image = ipc::process_image(GetCurrentProcessId());
+    ASSERT_TRUE(image.has_value());
+    auto link = AgentLink::create(*name, ipc::PipeAccess::CurrentUser, remote);
+    ASSERT_TRUE(link.has_value()) << link.error().describe();
+    (*link)->accept_from(*image);
+
+    for (int round = 0; round < 2; ++round) {
+        Recorder calls;
+        FakeEngine engine{calls, true};
+        auto client = ipc::connect_pipe(*name);
+        for (int tries = 0; !client && tries < 100; ++tries) {
+            std::this_thread::sleep_for(50ms); // the next pipe is not there yet
+            client = ipc::connect_pipe(*name);
+        }
+        ASSERT_TRUE(client.has_value()) << client.error().describe();
+        const std::jthread agent_thread{[&] {
+            EXPECT_TRUE(agent::serve(**client, engine).has_value());
+        }};
+        if (round == 0) {
+            ASSERT_TRUE((*link)->wait_for_agent(5s));
+            EXPECT_TRUE(remote.start_audio().has_value());
+        }
+        EXPECT_TRUE(calls.wait_for("start_audio")) << "round " << round;
+        (*client)->close(); // the agent stops serving...
+        EXPECT_TRUE(calls.wait_for("release"));
+        client->reset(); // ...and, like a process that ended, lets go of the pipe
+    }
 }
 
 TEST(AgentArgumentsTest, ReadsOnlyAWellFormedAgentCommandLine) {

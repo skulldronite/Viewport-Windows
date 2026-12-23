@@ -1,6 +1,7 @@
 #include "host/ipc/remote_engine.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -37,6 +38,7 @@ RemoteEngine::~RemoteEngine() {
 }
 
 void RemoteEngine::connect_outputs(EngineOutputs outputs) {
+    const std::scoped_lock lock{m_output_mutex};
     m_outputs = std::move(outputs);
 }
 
@@ -75,6 +77,11 @@ void RemoteEngine::detach() {
     if (m_reader.joinable()) {
         m_reader.join();
     }
+}
+
+bool RemoteEngine::wait_until_lost(std::chrono::milliseconds timeout) {
+    std::unique_lock lock{m_reply_mutex};
+    return m_replied.wait_for(lock, timeout, [this] { return m_live == nullptr; });
 }
 
 void RemoteEngine::send(const AgentCommand& command) {

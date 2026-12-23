@@ -148,6 +148,8 @@ target_sources(
         ipc/pipe.cpp
         ipc/pipe.hpp
         ipc/pipe_endpoints.cpp
+        ipc/process_job.cpp
+        ipc/process_job.hpp
         ipc/remote_engine.cpp
         ipc/remote_engine.hpp
 )
@@ -164,6 +166,8 @@ target_sources(
         agent/agent_main.hpp
         agent/agent_server.cpp
         agent/agent_server.hpp
+        broker/agent_link.cpp
+        broker/agent_link.hpp
         broker/helper_process.cpp
         broker/helper_process.hpp
 )
@@ -176,6 +180,10 @@ add_library(viewport::host_service ALIAS viewport_host_service)
 target_sources(
     viewport_host_service
     PRIVATE
+        service/agent_keeper.cpp
+        service/agent_keeper.hpp
+        service/agent_process.cpp
+        service/agent_process.hpp
         service/service_control.cpp
         service/service_control.hpp
         service/service_main.cpp

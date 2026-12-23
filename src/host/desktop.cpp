@@ -1,16 +1,26 @@
 #include "host/desktop.hpp"
 
+#include <chrono>
+#include <filesystem>
 #include <memory>
 #include <utility>
 
 #include "common/error.hpp"
 #include "common/log.hpp"
+#include "host/broker/agent_link.hpp"
 #include "host/broker/helper_process.hpp"
 #include "host/engine/host_engine.hpp"
 #include "host/ipc/pipe.hpp"
 #include "host/service/service_session.hpp"
 
 namespace viewport::host {
+
+namespace {
+
+/// Longest the first agent may take to appear.
+constexpr std::chrono::milliseconds k_agent_wait{10'000};
+
+} // namespace
 
 Desktop::Desktop(const DesktopOptions& options) {
     if (options.development) {
@@ -30,22 +40,38 @@ Desktop::Desktop(const DesktopOptions& options) {
     if (options.helper_requested) {
         log::warning("--helper is only for development builds; ignored");
     }
-    const auto pipe_name = ipc::random_pipe_name();
-    if (!pipe_name) {
-        m_warning = pipe_name.error().describe();
-        return;
-    }
-    auto service = service::ServiceSession::start(options.executable, *pipe_name);
-    if (service) {
-        m_service = std::move(*service);
-    } else {
-        log::error("temporary service not started: {}", service.error().describe());
-        m_warning = service.error().describe();
+    if (auto started = start_service(options.executable); !started) {
+        log::error("temporary service not used: {}", started.error().describe());
+        m_warning = started.error().describe();
+        m_service.reset();
+        m_link.reset();
     }
 }
 
+Status Desktop::start_service(const std::filesystem::path& executable) {
+    const auto pipe_name = ipc::random_pipe_name();
+    if (!pipe_name) {
+        return std::unexpected{pipe_name.error()};
+    }
+    auto link = AgentLink::create(*pipe_name, ipc::PipeAccess::Administrators, m_remote);
+    if (!link) {
+        return std::unexpected{std::move(link.error())};
+    }
+    m_link = std::move(*link);
+    auto service = service::ServiceSession::start(executable, *pipe_name);
+    if (!service) {
+        return std::unexpected{std::move(service.error())};
+    }
+    m_service = std::move(*service);
+    m_link->accept_from(m_service->staged_executable());
+    if (!m_link->wait_for_agent(k_agent_wait)) {
+        return make_unexpected(ErrorKind::Timeout, "the service's screen helper did not start");
+    }
+    return {};
+}
+
 HostEngine& Desktop::engine() noexcept {
-    if (m_helper) {
+    if (m_helper || m_link) {
         return m_remote;
     }
     return m_local;

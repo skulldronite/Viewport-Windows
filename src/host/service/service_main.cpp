@@ -9,6 +9,7 @@
 #include <array>
 #include <exception>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <span>
 #include <string>
@@ -19,6 +20,7 @@
 #include "common/version.hpp"
 #include "host/broker/firewall.hpp"
 #include "host/ipc/identity.hpp"
+#include "host/service/agent_keeper.hpp"
 #include "host/service/service_control.hpp"
 #include "ui/controls.hpp"
 
@@ -29,6 +31,7 @@ namespace {
 struct State {
     SERVICE_STATUS_HANDLE status = nullptr;
     wil::unique_event_nothrow stop;
+    wil::unique_event_nothrow session_changed; ///< Resets itself.
 };
 
 void report(const State& state, DWORD current) noexcept {
@@ -36,7 +39,8 @@ void report(const State& state, DWORD current) noexcept {
     status.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
     status.dwCurrentState = current;
     if (current == SERVICE_RUNNING) {
-        status.dwControlsAccepted = SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN;
+        status.dwControlsAccepted =
+            SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN | SERVICE_ACCEPT_SESSIONCHANGE;
     }
     SetServiceStatus(state.status, &status);
 }
@@ -49,16 +53,24 @@ on_control(DWORD control, DWORD /*event_type*/, LPVOID /*event_data*/, LPVOID co
         state->stop.SetEvent();
         return NO_ERROR;
     }
+    if (control == SERVICE_CONTROL_SESSIONCHANGE) {
+        state->session_changed.SetEvent();
+        return NO_ERROR;
+    }
     return control == SERVICE_CONTROL_INTERROGATE ? NO_ERROR : ERROR_CALL_NOT_IMPLEMENTED;
+}
+
+[[nodiscard]] std::filesystem::path own_path() {
+    std::array<wchar_t, MAX_PATH> buffer{};
+    const DWORD length =
+        GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    return std::filesystem::path{std::wstring_view{buffer.data(), length}};
 }
 
 /// Deletes the staged exe and its folder at the next restart: a running exe cannot be deleted
 /// now. The next start of the host removes them sooner.
 void delete_own_files_later() {
-    std::array<wchar_t, MAX_PATH> buffer{};
-    const DWORD length =
-        GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
-    const std::filesystem::path self{std::wstring_view{buffer.data(), length}};
+    const std::filesystem::path self = own_path();
     MoveFileExW(self.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
     MoveFileExW(self.parent_path().c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
 }
@@ -81,21 +93,44 @@ void clean_up_after_window() {
     delete_own_files_later();
 }
 
+/// Keeps the agent running until the window says stop (false) or disappears (true).
+[[nodiscard]] bool
+keep_agent(const State& state, const ServiceArguments& arguments, HANDLE window) {
+    const std::filesystem::path self = own_path();
+    AgentKeeper keeper{
+        self,
+        std::format(
+            LR"("{}" --agent {} {})", self.native(), arguments.pipe_name, arguments.window_process
+        )
+    };
+    while (true) {
+        const DWORD timeout = keeper.update();
+        std::array<HANDLE, 4> handles{
+            state.stop.get(),
+            window,
+            state.session_changed.get(),
+            keeper.agent(),
+        };
+        const DWORD count = keeper.agent() == nullptr ? 3U : 4U;
+        const DWORD waited = WaitForMultipleObjects(count, handles.data(), FALSE, timeout);
+        if (waited == WAIT_OBJECT_0) {
+            return false;
+        }
+        if (waited == WAIT_OBJECT_0 + 1 || waited == WAIT_FAILED) {
+            return true;
+        }
+    }
+}
+
 void serve(const State& state, const ServiceArguments& arguments) {
     const wil::unique_process_handle window{
         OpenProcess(SYNCHRONIZE, FALSE, arguments.window_process)
     };
     report(state, SERVICE_RUNNING);
-    if (window) {
-        const std::array<HANDLE, 2> handles{state.stop.get(), window.get()};
-        const DWORD waited = WaitForMultipleObjects(
-            static_cast<DWORD>(handles.size()), handles.data(), FALSE, INFINITE
-        );
-        if (waited == WAIT_OBJECT_0) {
-            return; // asked to stop by the window, which tidies up itself
-        }
+    // The keeper, and with it the agent, is gone before anything is cleaned up.
+    if (!window || keep_agent(state, arguments, window.get())) {
+        clean_up_after_window();
     }
-    clean_up_after_window();
 }
 
 void WINAPI service_main(DWORD count, LPWSTR* values) noexcept {
@@ -109,7 +144,8 @@ void WINAPI service_main(DWORD count, LPWSTR* values) noexcept {
         const std::span<const wchar_t* const> all{values, count};
         // The first value is the service's own name.
         const auto arguments = all.empty() ? std::nullopt : parse_service_arguments(all.subspan(1));
-        if (arguments && SUCCEEDED(state.stop.create(wil::EventOptions::ManualReset))) {
+        if (arguments && SUCCEEDED(state.stop.create(wil::EventOptions::ManualReset))
+            && SUCCEEDED(state.session_changed.create(wil::EventOptions::None))) {
             if (auto directory = log::default_log_directory()) {
                 if (auto started = log::start_file_logging(*directory, L"service"); !started) {
                     log::warning("file logging unavailable: {}", started.error().describe());
