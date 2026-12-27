@@ -47,6 +47,18 @@ TEST(SendStatisticsTest, IdlePausesAreNotGaps) {
     EXPECT_TRUE(contains(*line, "gap 14.0/17.5/21.0 ms")) << *line;
 }
 
+TEST(SendStatisticsTest, CountsDrawnCapturedAndReplacedImages) {
+    SendStatistics stats{k_start_us};
+    stats.on_image_captured(1, false);
+    stats.on_image_captured(3, true); // two draws missed, and the earlier image never encoded
+    const auto line = stats.report_if_due(k_start_us + 5'000'000);
+    ASSERT_TRUE(line.has_value());
+    EXPECT_TRUE(contains(*line, "desktop drawn 4, captured 2, replaced 1")) << *line;
+    const auto next = stats.report_if_due(k_start_us + 10'000'000);
+    ASSERT_TRUE(next.has_value());
+    EXPECT_TRUE(contains(*next, "desktop drawn 0, captured 0, replaced 0")) << *next;
+}
+
 TEST(SendStatisticsTest, EachReportStartsANewPeriod) {
     SendStatistics stats{k_start_us};
     stats.on_frame_sent(k_start_us, 1000, 100, true);

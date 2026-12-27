@@ -124,6 +124,10 @@ public:
 
     [[nodiscard]] bool has_image() const noexcept { return m_has_image; }
 
+    [[nodiscard]] std::uint32_t presented_frames() const noexcept {
+        return m_duplicator ? m_duplicator->presented_frames() : 0;
+    }
+
     [[nodiscard]] PointerUpdate take_pointer_update() noexcept {
         return m_duplicator ? m_duplicator->take_pointer_update() : PointerUpdate{};
     }
@@ -293,6 +297,7 @@ void VideoStreamer::stream_loop(Pipeline& pipeline, const std::stop_token& stop)
             m_pointer_sink(pointer);
         }
         if (*captured) {
+            statistics.on_image_captured(pipeline.presented_frames(), image_pending);
             image_time_us = monotonic_microseconds();
             image_pending = true;
         }

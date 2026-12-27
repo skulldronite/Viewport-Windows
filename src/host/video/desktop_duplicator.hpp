@@ -51,6 +51,10 @@ public:
     /// How the desktop is turned relative to image().
     [[nodiscard]] Rotation rotation() const noexcept { return m_rotation; }
 
+    /// How many times the desktop was drawn for the image acquire() last returned (DXGI's
+    /// accumulated frames; more than one means some were never seen).
+    [[nodiscard]] std::uint32_t presented_frames() const noexcept { return m_presented_frames; }
+
     /// Pointer changes seen by acquire() since the last call.
     [[nodiscard]] PointerUpdate take_pointer_update() noexcept {
         return std::exchange(m_pointer, {});
@@ -69,6 +73,7 @@ private:
     SourceSize m_size;
     Rotation m_rotation = Rotation::None;
     UINT m_dpi = protocol::k_standard_dpi; ///< The monitor's scaling, sent with pointer shapes.
+    std::uint32_t m_presented_frames = 0;  ///< See presented_frames().
 
     PointerUpdate m_pointer;                 ///< Not yet taken.
     std::optional<bool> m_pointer_visible;   ///< As last reported.

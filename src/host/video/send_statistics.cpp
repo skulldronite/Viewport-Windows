@@ -46,6 +46,14 @@ void SendStatistics::on_frame_sent(
     m_last_sent_us = sent_us;
 }
 
+void SendStatistics::on_image_captured(std::uint32_t presented, bool replaced) noexcept {
+    m_presented += presented;
+    ++m_captured;
+    if (replaced) {
+        ++m_replaced;
+    }
+}
+
 std::optional<std::string> SendStatistics::report_if_due(std::uint64_t now_us) {
     constexpr auto k_interval_us =
         static_cast<std::uint64_t>(std::chrono::microseconds{protocol::k_stats_interval}.count());
@@ -57,7 +65,7 @@ std::optional<std::string> SendStatistics::report_if_due(std::uint64_t now_us) {
     using protocol::format_milliseconds;
     std::string line = std::format(
         "{} ms: {} frames ({} fps, {} keyframes), gap {}/{}/{} ms (min/avg/max), encode {}/{} ms "
-        "(avg/max), {} Mbps, largest frame {} KB",
+        "(avg/max), {} Mbps, largest frame {} KB; desktop drawn {}, captured {}, replaced {}",
         period_us / k_us_per_ms,
         m_frames,
         one_decimal(m_frames * k_us_per_second, period_us),
@@ -68,7 +76,10 @@ std::optional<std::string> SendStatistics::report_if_due(std::uint64_t now_us) {
         format_milliseconds(m_encode_us.average()),
         format_milliseconds(m_encode_us.max()),
         one_decimal(m_bytes * k_bits_per_byte, period_us), // bits per microsecond = Mbit/s
-        (m_largest_frame + k_bytes_per_kilobyte - 1) / k_bytes_per_kilobyte
+        (m_largest_frame + k_bytes_per_kilobyte - 1) / k_bytes_per_kilobyte,
+        m_presented,
+        m_captured,
+        m_replaced
     );
 
     m_period_start_us = now_us;
@@ -76,6 +87,9 @@ std::optional<std::string> SendStatistics::report_if_due(std::uint64_t now_us) {
     m_keyframes = 0;
     m_bytes = 0;
     m_largest_frame = 0;
+    m_presented = 0;
+    m_captured = 0;
+    m_replaced = 0;
     m_gap_us = {};
     m_encode_us = {};
     return line;

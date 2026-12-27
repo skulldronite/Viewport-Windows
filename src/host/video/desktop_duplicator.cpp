@@ -143,6 +143,7 @@ Result<bool> DesktopDuplicator::acquire(std::chrono::milliseconds timeout) {
     const bool image_changed = info.LastPresentTime.QuadPart != 0;
     Status copied;
     if (image_changed) {
+        m_presented_frames = info.AccumulatedFrames;
         copied = copy_image(resource.get());
     }
     m_duplication->ReleaseFrame();
