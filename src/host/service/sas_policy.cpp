@@ -2,6 +2,8 @@
 
 #include <windows.h>
 
+#include <wil/resource.h>
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -58,6 +60,41 @@ read(HKEY root, const std::wstring& key, const wchar_t* name) {
     return {};
 }
 
+/// Removes our note's key once nothing is left in it (writing the note created it).
+[[nodiscard]] Status remove_key_if_empty(HKEY root, const std::wstring& key) {
+    constexpr const char* k_action = "removing the Ctrl+Alt+Del note";
+    wil::unique_hkey handle;
+    LSTATUS status = RegOpenKeyExW(root, key.c_str(), 0, KEY_READ, handle.put());
+    if (status == ERROR_FILE_NOT_FOUND) {
+        return {};
+    }
+    DWORD subkeys = 0;
+    DWORD values = 0;
+    if (status == ERROR_SUCCESS) {
+        status = RegQueryInfoKeyW(
+            handle.get(),
+            nullptr,
+            nullptr,
+            nullptr,
+            &subkeys,
+            nullptr,
+            nullptr,
+            &values,
+            nullptr,
+            nullptr,
+            nullptr,
+            nullptr
+        );
+    }
+    if (status == ERROR_SUCCESS && subkeys == 0 && values == 0) {
+        status = RegDeleteKeyExW(root, key.c_str(), 0, 0);
+    }
+    if (status != ERROR_SUCCESS) {
+        return std::unexpected{win32_error(k_action, static_cast<std::uint32_t>(status))};
+    }
+    return {};
+}
+
 } // namespace
 
 SasPolicyKeys system_sas_policy_keys() {
@@ -102,7 +139,10 @@ Status restore_software_sas(const SasPolicyKeys& keys) {
     if (!restored) {
         return restored;
     }
-    return remove(keys.root, keys.backup, k_previous);
+    if (auto removed = remove(keys.root, keys.backup, k_previous); !removed) {
+        return removed;
+    }
+    return remove_key_if_empty(keys.root, keys.backup);
 }
 
 } // namespace viewport::host::service

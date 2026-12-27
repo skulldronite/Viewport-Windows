@@ -174,6 +174,15 @@ TEST_F(SasPolicyTest, TheOriginalValueSurvivesARunThatCrashed) {
     EXPECT_EQ(policy(), 2U);
 }
 
+TEST_F(SasPolicyTest, RestoringLeavesNoEmptyKeyBehind) {
+    ASSERT_TRUE(allow_software_sas(m_keys).has_value());
+    ASSERT_TRUE(restore_software_sas(m_keys).has_value());
+    HKEY key = nullptr;
+    EXPECT_EQ(
+        RegOpenKeyExW(m_keys.root, m_keys.backup.c_str(), 0, KEY_READ, &key), ERROR_FILE_NOT_FOUND
+    );
+}
+
 TEST_F(SasPolicyTest, RestoringWithNothingChangedLeavesThePolicyAlone) {
     set_policy(3);
     ASSERT_TRUE(restore_software_sas(m_keys).has_value());
