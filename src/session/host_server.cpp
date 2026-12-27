@@ -65,7 +65,7 @@ HostServer::start(const HostServerOptions& options, HostServerEvents events) {
             ),
         }};
     }
-    auto pin = crypto::Pin::generate();
+    auto pin = next_pin(options);
     if (!pin) {
         return std::unexpected{std::move(pin.error())};
     }
@@ -93,6 +93,13 @@ HostServer::~HostServer() {
     if (m_acceptor.joinable()) {
         m_acceptor.join();
     }
+}
+
+Result<crypto::Pin> HostServer::next_pin(const HostServerOptions& options) {
+    if (options.fixed_pin) {
+        return *options.fixed_pin;
+    }
+    return crypto::Pin::generate();
 }
 
 crypto::Pin HostServer::pin() const {

@@ -180,6 +180,15 @@ TEST_F(SessionFlowTest, PinChangesAfterASuccessfulConnection) {
     EXPECT_NE(std::string{m_server->pin().digits()}, before);
 }
 
+TEST_F(SessionFlowTest, AFixedTestPinStaysAfterAConnection) {
+    start_server(HostServerOptions{.fixed_pin = crypto::Pin::parse("123456")});
+    EXPECT_EQ(m_server->pin().digits(), "123456");
+    const auto client = connect(m_server->pin());
+    ASSERT_TRUE(client.has_value()) << client.error().describe();
+    ASSERT_TRUE(m_host_events.wait_for("pin"));
+    EXPECT_EQ(m_server->pin().digits(), "123456");
+}
+
 TEST_F(SessionFlowTest, WrongPinIsRefusedAndReported) {
     start_server();
     const auto client = connect(wrong_version_of(m_server->pin()));

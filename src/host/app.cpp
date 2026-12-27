@@ -18,6 +18,7 @@
 
 #include "common/error.hpp"
 #include "common/log.hpp"
+#include "common/test_pin.hpp"
 #include "common/version.hpp"
 #include "host/broker/firewall.hpp"
 #include "host/broker/host_media.hpp"
@@ -279,6 +280,7 @@ int run_broker(int show_command, bool helper_requested) {
     };
     session::HostServerOptions options;
     options.scope = scope;
+    options.fixed_pin = crypto::Pin::parse(k_test_pin); // nothing outside test builds
     auto server = session::HostServer::start(options, std::move(events));
     if (!server) {
         ui::show_error(view.handle(), k_title, server.error().describe());
