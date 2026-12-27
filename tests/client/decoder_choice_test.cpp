@@ -40,6 +40,24 @@ TEST(DecoderChoiceTest, OtherGpusDecodeInHardware) {
     EXPECT_TRUE(choose_decoder(k_intel, k_hd_520).reason.empty());
 }
 
+TEST(DecoderChoiceTest, HaswellAndBroadwellOnlyEmulateHevc) {
+    // HD 4400 (the HP), HD 4600, HD 4400 ultrabook, Iris Pro 5200, HD 5500 (Broadwell).
+    constexpr std::array<std::uint32_t, 5> k_hybrid{0x041E, 0x0416, 0x0A16, 0x0D22, 0x1616};
+    for (const std::uint32_t device : k_hybrid) {
+        EXPECT_TRUE(has_hybrid_hevc(k_intel, device)) << std::hex << device;
+    }
+}
+
+TEST(DecoderChoiceTest, OtherGpusKeepHevc) {
+    // HD 520, UHD 605 (Apollo Lake, whose ID resembles Haswell's), Iris Xe.
+    constexpr std::array<std::uint32_t, 3> k_real_engine{0x1916, 0x0A84, 0x9A49};
+    for (const std::uint32_t device : k_real_engine) {
+        EXPECT_FALSE(has_hybrid_hevc(k_intel, device)) << std::hex << device;
+    }
+    EXPECT_FALSE(has_hybrid_hevc(k_nvidia, 0x041E));
+    EXPECT_FALSE(has_hybrid_hevc(k_amd, 0x1616));
+}
+
 TEST(DecoderChoiceTest, DeviceIdsOnlyCountForIntel) {
     constexpr std::uint32_t k_hd_4000_mobile = 0x0166;
     EXPECT_EQ(choose_decoder(k_amd, k_hd_4000_mobile).kind, DecoderKind::Hardware);

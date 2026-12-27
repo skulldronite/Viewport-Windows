@@ -112,6 +112,10 @@ Result<VideoDevice> create_video_device() {
     }
     describe_adapter(result);
     result.decoder = choose_decoder(result.vendor_id, result.device_id);
+    if (result.decoders.hevc_main && has_hybrid_hevc(result.vendor_id, result.device_id)) {
+        result.decoders.hevc_main = false;
+        log::info("HEVC skipped: this GPU only emulates it");
+    }
     log::info(
         "video device {} [{:04X}:{:04X}] (driver {}): H.264 decode {}, HEVC Main decode {}, "
         "decoding on the {}",
