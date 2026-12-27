@@ -17,6 +17,7 @@
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "common/text.hpp"
+#include "ui/theme.hpp"
 #include "ui/window.hpp"
 
 namespace viewport::client {
@@ -61,6 +62,7 @@ StreamWindow::create(std::string_view title, int stream_width, int stream_height
     if (auto created = window->create_window(creation); !created) {
         return std::unexpected{std::move(created.error())};
     }
+    ui::theme::apply_title_bar(window->handle());
     window->fit_to_work_area(stream_width, stream_height);
     if (auto banner = StatusBanner::create(window->handle())) {
         window->m_banner = std::move(*banner);
@@ -271,6 +273,7 @@ void StreamWindow::move_overlays() {
 }
 
 std::optional<LRESULT> StreamWindow::on_message(UINT message, WPARAM wparam, LPARAM lparam) {
+    ui::theme::follow_changes(handle(), message, lparam); // the title bar, out of full screen
     if (auto handled = m_input.handle(handle(), message, wparam, lparam)) {
         return handled;
     }

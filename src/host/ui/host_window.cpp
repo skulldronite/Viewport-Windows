@@ -15,6 +15,7 @@
 #include "crypto/pin.hpp"
 #include "net/endpoint.hpp"
 #include "ui/controls.hpp"
+#include "ui/theme.hpp"
 #include "ui/window.hpp"
 
 namespace viewport::host {
@@ -139,12 +140,17 @@ void HostWindow::request_refresh() const noexcept {
 }
 
 std::optional<LRESULT> HostWindow::on_message(UINT message, WPARAM wparam, LPARAM lparam) {
+    if (const auto themed = ui::theme::on_message(handle(), message, wparam, lparam)) {
+        return themed;
+    }
     switch (message) {
         case WM_CREATE:
             m_post_target.store(handle(), std::memory_order_release);
             create_controls();
             apply_fonts();
             layout();
+            ui::theme::set_muted(m_event);
+            ui::theme::attach(handle());
             refresh();
             return 0;
         case k_refresh_message:
@@ -165,16 +171,6 @@ std::optional<LRESULT> HostWindow::on_message(UINT message, WPARAM wparam, LPARA
             apply_fonts();
             layout();
             return 0;
-        }
-        case WM_CTLCOLORSTATIC: {
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
-            auto* const device = reinterpret_cast<HDC>(wparam);
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
-            const bool muted = reinterpret_cast<HWND>(lparam) == m_event;
-            SetTextColor(device, GetSysColor(muted ? COLOR_GRAYTEXT : COLOR_WINDOWTEXT));
-            SetBkColor(device, GetSysColor(COLOR_WINDOW));
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
         }
         case WM_COMMAND:
             if (HIWORD(wparam) == BN_CLICKED) {

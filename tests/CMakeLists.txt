@@ -42,6 +42,8 @@ viewport_add_test(
     LIBRARIES viewport::clipboard
 )
 
+viewport_add_test(viewport_ui_tests SOURCES ui/theme_palette_test.cpp LIBRARIES viewport::ui)
+
 viewport_add_test(
     viewport_protocol_tests
     SOURCES

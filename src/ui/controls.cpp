@@ -4,6 +4,7 @@
 
 #include <wil/resource.h>
 
+#include <bit>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -34,8 +35,7 @@ HWND create_control(
     const std::wstring class_text{class_name};
     const std::wstring caption = wide(text);
     // Child windows take their control id in the HMENU parameter.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
-    auto* const menu = reinterpret_cast<HMENU>(static_cast<INT_PTR>(id));
+    auto* const menu = std::bit_cast<HMENU>(static_cast<INT_PTR>(id));
     return CreateWindowExW(
         ex_style,
         class_text.c_str(),
@@ -71,8 +71,7 @@ std::string get_text(HWND control) {
 }
 
 void add_list_item(HWND list, const std::wstring& text) noexcept {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): CB_ADDSTRING takes a pointer.
-    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
+    SendMessageW(list, CB_ADDSTRING, 0, std::bit_cast<LPARAM>(text.c_str()));
 }
 
 wil::unique_hfont create_font(UINT dpi, int point_size, bool bold) {
@@ -90,8 +89,7 @@ wil::unique_hfont create_font(UINT dpi, int point_size, bool bold) {
 }
 
 void set_font(HWND control, HFONT font) noexcept {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): WM_SETFONT takes the handle.
-    SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+    SendMessageW(control, WM_SETFONT, std::bit_cast<WPARAM>(font), TRUE);
 }
 
 void show_error(HWND owner, std::string_view title, std::string_view message) {

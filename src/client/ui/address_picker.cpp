@@ -19,7 +19,6 @@ namespace {
 constexpr WPARAM k_max_text_length = 100;
 
 // Sizes in device-independent pixels.
-constexpr int k_row_height = 28;
 constexpr int k_label_height = 22;
 constexpr int k_label_drop = 4;
 constexpr int k_button_width = 70;
@@ -75,7 +74,10 @@ void AddressPicker::layout(
     ui::move(m_label, label_left, label_top, field_left - label_left, scale(k_label_height));
     ui::move(m_list, field_left, top + 1, list_width, scale(k_open_height));
     const int button_left = field_left + field_width - button_width;
-    ui::move(m_remove, button_left, top, button_width, scale(k_row_height));
+    // As tall as the drop-down's field, which follows the font.
+    RECT field{};
+    GetWindowRect(m_list, &field);
+    ui::move(m_remove, button_left, top + 1, button_width, field.bottom - field.top);
 }
 void AddressPicker::enable(bool enabled) {
     m_enabled = enabled;

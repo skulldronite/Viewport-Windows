@@ -1,6 +1,22 @@
 add_library(viewport_ui STATIC)
 add_library(viewport::ui ALIAS viewport_ui)
 
-target_sources(viewport_ui PRIVATE controls.cpp controls.hpp window.cpp window.hpp)
+target_sources(
+    viewport_ui
+    PRIVATE
+        controls.cpp
+        controls.hpp
+        theme.cpp
+        theme.hpp
+        theme_controls.cpp
+        theme_fields.cpp
+        theme_palette.hpp
+        window.cpp
+        window.hpp
+)
 
-target_link_libraries(viewport_ui PUBLIC viewport::common user32 gdi32)
+target_link_libraries(
+    viewport_ui
+    PUBLIC viewport::common user32 gdi32
+    PRIVATE comctl32 dwmapi uxtheme runtimeobject
+)

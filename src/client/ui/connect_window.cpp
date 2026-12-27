@@ -15,6 +15,7 @@
 #include "net/endpoint.hpp"
 #include "protocol/constants.hpp"
 #include "ui/controls.hpp"
+#include "ui/theme.hpp"
 #include "ui/window.hpp"
 
 namespace viewport::client {
@@ -66,6 +67,9 @@ void ConnectWindow::show(int show_command) const noexcept {
 }
 
 std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LPARAM lparam) {
+    if (const auto themed = ui::theme::on_message(handle(), message, wparam, lparam)) {
+        return themed;
+    }
     switch (message) {
         case WM_CREATE:
             m_post_target.store(handle(), std::memory_order_release);
@@ -93,6 +97,7 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             create_controls();
             apply_fonts();
             layout();
+            ui::theme::attach(handle());
             show_stage(SessionController::Stage::Idle);
             set_status("Enter the address and PIN shown on your PC.");
             if (m_settings.pcs.empty()) {
@@ -116,21 +121,6 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             apply_fonts();
             layout();
             return 0;
-        }
-        case WM_CTLCOLORSTATIC: {
-            // Labels sit on the window background. Disabled edit boxes send this message too;
-            // they keep the default (greyed) look.
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
-            const auto* const control = reinterpret_cast<const HWND__*>(lparam);
-            if (control == m_pin) {
-                return std::nullopt;
-            }
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
-            auto* const device = reinterpret_cast<HDC>(wparam);
-            SetTextColor(device, GetSysColor(COLOR_WINDOWTEXT));
-            SetBkColor(device, GetSysColor(COLOR_WINDOW));
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
         }
         case WM_COMMAND:
             if (m_address.on_command(LOWORD(wparam), HIWORD(wparam), m_settings.pcs)) {
