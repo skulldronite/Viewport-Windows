@@ -134,7 +134,7 @@ TEST(ControlMessagesTest, AudioFlagMustBeZeroOrOne) {
     expect_rejected(request);
 
     auto started = encode_control_message(valid_started());
-    started.at(started.size() - 4) = std::byte{2}; // audio, before full colour and the u16 length
+    started.at(started.size() - 6) = std::byte{2}; // audio, before full colour and two u16 lengths
     expect_rejected(started);
 
     StreamStarted silent = valid_started();
@@ -142,6 +142,19 @@ TEST(ControlMessagesTest, AudioFlagMustBeZeroOrOne) {
     const auto decoded = decode_control_message(encode_control_message(silent));
     ASSERT_TRUE(decoded.has_value());
     EXPECT_FALSE(std::get<StreamStarted>(*decoded).audio);
+}
+
+TEST(ControlMessagesTest, TheComputersNameTravelsWithTheStream) {
+    StreamStarted named = valid_started();
+    named.computer_name = "OFFICE-PC";
+    const auto decoded = decode_control_message(encode_control_message(named));
+    ASSERT_TRUE(decoded.has_value()) << decoded.error().describe();
+    EXPECT_EQ(std::get<StreamStarted>(*decoded), named);
+
+    named.computer_name.assign(k_max_computer_name_bytes + 50, 'x');
+    const auto cut = decode_control_message(encode_control_message(named));
+    ASSERT_TRUE(cut.has_value());
+    EXPECT_EQ(std::get<StreamStarted>(*cut).computer_name.size(), k_max_computer_name_bytes);
 }
 
 TEST(ControlMessagesTest, VideoProblemTravelsWithTheStream) {
@@ -170,8 +183,8 @@ TEST(ControlMessagesTest, RejectsVideoProblemLongerThanTheLimit) {
     auto encoded = encode_control_message(valid_started());
     // Claim one byte more than allowed in the u16 length at the end, and supply it.
     constexpr std::size_t k_claimed = k_max_video_problem_bytes + 1;
-    encoded.at(encoded.size() - 2) = static_cast<std::byte>(k_claimed & 0xFFU);
-    encoded.back() = static_cast<std::byte>(k_claimed >> 8U);
+    encoded.at(encoded.size() - 4) = static_cast<std::byte>(k_claimed & 0xFFU);
+    encoded.at(encoded.size() - 3) = static_cast<std::byte>(k_claimed >> 8U);
     encoded.resize(encoded.size() + k_claimed, std::byte{'x'});
     expect_rejected(encoded);
 }

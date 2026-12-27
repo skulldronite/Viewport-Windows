@@ -19,6 +19,7 @@
 #include <thread>
 #include <vector>
 
+#include "client/saved_pcs.hpp"
 #include "client/session_connect.hpp"
 #include "client/session_mailbox.hpp"
 #include "client/stream_player.hpp"
@@ -47,6 +48,8 @@ public:
     struct View {
         std::function<void(Stage)> stage_changed;
         std::function<void(const std::string&)> show_status;
+        /// A connection succeeded: the PC to remember.
+        std::function<void(const SavedPc&)> pc_connected;
         /// The connect window hides while the stream window is up.
         std::function<void(bool visible)> show_connect_window;
     };

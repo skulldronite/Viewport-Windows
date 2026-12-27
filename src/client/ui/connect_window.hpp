@@ -18,6 +18,8 @@
 
 #include "client/session_controller.hpp"
 #include "client/settings.hpp"
+#include "client/ui/address_picker.hpp"
+#include "client/ui/option_boxes.hpp"
 #include "client/ui/quality_options.hpp"
 #include "common/error.hpp"
 #include "ui/window.hpp"
@@ -45,15 +47,9 @@ private:
     void create_controls();
     void apply_fonts();
     void layout() const;
-    /// A button or box was clicked; false if it is not one of this window's.
-    bool on_clicked(int id);
+    /// Passes the settings that can change at any time on to the controller.
+    void apply_settings();
     void on_connect_clicked();
-    void on_keep_awake_clicked();
-    void on_enlarge_clicked();
-    void on_audio_clicked();
-    void on_clipboard_clicked();
-    void on_match_display_clicked();
-    void on_full_colour_clicked();
     void show_stage(SessionController::Stage stage);
     void set_status(const std::string& text) const;
     /// Posts the controller's wake-up; safe from any thread.
@@ -65,17 +61,11 @@ private:
     std::unique_ptr<SessionController> m_controller; ///< Created with the window.
 
     HWND m_title = nullptr;
-    HWND m_address_label = nullptr;
-    HWND m_address = nullptr;
+    AddressPicker m_address;
     HWND m_pin_label = nullptr;
     HWND m_pin = nullptr;
     QualityOptions m_quality;
-    HWND m_audio = nullptr;
-    HWND m_clipboard = nullptr;
-    HWND m_keep_awake = nullptr;
-    HWND m_never_enlarge = nullptr;
-    HWND m_match_display = nullptr;
-    HWND m_full_colour = nullptr;
+    OptionBoxes m_boxes;
     HWND m_connect = nullptr;
     HWND m_status = nullptr;
 

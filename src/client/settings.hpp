@@ -7,7 +7,9 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "client/saved_pcs.hpp"
 #include "client/stream_quality.hpp"
 
 namespace viewport::client {
@@ -23,6 +25,8 @@ struct ClientSettings {
     bool never_enlarge = false;
     /// Picture size and bitrate to ask the PC for.
     StreamQuality quality;
+    /// The PCs connected to before, the last used first.
+    std::vector<SavedPc> pcs;
 
     bool operator==(const ClientSettings&) const = default;
 };

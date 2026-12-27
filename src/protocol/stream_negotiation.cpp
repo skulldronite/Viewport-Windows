@@ -87,6 +87,39 @@ constexpr std::uint8_t k_known_decoder_bits = k_decodes_h264_bit | k_decodes_hev
     }
 }
 
+// --- Text: u16 length, then that many UTF-8 bytes -------------------------------------------
+
+/// Longer text is cut at a character boundary (not expected: the host's texts are short) rather
+/// than making the message invalid.
+void write_text(ByteWriter& writer, const std::string& text, std::size_t max_bytes) {
+    std::size_t length = std::min(text.size(), max_bytes);
+    constexpr unsigned k_continuation_mask = 0xC0U;
+    constexpr unsigned k_continuation_bits = 0x80U;
+    while (length > 0 && length < text.size()
+           && (static_cast<unsigned char>(text.at(length)) & k_continuation_mask)
+                  == k_continuation_bits) {
+        --length;
+    }
+    writer.write(static_cast<std::uint16_t>(length));
+    writer.write_bytes(std::as_bytes(std::span{text}.first(length)));
+}
+
+[[nodiscard]] std::optional<std::string> read_text(ByteReader& reader, std::size_t max_bytes) {
+    const auto length = reader.read<std::uint16_t>();
+    if (!length || *length > max_bytes) {
+        return std::nullopt;
+    }
+    const auto bytes = reader.read_bytes(*length);
+    if (!bytes) {
+        return std::nullopt;
+    }
+    std::string text(bytes->size(), '\0');
+    std::ranges::transform(*bytes, text.begin(), [](std::byte value) {
+        return static_cast<char>(value);
+    });
+    return text;
+}
+
 } // namespace
 
 void write_stream_request(ByteWriter& writer, const StreamRequest& message) {
@@ -118,19 +151,8 @@ void write_stream_started(ByteWriter& writer, const StreamStarted& message) {
     writer.write(message.bitrate_kbps);
     writer.write_bool(message.audio);
     writer.write_bool(message.full_colour);
-    // u16 length, then that many UTF-8 bytes. Longer text is cut at a character boundary (not
-    // expected: the host's messages are short) rather than making the message invalid.
-    const std::string& text = message.video_problem;
-    std::size_t length = std::min(text.size(), k_max_video_problem_bytes);
-    constexpr unsigned k_continuation_mask = 0xC0U;
-    constexpr unsigned k_continuation_bits = 0x80U;
-    while (length > 0 && length < text.size()
-           && (static_cast<unsigned char>(text.at(length)) & k_continuation_mask)
-                  == k_continuation_bits) {
-        --length;
-    }
-    writer.write(static_cast<std::uint16_t>(length));
-    writer.write_bytes(std::as_bytes(std::span{text}.first(length)));
+    write_text(writer, message.video_problem, k_max_video_problem_bytes);
+    write_text(writer, message.computer_name, k_max_computer_name_bytes);
 }
 
 std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
@@ -185,30 +207,24 @@ std::optional<StreamStarted> read_stream_started(ByteReader& reader) {
     const auto bitrate = reader.read<std::uint32_t>();
     const auto audio = reader.read_bool();
     const auto full_colour = reader.read_bool();
-    const auto problem_length = reader.read<std::uint16_t>();
-    if (!codec || !width || !height || !frame_rate || !bitrate || !audio || !full_colour
-        || !problem_length || *problem_length > k_max_video_problem_bytes) {
-        return std::nullopt;
-    }
-    const auto problem = reader.read_bytes(*problem_length);
-    if (!problem) {
+    auto problem = read_text(reader, k_max_video_problem_bytes);
+    auto name = read_text(reader, k_max_computer_name_bytes);
+    if (!codec || !width || !height || !frame_rate || !bitrate || !audio || !full_colour || !problem
+        || !name) {
         return std::nullopt;
     }
 
-    StreamStarted started{
+    const StreamStarted started{
         .codec = *codec,
         .width = *width,
         .height = *height,
         .frame_rate = *frame_rate,
         .bitrate_kbps = *bitrate,
         .audio = *audio,
-        .video_problem = {},
+        .video_problem = std::move(*problem),
         .full_colour = *full_colour,
+        .computer_name = std::move(*name),
     };
-    started.video_problem.resize(problem->size());
-    std::ranges::transform(*problem, started.video_problem.begin(), [](std::byte value) {
-        return static_cast<char>(value);
-    });
     const bool even = started.width % 2 == 0 && started.height % 2 == 0;
     const bool valid = even && valid_dimension(started.width) && valid_dimension(started.height)
                        && valid_frame_rate(started.frame_rate)

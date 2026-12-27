@@ -80,6 +80,8 @@ struct StreamRequest {
 
 /// Longest StreamStarted::video_problem, in bytes.
 inline constexpr std::size_t k_max_video_problem_bytes = 600;
+/// Longest StreamStarted::computer_name, in bytes.
+inline constexpr std::size_t k_max_computer_name_bytes = 256;
 
 /// Host -> client: the stream as actually configured.
 struct StreamStarted {
@@ -96,6 +98,8 @@ struct StreamStarted {
     /// stream it would have sent.
     std::string video_problem;
     bool full_colour = false; ///< The coded frames are laid out as protocol/full_colour.hpp says.
+    /// The host computer's name, for the client's list of saved PCs.
+    std::string computer_name;
 
     bool operator==(const StreamStarted&) const = default;
 };

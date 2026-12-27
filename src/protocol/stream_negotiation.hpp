@@ -5,7 +5,7 @@
 // (0 = leave the PC's screen alone), u8 full-colour flag, u8 encoder effort (1..7),
 // u8 shared-clipboard flag.
 // StreamStarted: u8 codec, u16 width, u16 height, u8 frame rate, u32 bitrate, u8 audio flag,
-// u8 full-colour flag, then the video problem as u16 length and UTF-8.
+// u8 full-colour flag, then the video problem and the computer name, each as u16 length and UTF-8.
 // Reading validates every field, so a decoded message is always usable.
 
 #pragma once

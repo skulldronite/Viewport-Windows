@@ -70,6 +70,11 @@ std::string get_text(HWND control) {
     return to_utf8(std::wstring_view{buffer.data(), static_cast<std::size_t>(copied)}).value_or("");
 }
 
+void add_list_item(HWND list, const std::wstring& text) noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): CB_ADDSTRING takes a pointer.
+    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
+}
+
 wil::unique_hfont create_font(UINT dpi, int point_size, bool bold) {
     NONCLIENTMETRICSW metrics{};
     metrics.cbSize = sizeof(metrics);

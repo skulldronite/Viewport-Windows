@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <format>
+#include <string>
 #include <utility>
 
 #include "client/stream_quality.hpp"
@@ -31,11 +32,6 @@ constexpr std::array<const wchar_t*, k_sizes.size()> k_size_texts{
     L"Up to 1080p",
     L"Up to 720p",
 };
-
-void add_item(HWND list, const wchar_t* text) noexcept {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    SendMessageW(list, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text));
-}
 
 /// The selected position, or 0 if nothing is selected.
 [[nodiscard]] std::size_t selection(HWND list, std::size_t count) noexcept {
@@ -64,10 +60,12 @@ void QualityOptions::create(HWND parent, const StreamQuality& quality) {
     m_bitrate = ui::create_control(parent, L"COMBOBOX", "", k_list_style, 0);
 
     for (const wchar_t* const text : k_size_texts) {
-        add_item(m_size, text);
+        ui::add_list_item(m_size, text);
     }
     for (const auto mbps : k_bitrate_choices_mbps) {
-        add_item(m_bitrate, mbps == 0 ? L"Automatic" : std::format(L"{} Mbps", mbps).c_str());
+        ui::add_list_item(
+            m_bitrate, mbps == 0 ? std::wstring{L"Automatic"} : std::format(L"{} Mbps", mbps)
+        );
     }
     select(m_size, k_sizes, quality.picture_size);
     select(m_bitrate, k_bitrate_choices_mbps, quality.bitrate_mbps);

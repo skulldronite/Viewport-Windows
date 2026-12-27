@@ -18,6 +18,7 @@
 
 #include "common/error.hpp"
 #include "common/log.hpp"
+#include "net/endpoint.hpp"
 
 namespace viewport::client {
 
@@ -32,6 +33,7 @@ constexpr std::string_view k_bitrate = "bitrate_mbps";
 constexpr std::string_view k_match_display = "match_display";
 constexpr std::string_view k_full_colour = "full_colour";
 constexpr std::string_view k_encoder_effort = "encoder_effort";
+constexpr std::string_view k_pc = "pc"; // address, a space, the name; one line each
 /// A settings file is a few lines; anything far larger is not ours.
 constexpr std::uintmax_t k_max_file_size = std::uintmax_t{64} * 1024;
 
@@ -53,6 +55,18 @@ constexpr std::uintmax_t k_max_file_size = std::uintmax_t{64} * 1024;
         return false;
     }
     return std::nullopt;
+}
+
+void parse_pc(std::string_view value, std::vector<SavedPc>& pcs) {
+    const auto space = value.find(' ');
+    const std::string_view address = value.substr(0, space);
+    if (pcs.size() >= k_max_saved_pcs || !net::parse_ipv4(address)) {
+        return;
+    }
+    pcs.push_back({
+        .address = std::string{address},
+        .name = std::string{space == std::string_view::npos ? "" : trim(value.substr(space))},
+    });
 }
 
 [[nodiscard]] Result<std::filesystem::path> settings_path() {
@@ -84,6 +98,8 @@ ClientSettings parse_settings(std::string_view text) {
             settings.keep_awake = parse_flag(value).value_or(settings.keep_awake);
         } else if (name == k_audio) {
             settings.audio = parse_flag(value).value_or(settings.audio);
+        } else if (name == k_pc) {
+            parse_pc(value, settings.pcs);
         } else if (name == k_clipboard) {
             settings.clipboard = parse_flag(value).value_or(settings.clipboard);
         } else if (name == k_never_enlarge) {
@@ -108,7 +124,7 @@ ClientSettings parse_settings(std::string_view text) {
 }
 
 std::string format_settings(const ClientSettings& settings) {
-    return std::format(
+    std::string text = std::format(
         "{}={}\n{}={}\n{}={}\n{}={}\n{}={}\n{}={}\n{}={}\n{}={}\n{}={}\n",
         k_keep_awake,
         settings.keep_awake ? 1 : 0,
@@ -129,6 +145,10 @@ std::string format_settings(const ClientSettings& settings) {
         k_encoder_effort,
         settings.quality.encoder_effort
     );
+    for (const SavedPc& pc : settings.pcs) {
+        std::format_to(std::back_inserter(text), "{}={} {}\n", k_pc, pc.address, pc.name);
+    }
+    return text;
 }
 
 ClientSettings load_settings() {

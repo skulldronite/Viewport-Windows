@@ -19,6 +19,7 @@
 #include "clipboard/clipboard_sync.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
+#include "common/text.hpp"
 #include "common/version.hpp"
 #include "host/broker/firewall.hpp"
 #include "host/broker/host_media.hpp"
@@ -147,6 +148,16 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
         }
     }
     return static_cast<int>(message.wParam);
+}
+
+/// This PC's name, as Windows shows it; empty if it cannot be read.
+[[nodiscard]] std::string computer_name() {
+    std::array<wchar_t, MAX_PATH> name{};
+    auto length = static_cast<DWORD>(name.size());
+    if (GetComputerNameExW(ComputerNamePhysicalDnsHostname, name.data(), &length) == FALSE) {
+        return {};
+    }
+    return to_utf8(std::wstring_view{name.data(), length}).value_or("");
 }
 
 /// The clipboard is shared only while the user this program runs as is the one at the PC: after
@@ -332,6 +343,7 @@ int run_broker(int show_command, bool helper_requested) {
                 // Read now: the line above may just have changed it.
                 auto stream = start_video(media, view, request, primary_display_size());
                 stream.audio = configure_audio(media, view, request.audio);
+                stream.computer_name = computer_name();
                 return stream;
             },
         .keyframe_requested = [&media] { media.request_keyframe(); },

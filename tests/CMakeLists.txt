@@ -99,6 +99,7 @@ viewport_add_test(
         client/local_keys_test.cpp
         client/media_receiver_test.cpp
         client/reconnector_test.cpp
+        client/saved_pcs_test.cpp
         client/settings_test.cpp
         client/stream_quality_test.cpp
         client/stream_statistics_test.cpp

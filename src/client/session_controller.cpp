@@ -188,6 +188,10 @@ void SessionController::on_mail(SessionMailbox::Mail mail) {
         if (m_player) {
             attach_stream(*mail.stream_started);
         } else {
+            m_view.pc_connected({
+                .address = net::to_string(m_session->host().address),
+                .name = mail.stream_started->computer_name,
+            });
             start_stream(*mail.stream_started);
         }
     }

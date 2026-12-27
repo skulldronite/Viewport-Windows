@@ -93,6 +93,8 @@ target_sources(
     PRIVATE
         reconnector.cpp
         reconnector.hpp
+        saved_pcs.cpp
+        saved_pcs.hpp
         settings.cpp
         settings.hpp
         stream_quality.cpp
@@ -101,7 +103,7 @@ target_sources(
 target_link_libraries(
     viewport_client_core
     PUBLIC viewport::common viewport::protocol
-    PRIVATE ole32 shell32
+    PRIVATE viewport::net ole32 shell32
 )
 
 add_executable(ViewportClient WIN32)
@@ -122,6 +124,8 @@ target_sources(
         stats_reporter.hpp
         stream_player.cpp
         stream_player.hpp
+        ui/address_picker.cpp
+        ui/address_picker.hpp
         ui/attention_button.cpp
         ui/attention_button.hpp
         ui/connect_window.cpp
@@ -132,6 +136,8 @@ target_sources(
         ui/input_capture.hpp
         ui/keyboard_hook.cpp
         ui/keyboard_hook.hpp
+        ui/option_boxes.cpp
+        ui/option_boxes.hpp
         ui/quality_options.cpp
         ui/quality_options.hpp
         ui/status_banner.cpp

@@ -26,6 +26,9 @@ void move(HWND control, int x, int y, int width, int height) noexcept;
 void set_text(HWND control, std::string_view text);
 [[nodiscard]] std::string get_text(HWND control);
 
+/// Appends an entry to a combo box.
+void add_list_item(HWND list, const std::wstring& text) noexcept;
+
 /// The system UI font ("Segoe UI" on Windows 10) at `point_size`, scaled for `dpi`.
 [[nodiscard]] wil::unique_hfont create_font(UINT dpi, int point_size, bool bold = false);
 

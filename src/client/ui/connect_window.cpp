@@ -23,27 +23,15 @@ namespace {
 
 constexpr UINT k_wake = WM_APP + 1;
 constexpr int k_connect_id = 101;
-constexpr int k_keep_awake_id = 102;
-constexpr int k_audio_id = 103;
-constexpr int k_enlarge_id = 104;
-constexpr int k_match_display_id = 105;
-constexpr int k_full_colour_id = 106;
-constexpr int k_clipboard_id = 107;
-constexpr int k_max_address_length = 15; // "255.255.255.255"
+constexpr int k_address_id = 108;
+constexpr int k_remove_id = 109;
+constexpr int k_first_box_id = 200;
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 420;
 constexpr int k_height = 554;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
-
-void set_checked(HWND box, bool checked) noexcept {
-    SendMessageW(box, BM_SETCHECK, checked ? BST_CHECKED : BST_UNCHECKED, 0);
-}
-
-[[nodiscard]] bool is_checked(HWND box) noexcept {
-    return SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED;
-}
 
 } // namespace
 
@@ -85,6 +73,12 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
                 SessionController::View{
                     .stage_changed = [this](SessionController::Stage stage) { show_stage(stage); },
                     .show_status = [this](const std::string& text) { set_status(text); },
+                    .pc_connected =
+                        [this](const SavedPc& pc) {
+                            remember_pc(m_settings.pcs, pc);
+                            save_settings(m_settings);
+                            m_address.show(m_settings.pcs);
+                        },
                     .show_connect_window =
                         [this](bool visible) {
                             ShowWindow(handle(), visible ? SW_SHOW : SW_HIDE);
@@ -95,16 +89,17 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
                 },
                 [this] { wake(); }
             );
-            m_controller->set_keep_awake(m_settings.keep_awake);
-            m_controller->set_audio(m_settings.audio);
-            m_controller->set_clipboard(m_settings.clipboard);
-            m_controller->set_enlarge(!m_settings.never_enlarge);
+            apply_settings();
             create_controls();
             apply_fonts();
             layout();
             show_stage(SessionController::Stage::Idle);
             set_status("Enter the address and PIN shown on your PC.");
-            SetFocus(m_address);
+            if (m_settings.pcs.empty()) {
+                m_address.focus();
+            } else {
+                SetFocus(m_pin); // the last PC is already filled in
+            }
             return 0;
         case WM_DPICHANGED: {
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
@@ -127,7 +122,7 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             // they keep the default (greyed) look.
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
             const auto* const control = reinterpret_cast<const HWND__*>(lparam);
-            if (control == m_address || control == m_pin) {
+            if (control == m_pin) {
                 return std::nullopt;
             }
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
@@ -138,7 +133,20 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
         }
         case WM_COMMAND:
-            if (HIWORD(wparam) == BN_CLICKED && on_clicked(LOWORD(wparam))) {
+            if (m_address.on_command(LOWORD(wparam), HIWORD(wparam), m_settings.pcs)) {
+                save_settings(m_settings);
+                return 0;
+            }
+            if (HIWORD(wparam) != BN_CLICKED) {
+                return std::nullopt;
+            }
+            if (LOWORD(wparam) == k_connect_id) {
+                on_connect_clicked();
+                return 0;
+            }
+            if (m_boxes.on_clicked(LOWORD(wparam), m_settings)) {
+                save_settings(m_settings);
+                apply_settings();
                 return 0;
             }
             return std::nullopt;
@@ -160,41 +168,11 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
     }
 }
 
-bool ConnectWindow::on_clicked(int id) {
-    switch (id) {
-        case k_connect_id:
-            on_connect_clicked();
-            return true;
-        case k_keep_awake_id:
-            on_keep_awake_clicked();
-            return true;
-        case k_audio_id:
-            on_audio_clicked();
-            return true;
-        case k_clipboard_id:
-            on_clipboard_clicked();
-            return true;
-        case k_enlarge_id:
-            on_enlarge_clicked();
-            return true;
-        case k_match_display_id:
-            on_match_display_clicked();
-            return true;
-        case k_full_colour_id:
-            on_full_colour_clicked();
-            return true;
-        default:
-            return false;
-    }
-}
-
 void ConnectWindow::create_controls() {
     auto* const parent = handle();
     m_title = ui::create_control(parent, L"STATIC", "Connect to your PC", SS_LEFT, 0);
-    m_address_label = ui::create_control(parent, L"STATIC", "PC address", SS_LEFT, 0);
-    m_address = ui::create_control(
-        parent, L"EDIT", "", ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER, 0, WS_EX_CLIENTEDGE
-    );
+    m_address.create(parent, k_address_id, k_remove_id);
+    m_address.show(m_settings.pcs);
     m_pin_label = ui::create_control(parent, L"STATIC", "PIN", SS_LEFT, 0);
     m_pin = ui::create_control(
         parent,
@@ -205,57 +183,13 @@ void ConnectWindow::create_controls() {
         WS_EX_CLIENTEDGE
     );
     m_quality.create(parent, m_settings.quality);
-    m_audio = ui::create_control(
-        parent,
-        L"BUTTON",
-        "Play the PC's sound on this laptop",
-        BS_AUTOCHECKBOX | WS_TABSTOP,
-        k_audio_id
-    );
-    m_clipboard = ui::create_control(
-        parent, L"BUTTON", "Share the clipboard", BS_AUTOCHECKBOX | WS_TABSTOP, k_clipboard_id
-    );
-    m_keep_awake = ui::create_control(
-        parent,
-        L"BUTTON",
-        "Keep this laptop awake while streaming",
-        BS_AUTOCHECKBOX | WS_TABSTOP,
-        k_keep_awake_id
-    );
-    m_never_enlarge = ui::create_control(
-        parent,
-        L"BUTTON",
-        "Never stretch a smaller PC screen",
-        BS_AUTOCHECKBOX | WS_TABSTOP,
-        k_enlarge_id
-    );
-    m_match_display = ui::create_control(
-        parent,
-        L"BUTTON",
-        "Match the PC's screen to this one",
-        BS_AUTOCHECKBOX | WS_TABSTOP,
-        k_match_display_id
-    );
-    m_full_colour = ui::create_control(
-        parent,
-        L"BUTTON",
-        "Full colour (sharper coloured text)",
-        BS_AUTOCHECKBOX | WS_TABSTOP,
-        k_full_colour_id
-    );
+    m_boxes.create(parent, k_first_box_id, m_settings);
     m_connect = ui::create_control(
         parent, L"BUTTON", "Connect", BS_DEFPUSHBUTTON | WS_TABSTOP, k_connect_id
     );
     m_status = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX, 0);
 
-    SendMessageW(m_address, EM_SETLIMITTEXT, k_max_address_length, 0);
     SendMessageW(m_pin, EM_SETLIMITTEXT, crypto::k_pin_digits, 0);
-    set_checked(m_audio, m_settings.audio);
-    set_checked(m_clipboard, m_settings.clipboard);
-    set_checked(m_keep_awake, m_settings.keep_awake);
-    set_checked(m_never_enlarge, m_settings.never_enlarge);
-    set_checked(m_match_display, m_settings.quality.match_display);
-    set_checked(m_full_colour, m_settings.quality.full_colour);
 }
 
 void ConnectWindow::apply_fonts() {
@@ -263,22 +197,16 @@ void ConnectWindow::apply_fonts() {
     m_body_font = ui::create_font(dpi(), k_body_points);
     ui::set_font(m_title, m_title_font.get());
     for (HWND control : {
-             m_address_label,
-             m_address,
              m_pin_label,
              m_pin,
-             m_audio,
-             m_clipboard,
-             m_keep_awake,
-             m_never_enlarge,
-             m_match_display,
-             m_full_colour,
              m_connect,
              m_status,
          }) {
         ui::set_font(control, m_body_font.get());
     }
+    m_address.set_font(m_body_font.get());
     m_quality.set_font(m_body_font.get());
+    m_boxes.set_font(m_body_font.get());
 }
 
 // Layout coordinates in DIPs, top to bottom; naming each would add noise without meaning.
@@ -288,17 +216,11 @@ void ConnectWindow::layout() const {
     const int field_left = scale(130);
     const int field_width = scale(k_width - 130 - 24);
     ui::move(m_title, left, scale(20), scale(k_width - 48), scale(28));
-    ui::move(m_address_label, left, scale(72), scale(100), scale(22));
-    ui::move(m_address, field_left, scale(68), field_width, scale(28));
+    m_address.layout(left, field_left, field_width, scale(68), dpi());
     ui::move(m_pin_label, left, scale(112), scale(100), scale(22));
     ui::move(m_pin, field_left, scale(108), field_width, scale(28));
     m_quality.layout(left, field_left, field_width, scale(148), dpi());
-    ui::move(m_audio, field_left, scale(258), field_width, scale(24));
-    ui::move(m_clipboard, field_left, scale(286), field_width, scale(24));
-    ui::move(m_keep_awake, field_left, scale(314), field_width, scale(24));
-    ui::move(m_never_enlarge, field_left, scale(342), field_width, scale(24));
-    ui::move(m_match_display, field_left, scale(370), field_width, scale(24));
-    ui::move(m_full_colour, field_left, scale(398), field_width, scale(24));
+    m_boxes.layout(field_left, field_width, scale(258), dpi());
     ui::move(m_connect, field_left, scale(436), scale(128), scale(34));
     ui::move(m_status, left, scale(486), scale(k_width - 48), scale(48));
 }
@@ -314,10 +236,10 @@ void ConnectWindow::on_connect_clicked() {
     if (stage != SessionController::Stage::Idle) {
         return;
     }
-    const auto address = net::parse_ipv4(ui::get_text(m_address));
+    const auto address = net::parse_ipv4(m_address.address());
     if (!address) {
         set_status("That PC address is not valid. It looks like 192.168.1.20.");
-        SetFocus(m_address);
+        m_address.focus();
         return;
     }
     const auto pin = crypto::Pin::parse(ui::get_text(m_pin));
@@ -337,51 +259,20 @@ void ConnectWindow::on_connect_clicked() {
     );
 }
 
-void ConnectWindow::on_keep_awake_clicked() {
-    m_settings.keep_awake = is_checked(m_keep_awake);
-    save_settings(m_settings);
+void ConnectWindow::apply_settings() {
     m_controller->set_keep_awake(m_settings.keep_awake);
-}
-
-void ConnectWindow::on_audio_clicked() {
-    m_settings.audio = is_checked(m_audio);
-    save_settings(m_settings);
     m_controller->set_audio(m_settings.audio);
-}
-
-void ConnectWindow::on_clipboard_clicked() {
-    m_settings.clipboard = is_checked(m_clipboard);
-    save_settings(m_settings);
     m_controller->set_clipboard(m_settings.clipboard);
-}
-
-void ConnectWindow::on_enlarge_clicked() {
-    m_settings.never_enlarge = is_checked(m_never_enlarge);
-    save_settings(m_settings);
     m_controller->set_enlarge(!m_settings.never_enlarge); // applies to a running stream too
 }
-
-void ConnectWindow::on_match_display_clicked() {
-    m_settings.quality.match_display = is_checked(m_match_display);
-    save_settings(m_settings);
-}
-
-void ConnectWindow::on_full_colour_clicked() {
-    m_settings.quality.full_colour = is_checked(m_full_colour);
-    save_settings(m_settings);
-}
-
 void ConnectWindow::show_stage(SessionController::Stage stage) {
     using Stage = SessionController::Stage;
     const bool idle = stage == Stage::Idle;
     const bool in_session = stage == Stage::Connected || stage == Stage::Reconnecting;
-    EnableWindow(m_address, idle ? TRUE : FALSE);
+    m_address.enable(idle);
     EnableWindow(m_pin, idle ? TRUE : FALSE);
     m_quality.enable(idle);
-    EnableWindow(m_audio, idle ? TRUE : FALSE); // applies when connecting
-    EnableWindow(m_clipboard, idle ? TRUE : FALSE);
-    EnableWindow(m_match_display, idle ? TRUE : FALSE);
-    EnableWindow(m_full_colour, idle ? TRUE : FALSE);
+    m_boxes.enable(idle);
     EnableWindow(m_connect, stage == Stage::Connecting ? FALSE : TRUE);
     ui::set_text(m_connect, in_session ? "Disconnect" : "Connect");
 }
