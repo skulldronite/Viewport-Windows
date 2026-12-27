@@ -50,6 +50,7 @@ private:
     void on_enlarge_clicked();
     void on_audio_clicked();
     void on_match_display_clicked();
+    void on_full_colour_clicked();
     void show_stage(SessionController::Stage stage);
     void set_status(const std::string& text) const;
     /// Posts the controller's wake-up; safe from any thread.
@@ -70,6 +71,7 @@ private:
     HWND m_keep_awake = nullptr;
     HWND m_never_enlarge = nullptr;
     HWND m_match_display = nullptr;
+    HWND m_full_colour = nullptr;
     HWND m_connect = nullptr;
     HWND m_status = nullptr;
 

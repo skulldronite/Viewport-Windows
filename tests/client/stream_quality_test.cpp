@@ -50,6 +50,11 @@ TEST(StreamQualityTest, MatchingTheScreenSendsItsSizeAndZoom) {
     EXPECT_EQ(requested({}).display_scale_percent, 0); // not asked: the PC's screen stays
 }
 
+TEST(StreamQualityTest, FullColourIsAskedForOnlyWhenChosen) {
+    EXPECT_TRUE(requested({.full_colour = true}).full_colour);
+    EXPECT_FALSE(requested({}).full_colour);
+}
+
 TEST(StreamQualityTest, SizeNamesRoundTrip) {
     for (const auto size :
          {PictureSize::MatchScreen, PictureSize::Full, PictureSize::Up1080p, PictureSize::Up720p}) {

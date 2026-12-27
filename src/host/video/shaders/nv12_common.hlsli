@@ -14,6 +14,10 @@ cbuffer Sampling : register(b0) {
     float2 origin;
     float2 axis_u;
     float2 axis_v;
+    // Full colour only (see protocol/full_colour.hpp).
+    float2 picture_size; // of the output picture, in pixels
+    float colour_top;    // the coded luma row where the second block starts
+    float unused;
 };
 
 struct PixelInput {
@@ -42,4 +46,9 @@ float2 chroma(float3 rgb) {
         0.5019608 + dot(rgb, float3(-0.1006437, -0.3385720, 0.4392157)),
         0.5019608 + dot(rgb, float3(0.4392157, -0.3989422, -0.0402735))
     );
+}
+
+// The chroma of one output pixel, for the full-colour passes.
+float2 chroma_at(float2 pixel) {
+    return chroma(sample_area((pixel + 0.5) / picture_size));
 }

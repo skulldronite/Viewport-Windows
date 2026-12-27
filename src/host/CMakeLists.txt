@@ -153,6 +153,27 @@ viewport_add_shader(
     VARIABLE g_nv12_chroma_ps
     DEPENDS video/shaders/nv12_common.hlsli
 )
+viewport_add_shader(
+    viewport_host_video
+    SOURCE video/shaders/nv12_colour_even_rows_ps.hlsl
+    PROFILE ps_5_0
+    VARIABLE g_nv12_colour_even_rows_ps
+    DEPENDS video/shaders/nv12_common.hlsli
+)
+viewport_add_shader(
+    viewport_host_video
+    SOURCE video/shaders/nv12_colour_odd_columns_ps.hlsl
+    PROFILE ps_5_0
+    VARIABLE g_nv12_colour_odd_columns_ps
+    DEPENDS video/shaders/nv12_common.hlsli
+)
+viewport_add_shader(
+    viewport_host_video
+    SOURCE video/shaders/nv12_colour_odd_rows_ps.hlsl
+    PROFILE ps_5_0
+    VARIABLE g_nv12_colour_odd_rows_ps
+    DEPENDS video/shaders/nv12_common.hlsli
+)
 
 # The work on the desktop itself, behind the HostEngine interface.
 add_library(viewport_host_engine STATIC)

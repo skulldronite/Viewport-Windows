@@ -30,6 +30,8 @@ struct StreamQuality {
     std::uint32_t bitrate_mbps = 0; ///< One of k_bitrate_choices_mbps.
     /// Ask the PC to take on this computer's resolution and zoom; overrides picture_size.
     bool match_display = false;
+    /// Ask for every chroma sample, so coloured text stays sharp.
+    bool full_colour = false;
 
     bool operator==(const StreamQuality&) const = default;
 };

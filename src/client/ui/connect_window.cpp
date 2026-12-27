@@ -28,11 +28,12 @@ constexpr int k_keep_awake_id = 102;
 constexpr int k_audio_id = 103;
 constexpr int k_enlarge_id = 104;
 constexpr int k_match_display_id = 105;
+constexpr int k_full_colour_id = 106;
 constexpr int k_max_address_length = 15; // "255.255.255.255"
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 420;
-constexpr int k_height = 458;
+constexpr int k_height = 486;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
 
@@ -148,6 +149,10 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
                 on_match_display_clicked();
                 return 0;
             }
+            if (HIWORD(wparam) == BN_CLICKED && LOWORD(wparam) == k_full_colour_id) {
+                on_full_colour_clicked();
+                return 0;
+            }
             return std::nullopt;
         case k_wake:
             if (m_controller) {
@@ -213,6 +218,13 @@ void ConnectWindow::create_controls() {
         BS_AUTOCHECKBOX | WS_TABSTOP,
         k_match_display_id
     );
+    m_full_colour = ui::create_control(
+        parent,
+        L"BUTTON",
+        "Full colour (sharper coloured text)",
+        BS_AUTOCHECKBOX | WS_TABSTOP,
+        k_full_colour_id
+    );
     m_connect = ui::create_control(
         parent, L"BUTTON", "Connect", BS_DEFPUSHBUTTON | WS_TABSTOP, k_connect_id
     );
@@ -231,6 +243,9 @@ void ConnectWindow::create_controls() {
         m_settings.quality.match_display ? BST_CHECKED : BST_UNCHECKED,
         0
     );
+    SendMessageW(
+        m_full_colour, BM_SETCHECK, m_settings.quality.full_colour ? BST_CHECKED : BST_UNCHECKED, 0
+    );
 }
 
 void ConnectWindow::apply_fonts() {
@@ -246,6 +261,7 @@ void ConnectWindow::apply_fonts() {
              m_keep_awake,
              m_never_enlarge,
              m_match_display,
+             m_full_colour,
              m_connect,
              m_status,
          }) {
@@ -270,8 +286,9 @@ void ConnectWindow::layout() const {
     ui::move(m_keep_awake, field_left, scale(246), field_width, scale(24));
     ui::move(m_never_enlarge, field_left, scale(274), field_width, scale(24));
     ui::move(m_match_display, field_left, scale(302), field_width, scale(24));
-    ui::move(m_connect, field_left, scale(340), scale(128), scale(34));
-    ui::move(m_status, left, scale(390), scale(k_width - 48), scale(48));
+    ui::move(m_full_colour, field_left, scale(330), field_width, scale(24));
+    ui::move(m_connect, field_left, scale(368), scale(128), scale(34));
+    ui::move(m_status, left, scale(418), scale(k_width - 48), scale(48));
 }
 // NOLINTEND(readability-magic-numbers)
 
@@ -297,9 +314,10 @@ void ConnectWindow::on_connect_clicked() {
         SetFocus(m_pin);
         return;
     }
-    const bool match_display = m_settings.quality.match_display; // not one of the lists
+    const StreamQuality ticked = m_settings.quality; // the checkboxes are not among the lists
     m_settings.quality = m_quality.selected();
-    m_settings.quality.match_display = match_display;
+    m_settings.quality.match_display = ticked.match_display;
+    m_settings.quality.full_colour = ticked.full_colour;
     save_settings(m_settings);
     m_controller->set_quality(m_settings.quality);
     m_controller->connect(
@@ -331,6 +349,11 @@ void ConnectWindow::on_match_display_clicked() {
     save_settings(m_settings);
 }
 
+void ConnectWindow::on_full_colour_clicked() {
+    m_settings.quality.full_colour = SendMessageW(m_full_colour, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    save_settings(m_settings);
+}
+
 void ConnectWindow::show_stage(SessionController::Stage stage) {
     using Stage = SessionController::Stage;
     const bool idle = stage == Stage::Idle;
@@ -340,6 +363,7 @@ void ConnectWindow::show_stage(SessionController::Stage stage) {
     m_quality.enable(idle);
     EnableWindow(m_audio, idle ? TRUE : FALSE); // applies when connecting
     EnableWindow(m_match_display, idle ? TRUE : FALSE);
+    EnableWindow(m_full_colour, idle ? TRUE : FALSE);
     EnableWindow(m_connect, stage == Stage::Connecting ? FALSE : TRUE);
     ui::set_text(m_connect, in_session ? "Disconnect" : "Connect");
 }

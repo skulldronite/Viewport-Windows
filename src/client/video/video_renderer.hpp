@@ -25,6 +25,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <memory>
 
 #include "client/video/plane_uploader.hpp"
@@ -60,6 +61,12 @@ public:
     /// false: never draw the picture bigger than it is (see letterbox.hpp).
     void set_enlarge(bool enabled) noexcept { m_enlarge = enabled; }
 
+    /// Not 0: decoded frames are in full colour (protocol/full_colour.hpp) and show a picture
+    /// this tall.
+    void set_full_colour(std::uint16_t picture_height) noexcept {
+        m_full_colour_height = picture_height;
+    }
+
 private:
     VideoRenderer() = default;
 
@@ -88,7 +95,8 @@ private:
         std::array<float, 2> uv_scale{};
         std::array<float, 2> luma_limit{};
         std::array<float, 2> chroma_limit{};
-        std::array<float, 2> unused{};
+        float colour_top = 0.0F; ///< Full colour: the second block's first row. Else 0.
+        float unused = 0.0F;
 
         bool operator==(const PictureArea&) const = default;
     };
@@ -111,6 +119,10 @@ private:
     bool m_tearing_supported = false;
     bool m_low_latency = false;
     bool m_enlarge = true;
+    std::uint16_t m_full_colour_height = 0;
+
+    /// The height of the picture shown: less than the decoded one in full colour.
+    [[nodiscard]] int shown_height(const DecodedPicture& picture) const noexcept;
 };
 
 } // namespace viewport::client

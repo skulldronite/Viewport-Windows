@@ -36,6 +36,16 @@ namespace {
 constexpr amf_int64 k_bits_per_kilobit = 1000;
 constexpr amf_int64 k_full_vbv = 64; // AMF's "initial VBV fullness": 64 = 100 %
 constexpr amf_int64 k_query_timeout_ms = 50;
+/// Macroblocks per second H.264 level 4.2 allows, and the level asked for above that.
+constexpr std::uint64_t k_level_42_macroblock_rate = 522'240;
+constexpr amf_int64 k_h264_level_51 = 51;
+
+[[nodiscard]] bool exceeds_level_42(const EncoderSettings& settings) noexcept {
+    constexpr std::uint64_t k_macroblock = 16;
+    const std::uint64_t columns = (settings.width + k_macroblock - 1) / k_macroblock;
+    const std::uint64_t rows = (settings.height + k_macroblock - 1) / k_macroblock;
+    return columns * rows * settings.frame_rate > k_level_42_macroblock_rate;
+}
 constexpr std::chrono::seconds k_output_deadline{1};
 
 [[nodiscard]] Error amf_error(std::string_view what, AMF_RESULT result) {
@@ -141,6 +151,10 @@ set(amf::AMFPropertyStorage& target, const wchar_t* name, const T& value, bool r
         if (!step) {
             return step;
         }
+    }
+    if (exceeds_level_42(settings)) {
+        // Big frames (full colour especially) need a higher level than AMF's default.
+        return set(encoder, AMF_VIDEO_ENCODER_PROFILE_LEVEL, k_h264_level_51, false);
     }
     return {};
 }

@@ -121,6 +121,7 @@ viewport_add_test(
         host/host_media_test.cpp
         host/input_injector_test.cpp
         host/nv12_converter_test.cpp
+        host/nv12_full_colour_test.cpp
         host/nvenc_encoder_test.cpp
         host/pointer_shape_test.cpp
         host/remote_engine_test.cpp

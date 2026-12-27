@@ -28,7 +28,12 @@ TEST(SettingsTest, RoundTrips) {
 
 TEST(SettingsTest, PictureSizeAndBitrateAreRemembered) {
     const ClientSettings settings{
-        .quality = {.picture_size = PictureSize::Full, .bitrate_mbps = 50, .match_display = true},
+        .quality = {
+            .picture_size = PictureSize::Full,
+            .bitrate_mbps = 50,
+            .match_display = true,
+            .full_colour = true,
+        },
     };
     EXPECT_EQ(parse_settings(format_settings(settings)), settings);
     EXPECT_EQ(parse_settings("picture_size=?\nbitrate_mbps=7\n"), ClientSettings{});

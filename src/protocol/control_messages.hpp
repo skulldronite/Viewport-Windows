@@ -63,6 +63,7 @@ struct StreamRequest {
     bool audio = false;             ///< Also send the PC's sound (see protocol/audio_packet.hpp).
     /// Not 0: give the PC's screen the size above and this zoom for the session.
     std::uint16_t display_scale_percent = 0;
+    bool full_colour = false; ///< Send every chroma sample (see protocol/full_colour.hpp).
 
     bool operator==(const StreamRequest&) const = default;
 };
@@ -84,6 +85,7 @@ struct StreamStarted {
     /// k_max_video_problem_bytes), for the laptop to show; the stream fields then describe the
     /// stream it would have sent.
     std::string video_problem;
+    bool full_colour = false; ///< The coded frames are laid out as protocol/full_colour.hpp says.
 
     bool operator==(const StreamStarted&) const = default;
 };

@@ -83,6 +83,7 @@ void apply_quality(
     const PixelSize box = quality.match_display ? screen : box_for(quality.picture_size, screen);
     request.width = box.width;
     request.height = box.height;
+    request.full_colour = quality.full_colour;
     request.display_scale_percent =
         quality.match_display
             ? std::clamp(

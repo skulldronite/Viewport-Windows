@@ -54,7 +54,8 @@ Result<std::unique_ptr<VideoPipeline>> VideoPipeline::start(
     HWND window,
     protocol::Codec codec,
     KeyframeRequest request_keyframe,
-    StreamStatistics* statistics
+    StreamStatistics* statistics,
+    std::uint16_t full_colour_height
 ) {
     auto decoder = VideoDecoder::create(codec, device, device.decoder.kind);
     if (!decoder) {
@@ -64,6 +65,7 @@ Result<std::unique_ptr<VideoPipeline>> VideoPipeline::start(
     if (!renderer) {
         return std::unexpected{std::move(renderer.error())};
     }
+    (*renderer)->set_full_colour(full_colour_height);
     // Private constructor, so std::make_unique cannot be used.
     std::unique_ptr<VideoPipeline> pipeline{new VideoPipeline{
         std::move(*decoder),

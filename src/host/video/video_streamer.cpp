@@ -27,6 +27,7 @@
 #include "host/video/nv12_converter.hpp"
 #include "host/video/send_statistics.hpp"
 #include "host/video/video_encoder.hpp"
+#include "protocol/full_colour.hpp"
 
 namespace viewport::host {
 
@@ -158,8 +159,9 @@ private:
             return std::unexpected{std::move(duplicator.error())};
         }
         const SourceSize target{.width = m_stream.width, .height = m_stream.height};
-        auto converter =
-            Nv12Converter::create(m_capture, duplicator->size(), target, duplicator->rotation());
+        auto converter = Nv12Converter::create(
+            m_capture, duplicator->size(), target, duplicator->rotation(), m_stream.full_colour
+        );
         if (!converter) {
             return std::unexpected{std::move(converter.error())};
         }
@@ -176,7 +178,10 @@ private:
         const EncoderSettings settings{
             .codec = m_stream.codec,
             .width = m_stream.width,
-            .height = m_stream.height,
+            .height = static_cast<std::uint16_t>(
+                m_stream.full_colour ? protocol::full_colour_coded_height(m_stream.height)
+                                     : m_stream.height
+            ),
             .frame_rate = m_stream.frame_rate,
             .bitrate_kbps = m_stream.bitrate_kbps,
         };

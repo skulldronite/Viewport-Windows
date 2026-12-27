@@ -4,7 +4,8 @@
 // R8G8 view for chroma), so the image never leaves video memory. Luma is scaled by LumaScaler
 // (crisp text, an exact copy at 1:1), chroma by area averaging. Colour is BT.709 limited range.
 // A turned source (see host/video/rotation.hpp) is turned back on the way, so the output is
-// always upright.
+// always upright. In full colour the frame is taller and carries every chroma sample (see
+// protocol/full_colour.hpp).
 
 #pragma once
 
@@ -24,14 +25,19 @@ class Nv12Converter {
 public:
     /// `source` is the size of the images convert() receives; `rotation` how the desktop is
     /// turned relative to them; `target` the upright output size, with even dimensions (NV12
-    /// halves chroma in both directions).
-    [[nodiscard]] static Result<Nv12Converter>
-    create(const GpuDevice& gpu, SourceSize source, SourceSize target, Rotation rotation = {});
+    /// halves chroma in both directions). `full_colour` selects the taller layout.
+    [[nodiscard]] static Result<Nv12Converter> create(
+        const GpuDevice& gpu,
+        SourceSize source,
+        SourceSize target,
+        Rotation rotation = {},
+        bool full_colour = false
+    );
 
     /// Renders `source` (BGRA, source-sized, shader-readable) into output(), upright.
     [[nodiscard]] Status convert(ID3D11Texture2D& source);
 
-    /// The NV12 frame (target-sized), ready for the encoder.
+    /// The NV12 frame (target-sized, or taller in full colour), ready for the encoder.
     [[nodiscard]] ID3D11Texture2D* output() const noexcept { return m_output.get(); }
 
     [[nodiscard]] SourceSize target_size() const noexcept { return m_target; }
@@ -41,12 +47,16 @@ private:
 
     [[nodiscard]] Status create_shaders(ID3D11Device& device);
     [[nodiscard]] Status create_resources(ID3D11Device& device);
+    [[nodiscard]] Status create_colour_shaders(ID3D11Device& device);
+    /// The chroma passes of the full-colour layout.
+    void draw_full_colour(float tap_offset_x, float tap_offset_y);
 
     void draw_pass(
         ID3D11RenderTargetView* target,
         ID3D11PixelShader* shader,
         float tap_offset_x,
         float tap_offset_y,
+        UINT top,
         UINT width,
         UINT height
     );
@@ -55,6 +65,10 @@ private:
     wil::com_ptr_nothrow<ID3D11DeviceContext> m_context;
     wil::com_ptr_nothrow<ID3D11VertexShader> m_vertex_shader;
     wil::com_ptr_nothrow<ID3D11PixelShader> m_chroma_shader;
+    // Full colour only.
+    wil::com_ptr_nothrow<ID3D11PixelShader> m_even_row_shader;
+    wil::com_ptr_nothrow<ID3D11PixelShader> m_odd_column_shader;
+    wil::com_ptr_nothrow<ID3D11PixelShader> m_odd_row_shader;
     wil::com_ptr_nothrow<ID3D11SamplerState> m_sampler;
     wil::com_ptr_nothrow<ID3D11Buffer> m_constants;
     wil::com_ptr_nothrow<ID3D11Texture2D> m_output;
@@ -69,6 +83,7 @@ private:
     SourceSize m_source;
     SourceSize m_target;
     Rotation m_rotation = Rotation::None;
+    bool m_full_colour = false;
 };
 
 } // namespace viewport::host

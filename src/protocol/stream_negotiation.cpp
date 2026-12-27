@@ -101,6 +101,7 @@ void write_stream_request(ByteWriter& writer, const StreamRequest& message) {
     writer.write(message.bitrate_kbps);
     writer.write_bool(message.audio);
     writer.write(message.display_scale_percent);
+    writer.write_bool(message.full_colour);
 }
 
 void write_stream_started(ByteWriter& writer, const StreamStarted& message) {
@@ -110,6 +111,7 @@ void write_stream_started(ByteWriter& writer, const StreamStarted& message) {
     writer.write(message.frame_rate);
     writer.write(message.bitrate_kbps);
     writer.write_bool(message.audio);
+    writer.write_bool(message.full_colour);
     // u16 length, then that many UTF-8 bytes. Longer text is cut at a character boundary (not
     // expected: the host's messages are short) rather than making the message invalid.
     const std::string& text = message.video_problem;
@@ -134,8 +136,9 @@ std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
     const auto bitrate = reader.read<std::uint32_t>();
     const auto audio = reader.read_bool();
     const auto scale = reader.read<std::uint16_t>();
-    if (!preference || !decoders || !width || !height || !frame_rate || !bitrate || !audio
-        || !scale) {
+    const auto full_colour = reader.read_bool();
+    if (!preference || !decoders || !width || !height || !frame_rate || !bitrate || !audio || !scale
+        || !full_colour) {
         return std::nullopt;
     }
     const bool only_known_bits = (*decoders | k_known_decoder_bits) == k_known_decoder_bits;
@@ -153,6 +156,7 @@ std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
         .bitrate_kbps = *bitrate,
         .audio = *audio,
         .display_scale_percent = *scale,
+        .full_colour = *full_colour,
     };
     const bool valid =
         valid_dimension(request.width) && valid_dimension(request.height)
@@ -170,9 +174,10 @@ std::optional<StreamStarted> read_stream_started(ByteReader& reader) {
     const auto frame_rate = reader.read<std::uint8_t>();
     const auto bitrate = reader.read<std::uint32_t>();
     const auto audio = reader.read_bool();
+    const auto full_colour = reader.read_bool();
     const auto problem_length = reader.read<std::uint16_t>();
-    if (!codec || !width || !height || !frame_rate || !bitrate || !audio || !problem_length
-        || *problem_length > k_max_video_problem_bytes) {
+    if (!codec || !width || !height || !frame_rate || !bitrate || !audio || !full_colour
+        || !problem_length || *problem_length > k_max_video_problem_bytes) {
         return std::nullopt;
     }
     const auto problem = reader.read_bytes(*problem_length);
@@ -188,6 +193,7 @@ std::optional<StreamStarted> read_stream_started(ByteReader& reader) {
         .bitrate_kbps = *bitrate,
         .audio = *audio,
         .video_problem = {},
+        .full_colour = *full_colour,
     };
     started.video_problem.resize(problem->size());
     std::ranges::transform(*problem, started.video_problem.begin(), [](std::byte value) {

@@ -50,7 +50,8 @@ public:
         HWND window,
         protocol::Codec codec,
         KeyframeRequest request_keyframe,
-        StreamStatistics* statistics = nullptr ///< If set, must outlive the pipeline.
+        StreamStatistics* statistics = nullptr, ///< If set, must outlive the pipeline.
+        std::uint16_t full_colour_height = 0    ///< See VideoRenderer::set_full_colour.
     );
 
     VideoPipeline(const VideoPipeline&) = delete;

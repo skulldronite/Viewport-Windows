@@ -18,6 +18,7 @@
 #include "client/video/video_decoder.hpp"
 #include "client/video/video_device.hpp"
 #include "common/error.hpp"
+#include "protocol/full_colour.hpp"
 
 // Bytecode generated at build time by cmake/Shaders.cmake.
 #include "g_fullscreen_vs.h"
@@ -285,13 +286,15 @@ void VideoRenderer::set_picture_area(
     const auto width = static_cast<float>(std::max(texture_width, 1U));
     const auto height = static_cast<float>(std::max(texture_height, 1U));
     const auto picture_width = static_cast<float>(picture.width);
-    const auto picture_height = static_cast<float>(picture.height);
+    const auto picture_height = static_cast<float>(shown_height(picture));
     const PictureArea area{
         .uv_scale = {picture_width / width, picture_height / height},
         .luma_limit =
             {(picture_width - k_half_texel) / width, (picture_height - k_half_texel) / height},
         .chroma_limit = {(picture_width - 1.0F) / width, (picture_height - 1.0F) / height},
-        .unused = {},
+        .colour_top = m_full_colour_height == 0
+                          ? 0.0F
+                          : static_cast<float>(protocol::colour_offset(m_full_colour_height)),
     };
     if (area != m_area) {
         m_context->UpdateSubresource(m_area_constants.get(), 0, nullptr, &area, 0, 0);
@@ -309,7 +312,15 @@ Status VideoRenderer::present(const DecodedPicture& picture) {
     if (auto bound = bind_picture(picture); !bound) {
         return bound;
     }
-    return draw_and_present(picture.width, picture.height);
+    return draw_and_present(picture.width, shown_height(picture));
+}
+
+int VideoRenderer::shown_height(const DecodedPicture& picture) const noexcept {
+    // A frame too short for the layout (not what was announced) is shown whole.
+    const bool fits = m_full_colour_height != 0
+                      && static_cast<std::uint32_t>(picture.height)
+                             >= protocol::full_colour_coded_height(m_full_colour_height);
+    return fits ? int{m_full_colour_height} : picture.height;
 }
 
 Status VideoRenderer::draw_and_present(int picture_width, int picture_height) {

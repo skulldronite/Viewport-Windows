@@ -154,5 +154,24 @@ TEST(StreamConfigTest, AutomaticBitrateIsClamped) {
     EXPECT_EQ(automatic_bitrate_kbps(protocol::Codec::Hevc, 1920, 1080, 30), 14'900U);
 }
 
+TEST(StreamConfigTest, FullColourGetsHalfAsManyBitsAgain) {
+    auto request = request_for(1600, 900);
+    request.full_colour = true;
+    request.bitrate_kbps = protocol::k_automatic_bitrate;
+    const auto stream =
+        choose_stream(request, SourceSize{.width = 1600, .height = 900}, protocol::Codec::H264);
+    EXPECT_TRUE(stream.full_colour);
+    EXPECT_EQ(stream.height, 900); // the picture's height; the coded frame is taller
+    EXPECT_EQ(stream.bitrate_kbps, 44'000U);
+}
+
+TEST(StreamConfigTest, FullColourIsRefusedWhenTheFrameWouldBeTooTall) {
+    auto request = request_for(2560, 1600);
+    request.full_colour = true;
+    const auto stream =
+        choose_stream(request, SourceSize{.width = 2560, .height = 1600}, protocol::Codec::H264);
+    EXPECT_FALSE(stream.full_colour);
+}
+
 } // namespace
 } // namespace viewport::host

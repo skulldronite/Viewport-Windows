@@ -14,10 +14,14 @@
 #include "common/error.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/video/gpu_device.hpp"
+#include "protocol/full_colour.hpp"
 
 // Bytecode generated at build time by cmake/Shaders.cmake.
 #include "g_fullscreen_vs.h"
 #include "g_nv12_chroma_ps.h"
+#include "g_nv12_colour_even_rows_ps.h"
+#include "g_nv12_colour_odd_columns_ps.h"
+#include "g_nv12_colour_odd_rows_ps.h"
 
 namespace viewport::host {
 
@@ -29,6 +33,9 @@ struct alignas(16) SamplingConstants {
     std::array<float, 2> origin{};
     std::array<float, 2> axis_u{};
     std::array<float, 2> axis_v{};
+    std::array<float, 2> picture_size{};
+    float colour_top = 0.0F;
+    float unused = 0.0F;
 };
 
 /// Taps per axis in the sampling pattern (2 x 2).
@@ -55,7 +62,7 @@ template <typename Interface, typename Create>
 } // namespace
 
 Result<Nv12Converter> Nv12Converter::create(
-    const GpuDevice& gpu, SourceSize source, SourceSize target, Rotation rotation
+    const GpuDevice& gpu, SourceSize source, SourceSize target, Rotation rotation, bool full_colour
 ) {
     if (target.width % 2 != 0 || target.height % 2 != 0 || target.width == 0
         || target.height == 0) {
@@ -68,6 +75,7 @@ Result<Nv12Converter> Nv12Converter::create(
     converter.m_source = source;
     converter.m_target = target;
     converter.m_rotation = rotation;
+    converter.m_full_colour = full_colour;
 
     if (auto status = converter.create_shaders(device); !status) {
         return std::unexpected{std::move(status.error())};
@@ -108,7 +116,24 @@ Status Nv12Converter::create_shaders(ID3D11Device& device) {
     }
     m_vertex_shader = std::move(*vertex);
     m_chroma_shader = std::move(*chroma);
-    return {};
+    return m_full_colour ? create_colour_shaders(device) : Status{};
+}
+
+Status Nv12Converter::create_colour_shaders(ID3D11Device& device) {
+    const auto create = [&device](std::span<const BYTE> code, ID3D11PixelShader** out) -> Status {
+        const HRESULT result = device.CreatePixelShader(code.data(), code.size(), nullptr, out);
+        if (FAILED(result)) {
+            return std::unexpected{hresult_error("Creating a full-colour shader", result)};
+        }
+        return {};
+    };
+    if (auto status = create(g_nv12_colour_even_rows_ps, m_even_row_shader.put()); !status) {
+        return status;
+    }
+    if (auto status = create(g_nv12_colour_odd_columns_ps, m_odd_column_shader.put()); !status) {
+        return status;
+    }
+    return create(g_nv12_colour_odd_rows_ps, m_odd_row_shader.put());
 }
 
 Status Nv12Converter::create_resources(ID3D11Device& device) {
@@ -140,7 +165,8 @@ Status Nv12Converter::create_resources(ID3D11Device& device) {
 
     D3D11_TEXTURE2D_DESC texture{};
     texture.Width = m_target.width;
-    texture.Height = m_target.height;
+    texture.Height =
+        m_full_colour ? protocol::full_colour_coded_height(m_target.height) : m_target.height;
     texture.MipLevels = 1;
     texture.ArraySize = 1;
     texture.Format = DXGI_FORMAT_NV12;
@@ -167,6 +193,10 @@ Status Nv12Converter::create_resources(ID3D11Device& device) {
         FAILED(result)) {
         return std::unexpected{hresult_error("Creating the chroma view", result)};
     }
+    // The rows between the two full-colour blocks are never drawn: keep them a flat grey.
+    constexpr std::array k_grey{0.5F, 0.5F, 0.5F, 0.5F};
+    m_context->ClearRenderTargetView(m_luma_target.get(), k_grey.data());
+    m_context->ClearRenderTargetView(m_chroma_target.get(), k_grey.data());
     return {};
 }
 
@@ -205,15 +235,22 @@ Status Nv12Converter::convert(ID3D11Texture2D& source) {
     const auto source_height = static_cast<float>(m_source.height);
 
     m_luma.draw(context, *m_luma_target.get());
-    // One chroma value covers twice the source texels a luma value does.
-    draw_pass(
-        m_chroma_target.get(),
-        m_chroma_shader.get(),
-        tap_offset(k_chroma_subsampling * ratio_source_x, source_width),
-        tap_offset(k_chroma_subsampling * ratio_source_y, source_height),
-        m_target.width / 2U,
-        m_target.height / 2U
-    );
+    if (m_full_colour) {
+        draw_full_colour(
+            tap_offset(ratio_source_x, source_width), tap_offset(ratio_source_y, source_height)
+        );
+    } else {
+        // One chroma value covers twice the source texels a luma value does.
+        draw_pass(
+            m_chroma_target.get(),
+            m_chroma_shader.get(),
+            tap_offset(k_chroma_subsampling * ratio_source_x, source_width),
+            tap_offset(k_chroma_subsampling * ratio_source_y, source_height),
+            0,
+            m_target.width / 2U,
+            m_target.height / 2U
+        );
+    }
 
     // Unbind so the next capture copy and the encoder never see these resources bound.
     const std::array<ID3D11ShaderResourceView*, 1> no_views{};
@@ -222,11 +259,30 @@ Status Nv12Converter::convert(ID3D11Texture2D& source) {
     return {};
 }
 
+void Nv12Converter::draw_full_colour(float tap_offset_x, float tap_offset_y) {
+    const UINT width = m_target.width;
+    const UINT height = m_target.height;
+    const UINT colour_top = protocol::colour_offset(height);
+    const auto pass = [this, tap_offset_x, tap_offset_y](
+                          ID3D11RenderTargetView* target,
+                          ID3D11PixelShader* shader,
+                          UINT top,
+                          UINT pass_width,
+                          UINT pass_height
+                      ) {
+        draw_pass(target, shader, tap_offset_x, tap_offset_y, top, pass_width, pass_height);
+    };
+    pass(m_chroma_target.get(), m_even_row_shader.get(), 0, width / 2U, height / 2U);
+    pass(m_chroma_target.get(), m_odd_row_shader.get(), colour_top / 2U, width / 2U, height / 2U);
+    pass(m_luma_target.get(), m_odd_column_shader.get(), colour_top, width, height);
+}
+
 void Nv12Converter::draw_pass(
     ID3D11RenderTargetView* target,
     ID3D11PixelShader* shader,
     float tap_offset_x,
     float tap_offset_y,
+    UINT top,
     UINT width,
     UINT height
 ) {
@@ -236,11 +292,13 @@ void Nv12Converter::draw_pass(
         .origin = mapping.origin,
         .axis_u = mapping.axis_u,
         .axis_v = mapping.axis_v,
+        .picture_size = {static_cast<float>(m_target.width), static_cast<float>(m_target.height)},
+        .colour_top = static_cast<float>(protocol::colour_offset(m_target.height)),
     };
     m_context->UpdateSubresource(m_constants.get(), 0, nullptr, &constants, 0, 0);
     const D3D11_VIEWPORT viewport{
         .TopLeftX = 0.0F,
-        .TopLeftY = 0.0F,
+        .TopLeftY = static_cast<float>(top),
         .Width = static_cast<float>(width),
         .Height = static_cast<float>(height),
         .MinDepth = 0.0F,

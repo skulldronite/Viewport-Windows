@@ -34,6 +34,7 @@ namespace {
         .bitrate_kbps = 30'000,
         .audio = true,
         .display_scale_percent = 125,
+        .full_colour = true,
     };
 }
 
@@ -45,6 +46,7 @@ namespace {
         .frame_rate = 60,
         .bitrate_kbps = 30'000,
         .audio = true,
+        .full_colour = true,
     };
 }
 
@@ -110,17 +112,18 @@ TEST(ControlMessagesTest, StreamRequestWireLayoutIsStable) {
         0x01, // audio
         0x7D,
         0x00, // zoom 125 %
+        0x01, // full colour
     });
     EXPECT_EQ(encoded, expected);
 }
 
 TEST(ControlMessagesTest, AudioFlagMustBeZeroOrOne) {
     auto request = encode_control_message(valid_request());
-    request.at(request.size() - 3) = std::byte{2}; // the audio byte, before the u16 zoom
+    request.at(request.size() - 4) = std::byte{2}; // audio, before the u16 zoom and full colour
     expect_rejected(request);
 
     auto started = encode_control_message(valid_started());
-    started.at(started.size() - 3) = std::byte{2}; // the audio byte, before the u16 problem length
+    started.at(started.size() - 4) = std::byte{2}; // audio, before full colour and the u16 length
     expect_rejected(started);
 
     StreamStarted silent = valid_started();

@@ -6,6 +6,7 @@
 
 #include "protocol/constants.hpp"
 #include "protocol/control_messages.hpp"
+#include "protocol/full_colour.hpp"
 
 namespace viewport::host {
 
@@ -65,22 +66,33 @@ protocol::StreamStarted choose_stream(
         .frame_rate = std::min(request.frame_rate, k_max_stream_frame_rate),
         .bitrate_kbps = request.bitrate_kbps,
     };
+    stream.full_colour = request.full_colour
+                         && protocol::full_colour_coded_height(stream.height)
+                                <= protocol::k_max_full_colour_coded_height;
     if (stream.bitrate_kbps == protocol::k_automatic_bitrate) {
-        stream.bitrate_kbps =
-            automatic_bitrate_kbps(stream.codec, stream.width, stream.height, stream.frame_rate);
+        stream.bitrate_kbps = automatic_bitrate_kbps(
+            stream.codec, stream.width, stream.height, stream.frame_rate, stream.full_colour
+        );
     }
     return stream;
 }
 
 std::uint32_t automatic_bitrate_kbps(
-    protocol::Codec codec, std::uint16_t width, std::uint16_t height, std::uint8_t frame_rate
+    protocol::Codec codec,
+    std::uint16_t width,
+    std::uint16_t height,
+    std::uint8_t frame_rate,
+    bool full_colour
 ) noexcept {
     constexpr std::uint64_t k_millibits_per_kilobit = 1'000'000;
     constexpr std::uint64_t k_step_kbps = 100;
     const std::uint64_t millibits_per_pixel =
         codec == protocol::Codec::Hevc ? k_hevc_millibits_per_pixel : k_h264_millibits_per_pixel;
     const std::uint64_t pixels_per_second = std::uint64_t{width} * height * frame_rate;
-    const std::uint64_t kbps = pixels_per_second * millibits_per_pixel / k_millibits_per_kilobit;
+    std::uint64_t kbps = pixels_per_second * millibits_per_pixel / k_millibits_per_kilobit;
+    if (full_colour) {
+        kbps += kbps / 2; // half as many samples again: 4:4:4 against 4:2:0
+    }
     const std::uint64_t clamped = std::clamp<std::uint64_t>(
         kbps / k_step_kbps * k_step_kbps, k_min_automatic_bitrate_kbps, k_max_automatic_bitrate_kbps
     );

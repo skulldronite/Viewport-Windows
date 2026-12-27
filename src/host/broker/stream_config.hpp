@@ -50,16 +50,21 @@ choose_codec(const protocol::StreamRequest& request, EncoderSupport encoder) noe
 /// - Codec: `codec` (from choose_codec).
 /// - Size: the source scaled down (never up) to fit the requested size, aspect ratio kept, with
 ///   even dimensions as NV12 requires.
+/// - Full colour: as asked, unless the taller coded frame would be too tall to decode.
 /// - Frame rate: the request, capped at k_max_stream_frame_rate.
 /// - Bitrate: the request's fixed choice, or automatic_bitrate_kbps() for the chosen stream.
 [[nodiscard]] protocol::StreamStarted choose_stream(
     const protocol::StreamRequest& request, SourceSize source, protocol::Codec codec
 ) noexcept;
 
-/// The automatic bitrate for a stream (see k_hevc_millibits_per_pixel), rounded down to a
-/// multiple of 100 kbps.
+/// The automatic bitrate for a stream (see k_hevc_millibits_per_pixel), half as much again in
+/// full colour, rounded down to a multiple of 100 kbps.
 [[nodiscard]] std::uint32_t automatic_bitrate_kbps(
-    protocol::Codec codec, std::uint16_t width, std::uint16_t height, std::uint8_t frame_rate
+    protocol::Codec codec,
+    std::uint16_t width,
+    std::uint16_t height,
+    std::uint8_t frame_rate,
+    bool full_colour = false
 ) noexcept;
 
 } // namespace viewport::host

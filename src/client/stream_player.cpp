@@ -45,7 +45,8 @@ void log_decoder(const VideoDevice& device) {
 
 [[nodiscard]] bool
 same_format(const protocol::StreamStarted& a, const protocol::StreamStarted& b) noexcept {
-    return a.codec == b.codec && a.width == b.width && a.height == b.height;
+    return a.codec == b.codec && a.width == b.width && a.height == b.height
+           && a.full_colour == b.full_colour;
 }
 
 } // namespace
@@ -106,7 +107,8 @@ Status StreamPlayer::start_pipeline(const protocol::StreamStarted& stream) {
         m_window->handle(),
         stream.codec,
         [self] { self->request_keyframe(); },
-        m_statistics.get()
+        m_statistics.get(),
+        stream.full_colour ? stream.height : std::uint16_t{0}
     );
     if (!pipeline) {
         return std::unexpected{std::move(pipeline.error())};
