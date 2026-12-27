@@ -2,14 +2,16 @@
 
 #include <windows.h>
 
+#include <commctrl.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <format>
-#include <string>
 #include <utility>
 
 #include "client/stream_quality.hpp"
+#include "protocol/constants.hpp"
 #include "ui/controls.hpp"
 
 namespace viewport::client {
@@ -48,6 +50,10 @@ void select(HWND list, const Range& values, const Value& value) noexcept {
     SendMessageW(list, CB_SETCURSEL, static_cast<WPARAM>(index), 0);
 }
 
+[[nodiscard]] std::uint8_t position(HWND slider) noexcept {
+    return static_cast<std::uint8_t>(SendMessageW(slider, TBM_GETPOS, 0, 0));
+}
+
 } // namespace
 
 void QualityOptions::create(HWND parent, const StreamQuality& quality) {
@@ -65,10 +71,40 @@ void QualityOptions::create(HWND parent, const StreamQuality& quality) {
     }
     select(m_size, k_sizes, quality.picture_size);
     select(m_bitrate, k_bitrate_choices_mbps, quality.bitrate_mbps);
+
+    const INITCOMMONCONTROLSEX classes{.dwSize = sizeof(classes), .dwICC = ICC_BAR_CLASSES};
+    InitCommonControlsEx(&classes);
+    m_effort_label = ui::create_control(parent, L"STATIC", "Quality", SS_LEFT, 0);
+    m_effort = ui::create_control(parent, TRACKBAR_CLASSW, "", TBS_AUTOTICKS | WS_TABSTOP, 0);
+    m_effort_value = ui::create_control(parent, L"STATIC", "", SS_RIGHT, 0);
+    SendMessageW(
+        m_effort,
+        TBM_SETRANGE,
+        FALSE,
+        MAKELPARAM(protocol::k_min_encoder_effort, protocol::k_max_encoder_effort)
+    );
+    SendMessageW(m_effort, TBM_SETPOS, TRUE, quality.encoder_effort);
+    on_scroll();
+}
+
+void QualityOptions::on_scroll() const noexcept {
+    // One digit, written in place: nothing here may throw.
+    constexpr int k_largest_digit = 9;
+    static_assert(protocol::k_max_encoder_effort <= k_largest_digit);
+    const std::array<wchar_t, 2> text{static_cast<wchar_t>(L'0' + position(m_effort)), L'\0'};
+    SetWindowTextW(m_effort_value, text.data());
 }
 
 void QualityOptions::set_font(HFONT font) const noexcept {
-    for (HWND control : {m_size_label, m_size, m_bitrate_label, m_bitrate}) {
+    for (HWND control : {
+             m_size_label,
+             m_size,
+             m_bitrate_label,
+             m_bitrate,
+             m_effort_label,
+             m_effort,
+             m_effort_value,
+         }) {
         ui::set_font(control, font);
     }
 }
@@ -88,6 +124,16 @@ void QualityOptions::layout(
     ui::move(m_size, field_left, top, field_width, open_height);
     ui::move(m_bitrate_label, label_left, top + scale(40), label_width, scale(22));
     ui::move(m_bitrate, field_left, top + scale(36), field_width, open_height);
+    const int value_width = scale(24);
+    ui::move(m_effort_label, label_left, top + scale(76), label_width, scale(22));
+    ui::move(m_effort, field_left, top + scale(72), field_width - value_width, scale(30));
+    ui::move(
+        m_effort_value,
+        field_left + field_width - value_width,
+        top + scale(76),
+        value_width,
+        scale(22)
+    );
 }
 // NOLINTEND(readability-magic-numbers)
 
@@ -96,12 +142,14 @@ StreamQuality QualityOptions::selected() const noexcept {
         .picture_size = k_sizes.at(selection(m_size, k_sizes.size())),
         .bitrate_mbps =
             k_bitrate_choices_mbps.at(selection(m_bitrate, k_bitrate_choices_mbps.size())),
+        .encoder_effort = position(m_effort),
     };
 }
 
 void QualityOptions::enable(bool enabled) const noexcept {
     EnableWindow(m_size, enabled ? TRUE : FALSE);
     EnableWindow(m_bitrate, enabled ? TRUE : FALSE);
+    EnableWindow(m_effort, enabled ? TRUE : FALSE);
 }
 
 } // namespace viewport::client

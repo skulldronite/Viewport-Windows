@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "common/error.hpp"
+#include "protocol/constants.hpp"
 
 namespace viewport::protocol {
 
@@ -64,6 +65,8 @@ struct StreamRequest {
     /// Not 0: give the PC's screen the size above and this zoom for the session.
     std::uint16_t display_scale_percent = 0;
     bool full_colour = false; ///< Send every chroma sample (see protocol/full_colour.hpp).
+    /// The encoder's speed against quality, k_min_encoder_effort to k_max_encoder_effort.
+    std::uint8_t encoder_effort = k_default_encoder_effort;
 
     bool operator==(const StreamRequest&) const = default;
 };

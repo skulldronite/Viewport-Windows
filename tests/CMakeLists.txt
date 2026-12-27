@@ -120,6 +120,7 @@ viewport_add_test(
         host/host_media_input_test.cpp
         host/host_media_test.cpp
         host/input_injector_test.cpp
+        host/encoder_effort_test.cpp
         host/nv12_converter_test.cpp
         host/nv12_full_colour_test.cpp
         host/nvenc_encoder_test.cpp

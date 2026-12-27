@@ -33,7 +33,7 @@ constexpr int k_max_address_length = 15; // "255.255.255.255"
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 420;
-constexpr int k_height = 486;
+constexpr int k_height = 526;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
 
@@ -154,6 +154,9 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
                 return 0;
             }
             return std::nullopt;
+        case WM_HSCROLL:
+            m_quality.on_scroll();
+            return 0;
         case k_wake:
             if (m_controller) {
                 m_controller->on_wake();
@@ -282,13 +285,13 @@ void ConnectWindow::layout() const {
     ui::move(m_pin_label, left, scale(112), scale(100), scale(22));
     ui::move(m_pin, field_left, scale(108), field_width, scale(28));
     m_quality.layout(left, field_left, field_width, scale(148), dpi());
-    ui::move(m_audio, field_left, scale(218), field_width, scale(24));
-    ui::move(m_keep_awake, field_left, scale(246), field_width, scale(24));
-    ui::move(m_never_enlarge, field_left, scale(274), field_width, scale(24));
-    ui::move(m_match_display, field_left, scale(302), field_width, scale(24));
-    ui::move(m_full_colour, field_left, scale(330), field_width, scale(24));
-    ui::move(m_connect, field_left, scale(368), scale(128), scale(34));
-    ui::move(m_status, left, scale(418), scale(k_width - 48), scale(48));
+    ui::move(m_audio, field_left, scale(258), field_width, scale(24));
+    ui::move(m_keep_awake, field_left, scale(286), field_width, scale(24));
+    ui::move(m_never_enlarge, field_left, scale(314), field_width, scale(24));
+    ui::move(m_match_display, field_left, scale(342), field_width, scale(24));
+    ui::move(m_full_colour, field_left, scale(370), field_width, scale(24));
+    ui::move(m_connect, field_left, scale(408), scale(128), scale(34));
+    ui::move(m_status, left, scale(458), scale(k_width - 48), scale(48));
 }
 // NOLINTEND(readability-magic-numbers)
 

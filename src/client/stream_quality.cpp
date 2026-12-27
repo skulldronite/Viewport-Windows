@@ -73,6 +73,17 @@ std::optional<std::uint32_t> parse_bitrate_mbps(std::string_view text) noexcept 
     return value;
 }
 
+std::optional<std::uint8_t> parse_encoder_effort(std::string_view text) noexcept {
+    std::uint8_t value = 0;
+    const char* const end = std::to_address(text.end());
+    const auto [stopped, error] = std::from_chars(std::to_address(text.begin()), end, value);
+    if (error != std::errc{} || stopped != end || value < protocol::k_min_encoder_effort
+        || value > protocol::k_max_encoder_effort) {
+        return std::nullopt;
+    }
+    return value;
+}
+
 void apply_quality(
     protocol::StreamRequest& request,
     const StreamQuality& quality,
@@ -84,6 +95,7 @@ void apply_quality(
     request.width = box.width;
     request.height = box.height;
     request.full_colour = quality.full_colour;
+    request.encoder_effort = quality.encoder_effort;
     request.display_scale_percent =
         quality.match_display
             ? std::clamp(

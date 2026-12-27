@@ -33,6 +33,7 @@ TEST(SettingsTest, PictureSizeAndBitrateAreRemembered) {
             .bitrate_mbps = 50,
             .match_display = true,
             .full_colour = true,
+            .encoder_effort = 6,
         },
     };
     EXPECT_EQ(parse_settings(format_settings(settings)), settings);

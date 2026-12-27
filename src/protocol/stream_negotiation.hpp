@@ -2,7 +2,7 @@
 //
 // StreamRequest: u8 codec preference, u8 decoder bits (H.264, HEVC), u16 width, u16 height,
 // u8 frame rate, u32 bitrate in kbps (0 = automatic), u8 audio flag, u16 display zoom in percent
-// (0 = leave the PC's screen alone), u8 full-colour flag.
+// (0 = leave the PC's screen alone), u8 full-colour flag, u8 encoder effort (1..7).
 // StreamStarted: u8 codec, u16 width, u16 height, u8 frame rate, u32 bitrate, u8 audio flag,
 // u8 full-colour flag, then the video problem as u16 length and UTF-8.
 // Reading validates every field, so a decoded message is always usable.

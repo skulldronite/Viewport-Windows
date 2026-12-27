@@ -37,6 +37,10 @@ constexpr std::uint8_t k_known_decoder_bits = k_decodes_h264_bit | k_decodes_hev
     return percent == 0 || (percent >= k_min_display_scale && percent <= k_max_display_scale);
 }
 
+[[nodiscard]] constexpr bool valid_effort(std::uint8_t value) noexcept {
+    return value >= k_min_encoder_effort && value <= k_max_encoder_effort;
+}
+
 [[nodiscard]] constexpr bool supports(const StreamRequest& request, CodecPreference preference) {
     switch (preference) {
         case CodecPreference::Automatic:
@@ -102,6 +106,7 @@ void write_stream_request(ByteWriter& writer, const StreamRequest& message) {
     writer.write_bool(message.audio);
     writer.write(message.display_scale_percent);
     writer.write_bool(message.full_colour);
+    writer.write(message.encoder_effort);
 }
 
 void write_stream_started(ByteWriter& writer, const StreamStarted& message) {
@@ -137,8 +142,9 @@ std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
     const auto audio = reader.read_bool();
     const auto scale = reader.read<std::uint16_t>();
     const auto full_colour = reader.read_bool();
+    const auto effort = reader.read<std::uint8_t>();
     if (!preference || !decoders || !width || !height || !frame_rate || !bitrate || !audio || !scale
-        || !full_colour) {
+        || !full_colour || !effort) {
         return std::nullopt;
     }
     const bool only_known_bits = (*decoders | k_known_decoder_bits) == k_known_decoder_bits;
@@ -157,11 +163,12 @@ std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
         .audio = *audio,
         .display_scale_percent = *scale,
         .full_colour = *full_colour,
+        .encoder_effort = *effort,
     };
     const bool valid =
         valid_dimension(request.width) && valid_dimension(request.height)
         && valid_display_scale(request.display_scale_percent)
-        && valid_frame_rate(request.frame_rate)
+        && valid_effort(request.encoder_effort) && valid_frame_rate(request.frame_rate)
         && (request.bitrate_kbps == k_automatic_bitrate || valid_bitrate(request.bitrate_kbps))
         && supports(request, request.preference);
     return valid ? std::optional{request} : std::nullopt;

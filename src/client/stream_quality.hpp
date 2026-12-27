@@ -32,6 +32,8 @@ struct StreamQuality {
     bool match_display = false;
     /// Ask for every chroma sample, so coloured text stays sharp.
     bool full_colour = false;
+    /// The PC's encoder: 1 = fastest, 7 = best picture.
+    std::uint8_t encoder_effort = protocol::k_default_encoder_effort;
 
     bool operator==(const StreamQuality&) const = default;
 };
@@ -47,6 +49,9 @@ struct PixelSize {
 
 /// `text` as one of the offered bitrates.
 [[nodiscard]] std::optional<std::uint32_t> parse_bitrate_mbps(std::string_view text) noexcept;
+
+/// `text` as an encoder effort in range.
+[[nodiscard]] std::optional<std::uint8_t> parse_encoder_effort(std::string_view text) noexcept;
 
 /// Sets the request's size, bitrate and screen matching from the user's choice. `screen` and
 /// `scale_percent` (its zoom) are this computer's.

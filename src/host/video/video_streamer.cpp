@@ -69,6 +69,7 @@ public:
             choose_stream(request, source, route->codec),
             std::move(*capture),
             std::move(route->other),
+            request.encoder_effort,
         };
         if (auto built = pipeline.build(); !built) {
             return std::unexpected{std::move(built.error())};
@@ -149,8 +150,16 @@ public:
     }
 
 private:
-    Pipeline(protocol::StreamStarted stream, GpuDevice capture, std::optional<GpuDevice> other)
-        : m_stream{std::move(stream)}, m_capture{std::move(capture)}, m_other{std::move(other)} {}
+    Pipeline(
+        protocol::StreamStarted stream,
+        GpuDevice capture,
+        std::optional<GpuDevice> other,
+        std::uint8_t effort
+    )
+        : m_stream{std::move(stream)},
+          m_capture{std::move(capture)},
+          m_other{std::move(other)},
+          m_effort{effort} {}
 
     /// Creates capture, conversion, the bridge to another chip (if any) and the encoder.
     [[nodiscard]] Status build() {
@@ -184,6 +193,7 @@ private:
             ),
             .frame_rate = m_stream.frame_rate,
             .bitrate_kbps = m_stream.bitrate_kbps,
+            .effort = m_effort,
         };
         auto encoder = create_encoder(m_other ? *m_other : m_capture, settings, *input);
         if (!encoder) {
@@ -205,6 +215,7 @@ private:
     std::optional<FrameBridge> m_bridge;
     std::unique_ptr<VideoEncoder> m_encoder;
     bool m_has_image = false;
+    std::uint8_t m_effort; ///< The client's encoder effort, kept for rebuilds.
 };
 
 VideoStreamer::VideoStreamer(

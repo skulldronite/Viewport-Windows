@@ -152,6 +152,7 @@ target_link_libraries(
         viewport::client_video
         viewport::session
         viewport::ui
+        comctl32
         wlanapi
 )
 

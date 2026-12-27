@@ -55,6 +55,14 @@ TEST(StreamQualityTest, FullColourIsAskedForOnlyWhenChosen) {
     EXPECT_FALSE(requested({}).full_colour);
 }
 
+TEST(StreamQualityTest, TheEncoderEffortIsPassedOnAndParsedInRange) {
+    EXPECT_EQ(requested({.encoder_effort = 7}).encoder_effort, 7);
+    EXPECT_EQ(parse_encoder_effort("1"), 1);
+    EXPECT_FALSE(parse_encoder_effort("0").has_value());
+    EXPECT_FALSE(parse_encoder_effort("8").has_value());
+    EXPECT_FALSE(parse_encoder_effort("4x").has_value());
+}
+
 TEST(StreamQualityTest, SizeNamesRoundTrip) {
     for (const auto size :
          {PictureSize::MatchScreen, PictureSize::Full, PictureSize::Up1080p, PictureSize::Up720p}) {

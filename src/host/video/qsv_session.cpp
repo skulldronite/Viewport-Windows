@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "common/error.hpp"
+#include "host/video/encoder_effort.hpp"
 #include "host/video/video_encoder.hpp"
 #include "protocol/control_messages.hpp"
 
@@ -128,7 +129,7 @@ QsvParameters::QsvParameters(const EncoderSettings& settings) {
     mfxInfoMFX& mfx = video.mfx;
     mfx.CodecId = static_cast<mfxU32>(hevc ? MFX_CODEC_HEVC : MFX_CODEC_AVC);
     mfx.CodecProfile = static_cast<mfxU16>(hevc ? MFX_PROFILE_HEVC_MAIN : MFX_PROFILE_AVC_HIGH);
-    mfx.TargetUsage = static_cast<mfxU16>(MFX_TARGETUSAGE_BALANCED);
+    mfx.TargetUsage = static_cast<mfxU16>(qsv_target_usage(settings.effort));
     mfx.RateControlMethod = static_cast<mfxU16>(MFX_RATECONTROL_CBR);
     // Keyframes only when asked for. 0 would mean "the runtime's default", which the Media SDK
     // of older chips takes as a keyframe every 256 frames: the longest GOP it allows instead.

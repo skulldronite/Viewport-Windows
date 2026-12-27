@@ -1,5 +1,6 @@
 #include "host/video/nvenc_encoder.hpp"
 
+#include <array>
 #include <d3d11.h>
 
 #include <ffnvcodec/nvEncodeAPI.h>
@@ -26,6 +27,22 @@ namespace viewport::host {
 namespace {
 
 constexpr std::uint32_t k_bits_per_kilobit = 1000;
+
+/// NVIDIA's preset for an encoder effort: P1 (fastest) to P7 (best).
+[[nodiscard]] GUID preset_guid(std::uint8_t effort) noexcept {
+    const std::array presets{
+        NV_ENC_PRESET_P1_GUID,
+        NV_ENC_PRESET_P2_GUID,
+        NV_ENC_PRESET_P3_GUID,
+        NV_ENC_PRESET_P4_GUID,
+        NV_ENC_PRESET_P5_GUID,
+        NV_ENC_PRESET_P6_GUID,
+        NV_ENC_PRESET_P7_GUID,
+    };
+    static_assert(presets.size() == protocol::k_max_encoder_effort);
+    // EncoderSettings::valid() keeps the effort in range.
+    return presets.at(effort - protocol::k_min_encoder_effort);
+}
 
 [[nodiscard]] GUID codec_guid(protocol::Codec codec) noexcept {
     return codec == protocol::Codec::Hevc ? NV_ENC_CODEC_HEVC_GUID : NV_ENC_CODEC_H264_GUID;
@@ -191,7 +208,11 @@ Status NvencEncoder::initialise() {
     preset.version = NV_ENC_PRESET_CONFIG_VER;
     preset.presetCfg.version = NV_ENC_CONFIG_VER;
     NVENCSTATUS status = api.nvEncGetEncodePresetConfigEx(
-        m_session, codec, NV_ENC_PRESET_P4_GUID, NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY, &preset
+        m_session,
+        codec,
+        preset_guid(m_settings.effort),
+        NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY,
+        &preset
     );
     if (status != NV_ENC_SUCCESS) {
         return std::unexpected{m_library->error("Reading the encoder preset", status, m_session)};
@@ -203,7 +224,7 @@ Status NvencEncoder::initialise() {
     NV_ENC_INITIALIZE_PARAMS init{};
     init.version = NV_ENC_INITIALIZE_PARAMS_VER;
     init.encodeGUID = codec;
-    init.presetGUID = NV_ENC_PRESET_P4_GUID;
+    init.presetGUID = preset_guid(m_settings.effort);
     init.tuningInfo = NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY;
     init.encodeWidth = m_settings.width;
     init.encodeHeight = m_settings.height;

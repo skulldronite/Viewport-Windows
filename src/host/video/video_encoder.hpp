@@ -47,9 +47,12 @@ struct EncoderSettings {
     std::uint16_t height = 0;
     std::uint8_t frame_rate = 0;
     std::uint32_t bitrate_kbps = 0;
+    std::uint8_t effort = protocol::k_default_encoder_effort; ///< See encoder_effort.hpp.
 
     [[nodiscard]] constexpr bool valid() const noexcept {
-        return width != 0 && height != 0 && frame_rate != 0 && bitrate_kbps != 0;
+        return width != 0 && height != 0 && frame_rate != 0 && bitrate_kbps != 0
+               && effort >= protocol::k_min_encoder_effort
+               && effort <= protocol::k_max_encoder_effort;
     }
 };
 

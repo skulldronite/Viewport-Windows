@@ -37,6 +37,7 @@ namespace {
         .audio = true,
         .display_scale_percent = 125,
         .full_colour = true,
+        .encoder_effort = 6,
     };
 }
 
@@ -115,13 +116,14 @@ TEST(ControlMessagesTest, StreamRequestWireLayoutIsStable) {
         0x7D,
         0x00, // zoom 125 %
         0x01, // full colour
+        0x06, // encoder effort
     });
     EXPECT_EQ(encoded, expected);
 }
 
 TEST(ControlMessagesTest, AudioFlagMustBeZeroOrOne) {
     auto request = encode_control_message(valid_request());
-    request.at(request.size() - 4) = std::byte{2}; // audio, before the u16 zoom and full colour
+    request.at(request.size() - 5) = std::byte{2}; // audio, before zoom, full colour and effort
     expect_rejected(request);
 
     auto started = encode_control_message(valid_started());

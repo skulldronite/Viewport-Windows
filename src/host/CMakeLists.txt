@@ -75,6 +75,8 @@ add_library(viewport::host_video ALIAS viewport_host_video)
 target_sources(
     viewport_host_video
     PRIVATE
+        video/amf_config.cpp
+        video/amf_config.hpp
         video/amf_encoder.cpp
         video/amf_encoder.hpp
         video/desktop_duplicator.cpp
