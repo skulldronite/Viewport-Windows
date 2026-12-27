@@ -154,6 +154,39 @@ TEST(Nv12ConverterCreateTest, RejectsOddTargetDimensions) {
     );
 }
 
+// --- Scaling ---------------------------------------------------------------------------------
+
+/// The luma across the middle row of a white one-pixel column (at x = 32) on black, converted
+/// from 64x32 to `target`, at output columns `at`.
+void expect_line_luma(SourceSize target, std::array<std::size_t, 3> at, std::array<int, 3> luma) {
+    auto gpu = create_device_for_primary_output();
+    if (!gpu) {
+        GTEST_SKIP() << "no graphics adapter";
+    }
+    constexpr SourceSize k_source{.width = 64, .height = 32};
+    std::vector<Bgra> pixels(std::size_t{k_source.width} * k_source.height, Bgra{});
+    for (std::size_t row = 0; row < k_source.height; ++row) {
+        pixels.at((row * k_source.width) + 32U) = Bgra{.b = 255, .g = 255, .r = 255};
+    }
+    auto converter = Nv12Converter::create(*gpu, k_source, target);
+    ASSERT_TRUE(converter.has_value());
+    const auto source = texture_from(*gpu->device, k_source, pixels);
+    ASSERT_TRUE(converter->convert(*source).has_value());
+    for (std::size_t index = 0; index < at.size(); ++index) {
+        const Nv12Sample sample =
+            read_at(*gpu, *converter->output(), target, at.at(index), target.height / 2U);
+        EXPECT_NEAR(sample.y, luma.at(index), 1) << "column " << at.at(index);
+    }
+}
+
+TEST(Nv12ConverterScalingTest, LumaIsCopiedExactlyAtTheSameSize) {
+    expect_line_luma({.width = 64, .height = 32}, {31, 32, 33}, {16, 235, 16});
+}
+
+TEST(Nv12ConverterScalingTest, LumaIsShrunkWithACatmullRomFilter) {
+    // Halved, the filter weighs the line 0.434, 0.113 and (negative, clipped) -0.012.
+    expect_line_luma({.width = 32, .height = 16}, {16, 15, 14}, {111, 41, 16});
+}
 // --- Turned sources (rotated monitors, sideways panels) -------------------------------------
 
 /// Quadrants of a test image, top-left, top-right, bottom-left, bottom-right.

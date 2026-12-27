@@ -71,6 +71,8 @@ target_sources(
         video/frame_pacer.hpp
         video/gpu_device.cpp
         video/gpu_device.hpp
+        video/luma_scaler.cpp
+        video/luma_scaler.hpp
         video/nv12_converter.cpp
         video/nv12_converter.hpp
         video/nvenc_encoder.cpp
@@ -116,10 +118,17 @@ viewport_add_shader(
 )
 viewport_add_shader(
     viewport_host_video
-    SOURCE video/shaders/nv12_luma_ps.hlsl
+    SOURCE video/shaders/luma_rows_ps.hlsl
     PROFILE ps_5_0
-    VARIABLE g_nv12_luma_ps
-    DEPENDS video/shaders/nv12_common.hlsli
+    VARIABLE g_luma_rows_ps
+    DEPENDS video/shaders/nv12_common.hlsli video/shaders/luma_scale.hlsli
+)
+viewport_add_shader(
+    viewport_host_video
+    SOURCE video/shaders/luma_columns_ps.hlsl
+    PROFILE ps_5_0
+    VARIABLE g_luma_columns_ps
+    DEPENDS video/shaders/nv12_common.hlsli video/shaders/luma_scale.hlsli
 )
 viewport_add_shader(
     viewport_host_video

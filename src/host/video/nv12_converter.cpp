@@ -18,7 +18,6 @@
 // Bytecode generated at build time by cmake/Shaders.cmake.
 #include "g_fullscreen_vs.h"
 #include "g_nv12_chroma_ps.h"
-#include "g_nv12_luma_ps.h"
 
 namespace viewport::host {
 
@@ -76,12 +75,17 @@ Result<Nv12Converter> Nv12Converter::create(
     if (auto status = converter.create_resources(device); !status) {
         return std::unexpected{std::move(status.error())};
     }
+    auto scaler = LumaScaler::create(device, source, target, rotation);
+    if (!scaler) {
+        return std::unexpected{std::move(scaler.error())};
+    }
+    converter.m_luma = std::move(*scaler);
     return converter;
 }
 
 Status Nv12Converter::create_shaders(ID3D11Device& device) {
     const std::span vertex_code{g_fullscreen_vs};
-    const std::span luma_code{g_nv12_luma_ps};
+
     const std::span chroma_code{g_nv12_chroma_ps};
     auto vertex = make<ID3D11VertexShader>(
         [&](auto** out) {
@@ -92,15 +96,7 @@ Status Nv12Converter::create_shaders(ID3D11Device& device) {
     if (!vertex) {
         return std::unexpected{std::move(vertex.error())};
     }
-    auto luma = make<ID3D11PixelShader>(
-        [&](auto** out) {
-            return device.CreatePixelShader(luma_code.data(), luma_code.size(), nullptr, out);
-        },
-        "Creating the luma shader"
-    );
-    if (!luma) {
-        return std::unexpected{std::move(luma.error())};
-    }
+
     auto chroma = make<ID3D11PixelShader>(
         [&](auto** out) {
             return device.CreatePixelShader(chroma_code.data(), chroma_code.size(), nullptr, out);
@@ -111,7 +107,6 @@ Status Nv12Converter::create_shaders(ID3D11Device& device) {
         return std::unexpected{std::move(chroma.error())};
     }
     m_vertex_shader = std::move(*vertex);
-    m_luma_shader = std::move(*luma);
     m_chroma_shader = std::move(*chroma);
     return {};
 }
@@ -209,15 +204,8 @@ Status Nv12Converter::convert(ID3D11Texture2D& source) {
     const auto source_width = static_cast<float>(m_source.width);
     const auto source_height = static_cast<float>(m_source.height);
 
-    // Luma: one output pixel covers `ratio` source texels. Chroma: one value covers twice that.
-    draw_pass(
-        m_luma_target.get(),
-        m_luma_shader.get(),
-        tap_offset(ratio_source_x, source_width),
-        tap_offset(ratio_source_y, source_height),
-        m_target.width,
-        m_target.height
-    );
+    m_luma.draw(context, *m_luma_target.get());
+    // One chroma value covers twice the source texels a luma value does.
     draw_pass(
         m_chroma_target.get(),
         m_chroma_shader.get(),
