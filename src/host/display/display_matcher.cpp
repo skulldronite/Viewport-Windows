@@ -89,7 +89,9 @@ Status DisplayMatcher::apply(std::uint16_t width, std::uint16_t height, std::uin
         const auto old_scale = read_scale(*device);
         if (!old_scale) {
             log::warning("the zoom will not be changed: {}", old_scale.error().describe());
-            return set_display_mode(*device, width, height);
+            auto changed = set_display_mode(*device, width, height);
+            m_mode_changed = m_mode_changed || changed.has_value(); // no note: remember it here
+            return changed;
         }
         if (!write_note(m_note, *old_scale)) {
             return make_unexpected(
@@ -101,6 +103,7 @@ Status DisplayMatcher::apply(std::uint16_t width, std::uint16_t height, std::uin
         restore();
         return changed;
     }
+    m_mode_changed = true;
     // After the mode: the levels Windows offers depend on the resolution.
     if (auto zoomed = write_scale(*device, scale); !zoomed) {
         log::warning("the zoom was not changed: {}", zoomed.error().describe());
@@ -111,7 +114,8 @@ Status DisplayMatcher::apply(std::uint16_t width, std::uint16_t height, std::uin
 
 void DisplayMatcher::restore() {
     std::error_code error;
-    if (!std::filesystem::exists(m_note, error)) {
+    const bool noted = std::filesystem::exists(m_note, error);
+    if (!noted && !m_mode_changed) {
         return;
     }
     const auto device = primary_display_name();
@@ -123,6 +127,7 @@ void DisplayMatcher::restore() {
         log::warning("screen not restored: {}", restored.error().describe());
         return; // the note stays, for the next try
     }
+    m_mode_changed = false;
     if (const auto scale = read_note(m_note)) {
         if (auto zoomed = write_scale(*device, *scale); !zoomed) {
             log::warning("zoom not restored: {}", zoomed.error().describe());

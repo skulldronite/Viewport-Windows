@@ -41,6 +41,7 @@ public:
 
 private:
     std::filesystem::path m_note;
+    bool m_mode_changed = false; ///< The resolution is ours, with or without a note.
 };
 
 /// %LOCALAPPDATA%\Viewport\display-restore.ini
