@@ -1,5 +1,5 @@
-// Shared by the NV12 conversion pixel shaders: input, area sampling and BT.709 limited-range
-// colour conversion (Y 16-235, Cb/Cr 16-240, as signalled to the decoder in the stream's VUI).
+// Shared by the NV12 conversion pixel shaders: input, area sampling and BT.709 full-range
+// colour conversion (all of 0-255, as signalled to the decoder in the stream's VUI).
 
 Texture2D<float4> source_image : register(t0);
 SamplerState linear_clamp : register(s0);
@@ -35,16 +35,16 @@ float3 sample_area(float2 uv) {
     return sum * 0.25;
 }
 
-// BT.709 with limited range: Y' = 16/255 + 219/255 * (0.2126 R + 0.7152 G + 0.0722 B).
+// BT.709 with full range: Y' = 0.2126 R + 0.7152 G + 0.0722 B.
 float luma(float3 rgb) {
-    return 0.0627451 + dot(rgb, float3(0.1825859, 0.6142306, 0.0620071));
+    return dot(rgb, float3(0.2126, 0.7152, 0.0722));
 }
 
-// Cb, Cr = 128/255 + 224/255 * (B - Y) / 1.8556, (R - Y) / 1.5748.
+// Cb, Cr = 128/255 + (B - Y) / 1.8556, (R - Y) / 1.5748.
 float2 chroma(float3 rgb) {
     return float2(
-        0.5019608 + dot(rgb, float3(-0.1006437, -0.3385720, 0.4392157)),
-        0.5019608 + dot(rgb, float3(0.4392157, -0.3989422, -0.0402735))
+        0.5019608 + dot(rgb, float3(-0.1145721, -0.3854279, 0.5)),
+        0.5019608 + dot(rgb, float3(0.5, -0.4541529, -0.0458471))
     );
 }
 

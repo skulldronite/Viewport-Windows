@@ -2,7 +2,7 @@
 //
 // Pixel-shader passes write straight into the planes of one NV12 texture (an R8 view for luma, an
 // R8G8 view for chroma), so the image never leaves video memory. Luma is scaled by LumaScaler
-// (crisp text, an exact copy at 1:1), chroma by area averaging. Colour is BT.709 limited range.
+// (crisp text, an exact copy at 1:1), chroma by area averaging. Colour is BT.709 full range.
 // A turned source (see host/video/rotation.hpp) is turned back on the way, so the output is
 // always upright. In full colour the frame is taller and carries every chroma sample (see
 // protocol/full_colour.hpp).

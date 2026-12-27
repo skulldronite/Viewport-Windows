@@ -128,20 +128,20 @@ void expect_near(const Nv12Sample& actual, const Nv12Sample& expected) {
     EXPECT_NEAR(actual.cr, expected.cr, 1);
 }
 
-TEST_P(Nv12ConverterTest, WhiteIsLimitedRangeWhite) {
-    expect_near(convert(Bgra{.b = 255, .g = 255, .r = 255}), {.y = 235, .cb = 128, .cr = 128});
+TEST_P(Nv12ConverterTest, WhiteIsFullRangeWhite) {
+    expect_near(convert(Bgra{.b = 255, .g = 255, .r = 255}), {.y = 255, .cb = 128, .cr = 128});
 }
 
-TEST_P(Nv12ConverterTest, BlackIsLimitedRangeBlack) {
-    expect_near(convert(Bgra{.b = 0, .g = 0, .r = 0}), {.y = 16, .cb = 128, .cr = 128});
+TEST_P(Nv12ConverterTest, BlackIsFullRangeBlack) {
+    expect_near(convert(Bgra{.b = 0, .g = 0, .r = 0}), {.y = 0, .cb = 128, .cr = 128});
 }
 
 TEST_P(Nv12ConverterTest, RedUsesBt709Coefficients) {
-    expect_near(convert(Bgra{.b = 0, .g = 0, .r = 255}), {.y = 63, .cb = 102, .cr = 240});
+    expect_near(convert(Bgra{.b = 0, .g = 0, .r = 255}), {.y = 54, .cb = 99, .cr = 255});
 }
 
 TEST_P(Nv12ConverterTest, MidGreyStaysNeutral) {
-    expect_near(convert(Bgra{.b = 128, .g = 128, .r = 128}), {.y = 126, .cb = 128, .cr = 128});
+    expect_near(convert(Bgra{.b = 128, .g = 128, .r = 128}), {.y = 128, .cb = 128, .cr = 128});
 }
 
 TEST(Nv12ConverterCreateTest, RejectsOddTargetDimensions) {
@@ -182,12 +182,12 @@ void expect_line_luma(
 }
 
 TEST(Nv12ConverterScalingTest, LumaIsCopiedExactlyAtTheSameSize) {
-    expect_line_luma({.width = 64, .height = 32}, {31, 32, 33}, {16, 235, 16});
+    expect_line_luma({.width = 64, .height = 32}, {31, 32, 33}, {0, 255, 0});
 }
 
 TEST(Nv12ConverterScalingTest, LumaIsShrunkWithACatmullRomFilter) {
     // Halved, the filter weighs the line 0.434, 0.113 and (negative, clipped) -0.012.
-    expect_line_luma({.width = 32, .height = 16}, {16, 15, 14}, {111, 41, 16});
+    expect_line_luma({.width = 32, .height = 16}, {16, 15, 14}, {111, 29, 0});
 }
 // --- Turned sources (rotated monitors, sideways panels) -------------------------------------
 
@@ -200,9 +200,9 @@ enum class Quadrant : std::uint8_t {
 };
 using enum Quadrant;
 
-/// A distinct grey per quadrant, and the limited-range luma each converts to.
+/// A distinct grey per quadrant, and the luma each converts to.
 constexpr std::array<std::uint8_t, 4> k_quadrant_grey{0, 255, 128, 64};
-constexpr std::array<int, 4> k_quadrant_luma{16, 235, 126, 71};
+constexpr std::array<int, 4> k_quadrant_luma{0, 255, 128, 64};
 
 [[nodiscard]] std::vector<Bgra> quadrant_image(SourceSize size) {
     std::vector<Bgra> pixels;

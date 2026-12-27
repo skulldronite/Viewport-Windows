@@ -2,7 +2,7 @@
 //
 // All of them use the same low-latency settings: no B-frames and no lookahead (no frame is held
 // back waiting for later ones), constant bitrate, keyframes only when asked for (each with its
-// parameter sets, so a client can always resynchronise), BT.709 limited range as Nv12Converter
+// parameter sets, so a client can always resynchronise), BT.709 full range as Nv12Converter
 // produces.
 //
 // The rate-control (VBV) buffer holds k_vbv_frames frames' worth of bits. With only one frame's

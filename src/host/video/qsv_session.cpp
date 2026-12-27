@@ -164,11 +164,11 @@ QsvParameters::QsvParameters(const EncoderSettings& settings) {
     video.AsyncDepth = 1; // one frame in flight: nothing waits in a queue
     video.IOPattern = static_cast<mfxU16>(MFX_IOPATTERN_IN_SYSTEM_MEMORY);
 
-    // BT.709, limited range: what Nv12Converter produces.
+    // BT.709, full range: what Nv12Converter produces.
     signal.Header.BufferId = static_cast<mfxU32>(MFX_EXTBUFF_VIDEO_SIGNAL_INFO);
     signal.Header.BufferSz = sizeof(signal);
     signal.VideoFormat = 5; // unspecified
-    signal.VideoFullRange = 0;
+    signal.VideoFullRange = 1;
     signal.ColourDescriptionPresent = 1;
     signal.ColourPrimaries = 1; // BT.709
     signal.TransferCharacteristics = 1;

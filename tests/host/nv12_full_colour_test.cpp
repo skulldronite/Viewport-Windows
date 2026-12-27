@@ -30,9 +30,9 @@ constexpr std::size_t k_colour_top = protocol::colour_offset(k_size.height);
     return static_cast<std::uint8_t>(((x * 37) + (y * 91)) % 256);
 }
 
-/// BT.709 limited-range Cr of a pixel that has only a red part.
+/// BT.709 full-range Cr of a pixel that has only a red part.
 [[nodiscard]] constexpr double cr_at(std::size_t x, std::size_t y) {
-    constexpr double k_cr_per_red = 0.4392157;
+    constexpr double k_cr_per_red = 0.5;
     constexpr double k_cr_middle = 128.0;
     return k_cr_middle + (k_cr_per_red * red_at(x, y));
 }

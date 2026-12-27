@@ -19,6 +19,6 @@ float main(float4 position : SV_Position) : SV_Target {
         sum += weight * scaled_rows.Load(int3(column, clamp(y, 0, edge), 0));
         total += weight;
     }
-    // The kernel can overshoot at hard edges; stay inside the limited range.
-    return clamp(sum / total, 16.0 / 255.0, 235.0 / 255.0);
+    // The kernel can overshoot at hard edges; stay inside the range.
+    return saturate(sum / total);
 }

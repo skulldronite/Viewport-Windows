@@ -96,7 +96,7 @@ set(amf::AMFPropertyStorage& target, const wchar_t* name, const T& value, bool r
              set(encoder, AMF_VIDEO_ENCODER_QUERY_TIMEOUT, k_query_timeout_ms, false),
              set(encoder,
                  AMF_VIDEO_ENCODER_OUTPUT_COLOR_PROFILE,
-                 amf_int64{AMF_VIDEO_CONVERTER_COLOR_PROFILE_709},
+                 amf_int64{AMF_VIDEO_CONVERTER_COLOR_PROFILE_FULL_709},
                  false),
              set(encoder,
                  AMF_VIDEO_ENCODER_OUTPUT_TRANSFER_CHARACTERISTIC,
@@ -106,7 +106,7 @@ set(amf::AMFPropertyStorage& target, const wchar_t* name, const T& value, bool r
                  AMF_VIDEO_ENCODER_OUTPUT_COLOR_PRIMARIES,
                  amf_int64{AMF_COLOR_PRIMARIES_BT709},
                  false),
-             set(encoder, AMF_VIDEO_ENCODER_FULL_RANGE_COLOR, false, false),
+             set(encoder, AMF_VIDEO_ENCODER_FULL_RANGE_COLOR, true, false),
          }) {
         if (!step) {
             return step;
@@ -155,7 +155,7 @@ set(amf::AMFPropertyStorage& target, const wchar_t* name, const T& value, bool r
              set(encoder, AMF_VIDEO_ENCODER_HEVC_QUERY_TIMEOUT, k_query_timeout_ms, false),
              set(encoder,
                  AMF_VIDEO_ENCODER_HEVC_OUTPUT_COLOR_PROFILE,
-                 amf_int64{AMF_VIDEO_CONVERTER_COLOR_PROFILE_709},
+                 amf_int64{AMF_VIDEO_CONVERTER_COLOR_PROFILE_FULL_709},
                  false),
              set(encoder,
                  AMF_VIDEO_ENCODER_HEVC_OUTPUT_TRANSFER_CHARACTERISTIC,
@@ -167,7 +167,7 @@ set(amf::AMFPropertyStorage& target, const wchar_t* name, const T& value, bool r
                  false),
              set(encoder,
                  AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE,
-                 amf_int64{AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE_STUDIO},
+                 amf_int64{AMF_VIDEO_ENCODER_HEVC_NOMINAL_RANGE_FULL},
                  false),
          }) {
         if (!step) {

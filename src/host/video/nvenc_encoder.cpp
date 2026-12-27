@@ -48,11 +48,11 @@ constexpr std::uint32_t k_bits_per_kilobit = 1000;
     return codec == protocol::Codec::Hevc ? NV_ENC_CODEC_HEVC_GUID : NV_ENC_CODEC_H264_GUID;
 }
 
-/// BT.709, limited range: what Nv12Converter produces.
+/// BT.709, full range: what Nv12Converter produces.
 template <typename Vui>
 void describe_colour(Vui& vui) noexcept {
     vui.videoSignalTypePresentFlag = 1;
-    vui.videoFullRangeFlag = 0;
+    vui.videoFullRangeFlag = 1;
     vui.colourDescriptionPresentFlag = 1;
     vui.colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT709;
     vui.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;

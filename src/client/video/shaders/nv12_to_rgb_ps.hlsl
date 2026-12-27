@@ -1,5 +1,5 @@
 // Converts a decoded NV12 picture to RGB for display: the inverse of the host's BT.709
-// limited-range conversion (Y 16-235, Cb/Cr 16-240), as signalled in the stream's VUI.
+// full-range conversion, as signalled in the stream's VUI.
 //
 // Decoder textures are usually larger than the picture (H.264 codes 1080 rows as 1088; D3D11VA
 // pools align further), so UVs are scaled to the picture and clamped to its last texel centres:
@@ -61,11 +61,11 @@ float2 full_chroma_at(float2 uv) {
 
 float4 main(PixelInput input) : SV_Target {
     float2 uv = input.uv * uv_scale;
-    float y = (luma_plane.Sample(linear_clamp, min(uv, luma_limit)) - 0.0627451) * 1.1643836;
+    float y = luma_plane.Sample(linear_clamp, min(uv, luma_limit));
     float2 c = colour_top > 0.0 ? full_chroma_at(uv)
                                 : chroma_plane.Sample(linear_clamp, min(uv, chroma_limit));
     c -= 0.5019608;
     float3 rgb =
-        float3(y + 1.7927411 * c.y, y - 0.2132486 * c.x - 0.5329093 * c.y, y + 2.1124018 * c.x);
+        float3(y + 1.5748 * c.y, y - 0.1873243 * c.x - 0.4681243 * c.y, y + 1.8556 * c.x);
     return float4(saturate(rgb), 1.0);
 }

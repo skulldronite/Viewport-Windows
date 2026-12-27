@@ -42,16 +42,16 @@ struct Nv12Sample {
     int cr = 0;
 };
 
-/// BT.709 limited range, as the host's converter and the client's shader use.
+/// BT.709 full range, as the host's converter and the client's shader use.
 [[nodiscard]] Nv12Sample expected_sample() {
     const float red = k_colour.at(0);
     const float green = k_colour.at(1);
     const float blue = k_colour.at(2);
     const float luma = (0.2126F * red) + (0.7152F * green) + (0.0722F * blue);
     return Nv12Sample{
-        .y = static_cast<int>(std::lround(16.0F + (219.0F * luma))),
-        .cb = static_cast<int>(std::lround(128.0F + (224.0F * (blue - luma) / 1.8556F))),
-        .cr = static_cast<int>(std::lround(128.0F + (224.0F * (red - luma) / 1.5748F))),
+        .y = static_cast<int>(std::lround(255.0F * luma)),
+        .cb = static_cast<int>(std::lround(128.0F + (255.0F * (blue - luma) / 1.8556F))),
+        .cr = static_cast<int>(std::lround(128.0F + (255.0F * (red - luma) / 1.5748F))),
     };
 }
 
