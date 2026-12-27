@@ -13,11 +13,16 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include <wil/com.h>
 
+#include "common/log.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/video/amf_encoder.hpp"
 #include "host/video/gpu_device.hpp"
@@ -146,10 +151,30 @@ TEST(EncoderChoiceTest, AmdEncoderOnRequest) {
     ASSERT_EQ(gpu->vendor, GpuVendor::Amd) << "the primary monitor must be on the AMD chip";
     const EncoderProbe probe = AmfEncoder::probe(*gpu);
     ASSERT_TRUE(probe.support.h264) << probe.notes;
+    ASSERT_TRUE(probe.support.hevc) << probe.notes;
     const auto picture = grey_picture(*gpu);
-    auto encoder = AmfEncoder::create(*gpu, settings_for(protocol::Codec::H264), *picture);
-    ASSERT_TRUE(encoder.has_value()) << encoder.error().describe();
-    expect_encodes(**encoder);
+
+    // The driver must accept every setting, at each of AMD's three presets.
+    const auto logs = std::filesystem::temp_directory_path() / L"viewport-amf-test";
+    std::filesystem::remove_all(logs);
+    ASSERT_TRUE(log::start_file_logging(logs, L"amf").has_value());
+    for (const auto codec : {protocol::Codec::H264, protocol::Codec::Hevc}) {
+        for (const std::uint8_t effort : {std::uint8_t{1}, std::uint8_t{4}, std::uint8_t{7}}) {
+            EncoderSettings settings = settings_for(codec);
+            settings.effort = effort;
+            auto encoder = AmfEncoder::create(*gpu, settings, *picture);
+            ASSERT_TRUE(encoder.has_value()) << encoder.error().describe();
+            expect_encodes(**encoder);
+        }
+    }
+    log::stop_file_logging();
+    if constexpr (log::k_enabled) {
+        std::ifstream file{logs / L"amf.log"};
+        const std::string text{std::istreambuf_iterator<char>{file}, {}};
+        EXPECT_NE(text.find("encoder ready"), std::string::npos) << text;
+        EXPECT_EQ(text.find("not applied"), std::string::npos) << text;
+    }
+    std::filesystem::remove_all(logs);
 }
 
 TEST(EncoderChoiceTest, IntelEncoderOnRequest) {

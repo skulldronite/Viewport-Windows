@@ -1,5 +1,5 @@
 // GPU test: runs the real capture -> convert -> encode loop against the live desktop.
-// Skips itself on machines without an NVIDIA encoder.
+// Skips itself if the primary monitor's chip cannot encode HEVC.
 
 #include "host/video/video_streamer.hpp"
 
@@ -13,7 +13,8 @@
 #include <vector>
 
 #include "host/broker/stream_config.hpp"
-#include "host/video/nvenc_library.hpp"
+#include "host/video/encoder_choice.hpp"
+#include "host/video/gpu_device.hpp"
 #include "protocol/control_messages.hpp"
 #include "protocol/video_framing.hpp"
 
@@ -53,8 +54,9 @@ private:
 };
 
 TEST(VideoStreamerTest, StreamsTheDesktopStartingWithAKeyframe) {
-    if (!NvencLibrary::load()) {
-        GTEST_SKIP() << "no NVIDIA encoder";
+    const auto gpu = create_device_for_primary_output();
+    if (!gpu || !probe_encoder(*gpu).support.hevc) {
+        GTEST_SKIP() << "the primary chip has no HEVC encoder";
     }
     const protocol::StreamRequest request{
         .preference = protocol::CodecPreference::Hevc,
@@ -71,7 +73,7 @@ TEST(VideoStreamerTest, StreamsTheDesktopStartingWithAKeyframe) {
         log.add(info, data);
     });
     ASSERT_TRUE(streamer.has_value()) << streamer.error().describe();
-    // The NVIDIA chip offers HEVC, so the client's preference is met; 2560 x 1440 fits 1280 x 720.
+    // The chip offers HEVC, so the client's preference is met; 2560 x 1440 fits 1280 x 720.
     EXPECT_EQ((*streamer)->stream().codec, protocol::Codec::Hevc);
     EXPECT_EQ((*streamer)->stream().width, 1280);
     EXPECT_EQ((*streamer)->stream().height, 720);

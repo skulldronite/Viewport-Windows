@@ -1,6 +1,6 @@
-// GPU round trip: the host's NVENC encodes a solid colour, the client's D3D11VA decoder decodes
-// it, and the decoded NV12 samples must match the colour. Skips itself on machines without an
-// NVIDIA encoder or a hardware decoder.
+// GPU round trip: the encoder of the primary monitor's chip (whoever made it) encodes a solid
+// colour, the client's D3D11VA decoder decodes it, and the decoded NV12 samples must match the
+// colour. Skips itself on machines without such an encoder or a hardware decoder.
 
 #include "client/video/video_decoder.hpp"
 
@@ -21,10 +21,10 @@
 
 #include "client/video/video_device.hpp"
 #include "host/broker/stream_config.hpp"
+#include "host/video/encoder_choice.hpp"
 #include "host/video/gpu_device.hpp"
 #include "host/video/nv12_converter.hpp"
-#include "host/video/nvenc_encoder.hpp"
-#include "host/video/nvenc_library.hpp"
+#include "host/video/video_encoder.hpp"
 #include "protocol/control_messages.hpp"
 
 namespace viewport::client {
@@ -42,11 +42,16 @@ struct Nv12Sample {
     int cr = 0;
 };
 
+constexpr std::array k_black{0.0F, 0.0F, 0.0F, 1.0F};
+constexpr std::array k_white{1.0F, 1.0F, 1.0F, 1.0F};
+/// The ends of the range must survive: limited range would be 16 away.
+constexpr int k_range_tolerance = 2;
+
 /// BT.709 full range, as the host's converter and the client's shader use.
-[[nodiscard]] Nv12Sample expected_sample() {
-    const float red = k_colour.at(0);
-    const float green = k_colour.at(1);
-    const float blue = k_colour.at(2);
+[[nodiscard]] Nv12Sample expected_sample(const std::array<float, 4>& colour) {
+    const float red = colour.at(0);
+    const float green = colour.at(1);
+    const float blue = colour.at(2);
     const float luma = (0.2126F * red) + (0.7152F * green) + (0.0722F * blue);
     return Nv12Sample{
         .y = static_cast<int>(std::lround(255.0F * luma)),
@@ -62,9 +67,8 @@ protected:
         if (!gpu) {
             GTEST_SKIP() << "no graphics adapter";
         }
-        auto library = host::NvencLibrary::load();
-        if (!library) {
-            GTEST_SKIP() << "no NVIDIA encoder to produce test video";
+        if (!host::probe_encoder(*gpu).support.supports(GetParam())) {
+            GTEST_SKIP() << "the primary chip cannot encode this codec";
         }
         auto device = create_video_device();
         if (!device) {
@@ -76,10 +80,10 @@ protected:
         }
         m_gpu = std::move(*gpu);
         m_device = std::move(*device);
-        prepare_encoder(std::move(*library));
+        prepare_encoder();
     }
 
-    void prepare_encoder(std::shared_ptr<const host::NvencLibrary> library) {
+    void prepare_encoder() {
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = k_size.width;
         desc.Height = k_size.height;
@@ -91,16 +95,10 @@ protected:
         desc.BindFlags = static_cast<UINT>(D3D11_BIND_SHADER_RESOURCE)
                          | static_cast<UINT>(D3D11_BIND_RENDER_TARGET);
         ASSERT_TRUE(SUCCEEDED(m_gpu.device->CreateTexture2D(&desc, nullptr, m_source.put())));
-        wil::com_ptr_nothrow<ID3D11RenderTargetView> target;
-        ASSERT_TRUE(
-            SUCCEEDED(m_gpu.device->CreateRenderTargetView(m_source.get(), nullptr, target.put()))
-        );
-        m_gpu.context->ClearRenderTargetView(target.get(), k_colour.data());
-
         auto converter = host::Nv12Converter::create(m_gpu, k_size, k_size);
         ASSERT_TRUE(converter.has_value()) << converter.error().describe();
         m_converter.emplace(std::move(*converter));
-        ASSERT_TRUE(m_converter->convert(*m_source).has_value());
+        paint(k_colour);
 
         const host::EncoderSettings settings{
             .codec = GetParam(),
@@ -109,10 +107,19 @@ protected:
             .frame_rate = 60,
             .bitrate_kbps = 10'000,
         };
-        auto encoder =
-            host::NvencEncoder::create(std::move(library), m_gpu, settings, *m_converter->output());
+        auto encoder = host::create_encoder(m_gpu, settings, *m_converter->output());
         ASSERT_TRUE(encoder.has_value()) << encoder.error().describe();
         m_encoder = std::move(*encoder);
+    }
+
+    /// Fills the source with `colour` and converts it into the encoder's input.
+    void paint(const std::array<float, 4>& colour) {
+        wil::com_ptr_nothrow<ID3D11RenderTargetView> target;
+        ASSERT_TRUE(
+            SUCCEEDED(m_gpu.device->CreateRenderTargetView(m_source.get(), nullptr, target.put()))
+        );
+        m_gpu.context->ClearRenderTargetView(target.get(), colour.data());
+        ASSERT_TRUE(m_converter->convert(*m_source).has_value());
     }
 
     /// Copies the picture's top-left samples back to the CPU.
@@ -157,14 +164,14 @@ protected:
     VideoDevice m_device;
     wil::com_ptr_nothrow<ID3D11Texture2D> m_source;
     std::optional<host::Nv12Converter> m_converter;
-    std::unique_ptr<host::NvencEncoder> m_encoder;
+    std::unique_ptr<host::VideoEncoder> m_encoder;
 };
 
 TEST_P(VideoDecoderTest, DecodesEveryFrameAtOnceWithTheRightColour) {
     auto decoder = VideoDecoder::create(GetParam(), m_device);
     ASSERT_TRUE(decoder.has_value()) << decoder.error().describe();
 
-    const Nv12Sample expected = expected_sample();
+    const Nv12Sample expected = expected_sample(k_colour);
     constexpr int k_frames = 5;
     for (int index = 0; index < k_frames; ++index) {
         auto encoded = m_encoder->encode(index == 0);
@@ -181,6 +188,26 @@ TEST_P(VideoDecoderTest, DecodesEveryFrameAtOnceWithTheRightColour) {
         EXPECT_NEAR(sample.y, expected.y, k_tolerance) << "frame " << index;
         EXPECT_NEAR(sample.cb, expected.cb, k_tolerance) << "frame " << index;
         EXPECT_NEAR(sample.cr, expected.cr, k_tolerance) << "frame " << index;
+    }
+}
+
+TEST_P(VideoDecoderTest, BlackAndWhiteStayAtTheEndsOfTheRange) {
+    auto decoder = VideoDecoder::create(GetParam(), m_device);
+    ASSERT_TRUE(decoder.has_value()) << decoder.error().describe();
+
+    for (const auto& colour : {k_black, k_white}) {
+        paint(colour);
+        const Nv12Sample expected = expected_sample(colour);
+        auto encoded = m_encoder->encode(true);
+        ASSERT_TRUE(encoded.has_value()) << encoded.error().describe();
+        auto picture = (*decoder)->decode(encoded->data);
+        ASSERT_TRUE(picture.has_value()) << picture.error().describe();
+        ASSERT_TRUE(picture->has_value());
+
+        const Nv12Sample sample = read_back(**picture);
+        EXPECT_NEAR(sample.y, expected.y, k_range_tolerance);
+        EXPECT_NEAR(sample.cb, expected.cb, k_range_tolerance);
+        EXPECT_NEAR(sample.cr, expected.cr, k_range_tolerance);
     }
 }
 

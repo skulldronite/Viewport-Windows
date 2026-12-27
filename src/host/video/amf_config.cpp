@@ -8,6 +8,7 @@
 #include <format>
 
 #include "common/log.hpp"
+#include "common/text.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/video/encoder_effort.hpp"
 #include "protocol/control_messages.hpp"
@@ -42,7 +43,11 @@ set(amf::AMFPropertyStorage& target, const wchar_t* name, const T& value, bool r
     if (required) {
         return std::unexpected{amf_error("Configuring the AMD encoder", result)};
     }
-    log::debug("AMF property not applied (error {})", static_cast<int>(result));
+    log::warning(
+        "AMF property {} not applied (error {})",
+        to_utf8(name).value_or("?"),
+        static_cast<int>(result)
+    );
     return {};
 }
 

@@ -1,6 +1,6 @@
 // End-to-end test of the host's video path over real UDP on loopback: a fake client registers
 // with an encrypted Hello, then receives, decrypts and reassembles live desktop frames.
-// Skips itself on machines without an NVIDIA encoder.
+// Skips itself if the primary monitor's chip cannot encode HEVC.
 
 #include "host/broker/host_media.hpp"
 
@@ -16,7 +16,8 @@
 #include "crypto/sodium.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/engine/local_engine.hpp"
-#include "host/video/nvenc_library.hpp"
+#include "host/video/encoder_choice.hpp"
+#include "host/video/gpu_device.hpp"
 #include "net/endpoint.hpp"
 #include "net/udp.hpp"
 #include "net/winsock.hpp"
@@ -63,8 +64,9 @@ constexpr auto k_video = static_cast<std::uint8_t>(protocol::DatagramType::Video
 }
 
 TEST(HostMediaTest, StreamsEncryptedVideoOnlyToTheAuthenticatedClient) {
-    if (!NvencLibrary::load()) {
-        GTEST_SKIP() << "no NVIDIA encoder";
+    const auto gpu = create_device_for_primary_output();
+    if (!gpu || !probe_encoder(*gpu).support.hevc) {
+        GTEST_SKIP() << "the primary chip has no HEVC encoder";
     }
     const auto winsock = net::WinsockSession::start();
     ASSERT_TRUE(winsock.has_value());
@@ -116,8 +118,11 @@ TEST(HostMediaTest, StreamsEncryptedVideoOnlyToTheAuthenticatedClient) {
     }
     ASSERT_TRUE(keyframe.has_value());
     ASSERT_GT(keyframe->data.size(), 5U);
-    // Annex B start code, then an HEVC VPS NAL header (type 32 -> first byte 0x40).
-    EXPECT_EQ(keyframe->data.at(4), std::byte{0x40});
+    // Annex B start code, then an HEVC VPS NAL header (type 32 -> first byte 0x40). Some
+    // encoders (AMD's) put an access unit delimiter (type 35, two header bytes and one of
+    // payload) in front.
+    const bool delimited = keyframe->data.at(4) == std::byte{0x46};
+    EXPECT_EQ(keyframe->data.at(delimited ? 11 : 4), std::byte{0x40});
 
     (*media)->end_session();
 }
