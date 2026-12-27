@@ -156,13 +156,6 @@ target_link_libraries(
         wlanapi
 )
 
-if(VIEWPORT_TEST_PIN)
-    target_compile_definitions(
-        ViewportClient
-        PRIVATE "$<$<CONFIG:Debug>:VIEWPORT_TEST_PIN=\"${VIEWPORT_TEST_PIN}\">"
-    )
-endif()
-
 # The client never needs administrator rights.
 viewport_add_manifest(ViewportClient DESCRIPTION "Viewport client" LEVEL asInvoker)
 viewport_add_version_resource(ViewportClient DESCRIPTION "Viewport client")

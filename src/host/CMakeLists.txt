@@ -282,13 +282,6 @@ target_link_libraries(
         shell32
 )
 
-if(VIEWPORT_TEST_PIN)
-    target_compile_definitions(
-        ViewportHost
-        PRIVATE "$<$<CONFIG:Debug>:VIEWPORT_TEST_PIN=\"${VIEWPORT_TEST_PIN}\">"
-    )
-endif()
-
 # The host registers a temporary service and a firewall rule, so it must run elevated.
 if(VIEWPORT_DEV_UNELEVATED_HOST)
     message(WARNING "VIEWPORT_DEV_UNELEVATED_HOST is ON: the host will not request elevation")

@@ -10,7 +10,6 @@
 #include "client/session_controller.hpp"
 #include "client/settings.hpp"
 #include "common/error.hpp"
-#include "common/test_pin.hpp"
 #include "common/version.hpp"
 #include "crypto/pin.hpp"
 #include "net/endpoint.hpp"
@@ -191,7 +190,6 @@ void ConnectWindow::create_controls() {
         0,
         WS_EX_CLIENTEDGE
     );
-    ui::set_text(m_pin, k_test_pin); // empty outside test builds
     m_quality.create(parent, m_settings.quality);
     m_audio = ui::create_control(
         parent,

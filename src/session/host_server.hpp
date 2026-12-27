@@ -51,8 +51,6 @@ struct HostServerOptions {
     std::chrono::milliseconds idle_timeout{std::chrono::seconds{3}};
     /// How long a lost session waits for its client to come back.
     std::chrono::milliseconds resume_grace{k_default_resume_grace};
-    /// Test builds only: used every time instead of a random PIN.
-    std::optional<crypto::Pin> fixed_pin;
 };
 
 /// The authenticated session's datagram keys, handed to the media layer.
@@ -135,8 +133,6 @@ private:
     void hand_over(EstablishedSession session);
     void record_wrong_attempt(const net::Endpoint& peer);
     void rotate_pin();
-    /// The fixed PIN if the options name one, otherwise a fresh random one.
-    [[nodiscard]] static Result<crypto::Pin> next_pin(const HostServerOptions& options);
 
     // Session thread (host_server.cpp).
     void session_loop(const std::stop_token& stop);

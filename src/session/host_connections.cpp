@@ -135,7 +135,7 @@ void HostServer::record_wrong_attempt(const net::Endpoint& peer) {
 }
 
 void HostServer::rotate_pin() {
-    auto fresh = next_pin(m_options);
+    auto fresh = crypto::Pin::generate();
     if (!fresh) {
         log::error("could not generate a new PIN: {}", fresh.error().describe());
         return;

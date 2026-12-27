@@ -37,12 +37,6 @@ option(VIEWPORT_BUILD_TESTS "Build the unit tests" ON)
 # Firewall changes then fail (and are reported); never use this for real builds.
 option(VIEWPORT_DEV_UNELEVATED_HOST "Development: build the host with asInvoker" OFF)
 
-# Testing only: a fixed PIN, so a test run needs no typing. Debug builds only (common/test_pin.hpp).
-set(VIEWPORT_TEST_PIN "" CACHE STRING "Testing: a fixed six-digit PIN for Debug builds")
-if(NOT VIEWPORT_TEST_PIN MATCHES "^([0-9][0-9][0-9][0-9][0-9][0-9])?$")
-    message(FATAL_ERROR "VIEWPORT_TEST_PIN must be six digits, or empty")
-endif()
-
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(CompilerOptions)
 include(Manifest)

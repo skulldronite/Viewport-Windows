@@ -14,7 +14,6 @@ target_sources(
         log.hpp
         mmcss.hpp
         sample_summary.hpp
-        test_pin.hpp
         text.cpp
         text.hpp
         timer_resolution.hpp
