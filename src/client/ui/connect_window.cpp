@@ -28,13 +28,22 @@ constexpr int k_audio_id = 103;
 constexpr int k_enlarge_id = 104;
 constexpr int k_match_display_id = 105;
 constexpr int k_full_colour_id = 106;
+constexpr int k_clipboard_id = 107;
 constexpr int k_max_address_length = 15; // "255.255.255.255"
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 420;
-constexpr int k_height = 526;
+constexpr int k_height = 554;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
+
+void set_checked(HWND box, bool checked) noexcept {
+    SendMessageW(box, BM_SETCHECK, checked ? BST_CHECKED : BST_UNCHECKED, 0);
+}
+
+[[nodiscard]] bool is_checked(HWND box) noexcept {
+    return SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
 
 } // namespace
 
@@ -88,6 +97,7 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             );
             m_controller->set_keep_awake(m_settings.keep_awake);
             m_controller->set_audio(m_settings.audio);
+            m_controller->set_clipboard(m_settings.clipboard);
             m_controller->set_enlarge(!m_settings.never_enlarge);
             create_controls();
             apply_fonts();
@@ -128,28 +138,7 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
         }
         case WM_COMMAND:
-            if (HIWORD(wparam) == BN_CLICKED && LOWORD(wparam) == k_connect_id) {
-                on_connect_clicked();
-                return 0;
-            }
-            if (HIWORD(wparam) == BN_CLICKED && LOWORD(wparam) == k_keep_awake_id) {
-                on_keep_awake_clicked();
-                return 0;
-            }
-            if (HIWORD(wparam) == BN_CLICKED && LOWORD(wparam) == k_audio_id) {
-                on_audio_clicked();
-                return 0;
-            }
-            if (HIWORD(wparam) == BN_CLICKED && LOWORD(wparam) == k_enlarge_id) {
-                on_enlarge_clicked();
-                return 0;
-            }
-            if (HIWORD(wparam) == BN_CLICKED && LOWORD(wparam) == k_match_display_id) {
-                on_match_display_clicked();
-                return 0;
-            }
-            if (HIWORD(wparam) == BN_CLICKED && LOWORD(wparam) == k_full_colour_id) {
-                on_full_colour_clicked();
+            if (HIWORD(wparam) == BN_CLICKED && on_clicked(LOWORD(wparam))) {
                 return 0;
             }
             return std::nullopt;
@@ -161,9 +150,6 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
                 m_controller->on_wake();
             }
             return 0;
-        case WM_CLOSE:
-            DestroyWindow(handle());
-            return 0;
         case WM_DESTROY:
             m_post_target.store(nullptr, std::memory_order_release);
             m_controller.reset();
@@ -171,6 +157,34 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             return 0;
         default:
             return std::nullopt;
+    }
+}
+
+bool ConnectWindow::on_clicked(int id) {
+    switch (id) {
+        case k_connect_id:
+            on_connect_clicked();
+            return true;
+        case k_keep_awake_id:
+            on_keep_awake_clicked();
+            return true;
+        case k_audio_id:
+            on_audio_clicked();
+            return true;
+        case k_clipboard_id:
+            on_clipboard_clicked();
+            return true;
+        case k_enlarge_id:
+            on_enlarge_clicked();
+            return true;
+        case k_match_display_id:
+            on_match_display_clicked();
+            return true;
+        case k_full_colour_id:
+            on_full_colour_clicked();
+            return true;
+        default:
+            return false;
     }
 }
 
@@ -197,6 +211,9 @@ void ConnectWindow::create_controls() {
         "Play the PC's sound on this laptop",
         BS_AUTOCHECKBOX | WS_TABSTOP,
         k_audio_id
+    );
+    m_clipboard = ui::create_control(
+        parent, L"BUTTON", "Share the clipboard", BS_AUTOCHECKBOX | WS_TABSTOP, k_clipboard_id
     );
     m_keep_awake = ui::create_control(
         parent,
@@ -233,20 +250,12 @@ void ConnectWindow::create_controls() {
 
     SendMessageW(m_address, EM_SETLIMITTEXT, k_max_address_length, 0);
     SendMessageW(m_pin, EM_SETLIMITTEXT, crypto::k_pin_digits, 0);
-    SendMessageW(m_audio, BM_SETCHECK, m_settings.audio ? BST_CHECKED : BST_UNCHECKED, 0);
-    SendMessageW(m_keep_awake, BM_SETCHECK, m_settings.keep_awake ? BST_CHECKED : BST_UNCHECKED, 0);
-    SendMessageW(
-        m_never_enlarge, BM_SETCHECK, m_settings.never_enlarge ? BST_CHECKED : BST_UNCHECKED, 0
-    );
-    SendMessageW(
-        m_match_display,
-        BM_SETCHECK,
-        m_settings.quality.match_display ? BST_CHECKED : BST_UNCHECKED,
-        0
-    );
-    SendMessageW(
-        m_full_colour, BM_SETCHECK, m_settings.quality.full_colour ? BST_CHECKED : BST_UNCHECKED, 0
-    );
+    set_checked(m_audio, m_settings.audio);
+    set_checked(m_clipboard, m_settings.clipboard);
+    set_checked(m_keep_awake, m_settings.keep_awake);
+    set_checked(m_never_enlarge, m_settings.never_enlarge);
+    set_checked(m_match_display, m_settings.quality.match_display);
+    set_checked(m_full_colour, m_settings.quality.full_colour);
 }
 
 void ConnectWindow::apply_fonts() {
@@ -259,6 +268,7 @@ void ConnectWindow::apply_fonts() {
              m_pin_label,
              m_pin,
              m_audio,
+             m_clipboard,
              m_keep_awake,
              m_never_enlarge,
              m_match_display,
@@ -284,12 +294,13 @@ void ConnectWindow::layout() const {
     ui::move(m_pin, field_left, scale(108), field_width, scale(28));
     m_quality.layout(left, field_left, field_width, scale(148), dpi());
     ui::move(m_audio, field_left, scale(258), field_width, scale(24));
-    ui::move(m_keep_awake, field_left, scale(286), field_width, scale(24));
-    ui::move(m_never_enlarge, field_left, scale(314), field_width, scale(24));
-    ui::move(m_match_display, field_left, scale(342), field_width, scale(24));
-    ui::move(m_full_colour, field_left, scale(370), field_width, scale(24));
-    ui::move(m_connect, field_left, scale(408), scale(128), scale(34));
-    ui::move(m_status, left, scale(458), scale(k_width - 48), scale(48));
+    ui::move(m_clipboard, field_left, scale(286), field_width, scale(24));
+    ui::move(m_keep_awake, field_left, scale(314), field_width, scale(24));
+    ui::move(m_never_enlarge, field_left, scale(342), field_width, scale(24));
+    ui::move(m_match_display, field_left, scale(370), field_width, scale(24));
+    ui::move(m_full_colour, field_left, scale(398), field_width, scale(24));
+    ui::move(m_connect, field_left, scale(436), scale(128), scale(34));
+    ui::move(m_status, left, scale(486), scale(k_width - 48), scale(48));
 }
 // NOLINTEND(readability-magic-numbers)
 
@@ -327,31 +338,36 @@ void ConnectWindow::on_connect_clicked() {
 }
 
 void ConnectWindow::on_keep_awake_clicked() {
-    m_settings.keep_awake = SendMessageW(m_keep_awake, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    m_settings.keep_awake = is_checked(m_keep_awake);
     save_settings(m_settings);
     m_controller->set_keep_awake(m_settings.keep_awake);
 }
 
 void ConnectWindow::on_audio_clicked() {
-    m_settings.audio = SendMessageW(m_audio, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    m_settings.audio = is_checked(m_audio);
     save_settings(m_settings);
     m_controller->set_audio(m_settings.audio);
 }
 
+void ConnectWindow::on_clipboard_clicked() {
+    m_settings.clipboard = is_checked(m_clipboard);
+    save_settings(m_settings);
+    m_controller->set_clipboard(m_settings.clipboard);
+}
+
 void ConnectWindow::on_enlarge_clicked() {
-    m_settings.never_enlarge = SendMessageW(m_never_enlarge, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    m_settings.never_enlarge = is_checked(m_never_enlarge);
     save_settings(m_settings);
     m_controller->set_enlarge(!m_settings.never_enlarge); // applies to a running stream too
 }
 
 void ConnectWindow::on_match_display_clicked() {
-    m_settings.quality.match_display =
-        SendMessageW(m_match_display, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    m_settings.quality.match_display = is_checked(m_match_display);
     save_settings(m_settings);
 }
 
 void ConnectWindow::on_full_colour_clicked() {
-    m_settings.quality.full_colour = SendMessageW(m_full_colour, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    m_settings.quality.full_colour = is_checked(m_full_colour);
     save_settings(m_settings);
 }
 
@@ -363,6 +379,7 @@ void ConnectWindow::show_stage(SessionController::Stage stage) {
     EnableWindow(m_pin, idle ? TRUE : FALSE);
     m_quality.enable(idle);
     EnableWindow(m_audio, idle ? TRUE : FALSE); // applies when connecting
+    EnableWindow(m_clipboard, idle ? TRUE : FALSE);
     EnableWindow(m_match_display, idle ? TRUE : FALSE);
     EnableWindow(m_full_colour, idle ? TRUE : FALSE);
     EnableWindow(m_connect, stage == Stage::Connecting ? FALSE : TRUE);

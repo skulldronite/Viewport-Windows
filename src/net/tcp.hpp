@@ -42,7 +42,8 @@ public:
     /// True when data (or a close) is ready to read; false if `timeout` passed with nothing.
     [[nodiscard]] Result<bool> wait_readable(std::chrono::milliseconds timeout) const;
 
-    /// Sends one frame. Blocks until the kernel has accepted all of it.
+    /// Sends one frame. Blocks until the kernel has accepted all of it; fails if the peer takes
+    /// nothing for several seconds.
     [[nodiscard]] Status send_frame(std::span<const std::byte> payload) const;
 
     /// Receives one frame of at most `max_size` bytes. ErrorKind::Closed if the peer closed the

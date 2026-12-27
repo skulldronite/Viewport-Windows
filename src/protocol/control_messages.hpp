@@ -30,6 +30,12 @@ enum class MessageType : std::uint16_t {
     CursorShape = 0x0008,
     CursorVisibility = 0x0009,
     ClientStats = 0x000A,
+    ClipboardChunk = 0x000B,
+};
+
+enum class ClipboardKind : std::uint8_t {
+    Text = 1,  ///< UTF-8.
+    Image = 2, ///< 32-bit BGRA pixels, top row first.
 };
 
 enum class Codec : std::uint8_t {
@@ -67,6 +73,7 @@ struct StreamRequest {
     bool full_colour = false; ///< Send every chroma sample (see protocol/full_colour.hpp).
     /// The encoder's speed against quality, k_min_encoder_effort to k_max_encoder_effort.
     std::uint8_t encoder_effort = k_default_encoder_effort;
+    bool clipboard = false; ///< Share the clipboard in both directions.
 
     bool operator==(const StreamRequest&) const = default;
 };
@@ -204,6 +211,24 @@ struct ClientStats {
     bool operator==(const ClientStats&) const = default;
 };
 
+/// Either side, when the StreamRequest asked for a shared clipboard: a piece of what was copied.
+/// The item is compressed as a whole (Windows' XPRESS Huffman) and its pieces follow in order; a
+/// piece with offset 0 starts a new item and abandons an unfinished one.
+struct ClipboardChunk {
+    static constexpr MessageType k_type = MessageType::ClipboardChunk;
+
+    std::uint32_t transfer = 0; ///< The same for every piece of one item.
+    ClipboardKind kind = ClipboardKind::Text;
+    std::uint16_t width = 0; ///< Images only, else 0, as is height.
+    std::uint16_t height = 0;
+    std::uint32_t size = 0;        ///< Bytes of the item before compression.
+    std::uint32_t packed_size = 0; ///< Bytes of the item as sent.
+    std::uint32_t offset = 0;      ///< Where `data` goes in the packed item.
+    std::vector<std::byte> data;   ///< 1..k_max_clipboard_chunk_size bytes.
+
+    bool operator==(const ClipboardChunk&) const = default;
+};
+
 /// Bytes in one row of a CursorShape mask.
 [[nodiscard]] constexpr std::size_t cursor_mask_stride(std::uint16_t width) noexcept {
     constexpr std::size_t k_bits_per_byte = 8;
@@ -220,7 +245,8 @@ using ControlMessage = std::variant<
     SecureAttention,
     CursorShape,
     CursorVisibility,
-    ClientStats>;
+    ClientStats,
+    ClipboardChunk>;
 
 /// Serialises a message. The message must be valid (as decode_control_message would accept).
 [[nodiscard]] std::vector<std::byte> encode_control_message(const ControlMessage& message);

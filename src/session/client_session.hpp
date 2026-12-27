@@ -38,6 +38,8 @@ struct ClientSessionEvents {
     /// The host's mouse pointer changed shape, or was hidden or shown.
     std::function<void(const protocol::CursorShape&)> cursor_shape;
     std::function<void(bool visible)> cursor_visibility;
+    /// A piece of what was copied on the host's computer.
+    std::function<void(const protocol::ClipboardChunk&)> clipboard_received;
 };
 
 class ClientSession {

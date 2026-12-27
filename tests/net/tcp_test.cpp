@@ -116,6 +116,18 @@ TEST_F(TcpTest, ShutdownUnblocksAWaitInAnotherThread) {
     EXPECT_LT(std::chrono::steady_clock::now() - start, 1s); // 50 ms + at most one poll slice
 }
 
+TEST_F(TcpTest, SendingToAPeerThatStopsReadingGivesUp) {
+    auto [client, server] = connected_pair();
+    const auto block = payload(std::size_t{1} << 20U);
+    const auto start = std::chrono::steady_clock::now();
+    Status sent;
+    for (int count = 0; count < 256 && sent; ++count) {
+        sent = client.send_frame(block);
+    }
+    EXPECT_FALSE(sent.has_value());
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 15s);
+}
+
 TEST_F(TcpTest, ConnectingToAClosedPortFails) {
     const std::uint16_t port = m_listener->port();
     m_listener.reset();

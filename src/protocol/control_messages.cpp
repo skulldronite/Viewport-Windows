@@ -13,6 +13,7 @@
 
 #include "common/byte_io.hpp"
 #include "common/error.hpp"
+#include "protocol/clipboard_chunk.hpp"
 #include "protocol/constants.hpp"
 #include "protocol/stream_negotiation.hpp"
 #include "protocol/stream_stats.hpp"
@@ -99,6 +100,10 @@ void write_payload(ByteWriter& writer, const CursorVisibility& message) {
 
 void write_payload(ByteWriter& writer, const ClientStats& message) {
     write_client_stats(writer, message);
+}
+
+void write_payload(ByteWriter& writer, const ClipboardChunk& message) {
+    write_clipboard_chunk(writer, message);
 }
 
 // --- Payload readers --------------------------------------------------------------------------
@@ -207,6 +212,11 @@ read_payload(ByteReader& reader, Tag<ClientStats> /*tag*/) {
     return read_client_stats(reader);
 }
 
+[[nodiscard]] std::optional<ClipboardChunk>
+read_payload(ByteReader& reader, Tag<ClipboardChunk> /*tag*/) {
+    return read_clipboard_chunk(reader);
+}
+
 template <typename T>
 [[nodiscard]] std::optional<ControlMessage> decode_as(ByteReader& reader) {
     auto payload = read_payload(reader, Tag<T>{});
@@ -279,6 +289,9 @@ Result<ControlMessage> decode_control_message(std::span<const std::byte> bytes) 
             break;
         case std::to_underlying(MessageType::ClientStats):
             message = decode_as<ClientStats>(reader);
+            break;
+        case std::to_underlying(MessageType::ClipboardChunk):
+            message = decode_as<ClipboardChunk>(reader);
             break;
         default:
             return protocol_error(std::format("unknown control message type 0x{:04X}", *type));

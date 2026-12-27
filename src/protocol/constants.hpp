@@ -10,7 +10,7 @@
 namespace viewport::protocol {
 
 /// Host and client must report exactly the same version to talk to each other.
-inline constexpr std::uint16_t k_protocol_version = 11;
+inline constexpr std::uint16_t k_protocol_version = 12;
 
 /// The bytes 'V' 'P' 'R' 'T' read as a little-endian u32; opens every handshake.
 inline constexpr std::uint32_t k_magic = 0x5452'5056;
@@ -50,6 +50,18 @@ inline constexpr std::uint16_t k_audio_frame_samples = 480; ///< Per channel, pe
 inline constexpr std::uint32_t k_audio_bitrate_bps = 256'000;
 /// Largest encoded audio frame accepted (a 10 ms frame at 256 kbps is 320 bytes).
 inline constexpr std::uint16_t k_max_audio_frame_size = 600;
+
+// The shared clipboard (protocol/clipboard_chunk.hpp): one item at a time, compressed and sent
+// in pieces small enough not to hold up the other control messages.
+inline constexpr std::size_t k_max_clipboard_chunk_size = std::size_t{32} * 1024U;
+inline constexpr std::uint32_t k_max_clipboard_text_size = 8U * 1024U * 1024U; ///< UTF-8 bytes.
+inline constexpr std::uint16_t k_max_clipboard_image_dimension = 8192;
+/// 64 MiB of pixels: a 5120 x 2880 screenshot fits.
+inline constexpr std::uint32_t k_max_clipboard_image_pixels = 16U * 1024U * 1024U;
+inline constexpr std::uint32_t k_clipboard_bytes_per_pixel = 4;
+/// Compressing something incompressible can make it slightly larger.
+inline constexpr std::uint32_t k_max_clipboard_packed_size =
+    (k_max_clipboard_image_pixels * k_clipboard_bytes_per_pixel) + (1U << 20U);
 
 // Encoded video frames.
 inline constexpr std::uint32_t k_max_frame_size = 8U * 1024U * 1024U;

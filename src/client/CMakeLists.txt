@@ -146,6 +146,7 @@ target_link_libraries(
     ViewportClient
     PRIVATE
         viewport::options
+        viewport::clipboard
         viewport::client_audio
         viewport::client_core
         viewport::client_input

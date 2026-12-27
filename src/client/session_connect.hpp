@@ -20,17 +20,24 @@ namespace viewport::client {
 
 using SessionResult = Result<std::unique_ptr<session::ClientSession>>;
 
-/// What the client asks for: the picture the user chose, in a codec its GPU decodes, with the
-/// PC's sound if the user wants it.
-[[nodiscard]] protocol::StreamRequest
-make_request(const DecoderSupport& decoders, const StreamQuality& quality, bool audio) noexcept;
+/// The extras the user ticked.
+struct SessionExtras {
+    bool audio = true;     ///< The PC's sound.
+    bool clipboard = true; ///< A clipboard shared with the PC.
+};
+
+/// What the client asks for: the picture the user chose, in a codec its GPU decodes, and the
+/// extras.
+[[nodiscard]] protocol::StreamRequest make_request(
+    const DecoderSupport& decoders, const StreamQuality& quality, const SessionExtras& extras
+) noexcept;
 
 /// Finds the decoders (returned in `device`), then connects with the PIN.
 [[nodiscard]] SessionResult open_connection(
     const net::Endpoint& host,
     const crypto::Pin& pin,
     const StreamQuality& quality,
-    bool audio,
+    const SessionExtras& extras,
     const session::ClientSessionEvents& events,
     std::optional<VideoDevice>& device
 );

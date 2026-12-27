@@ -8,6 +8,7 @@ namespace {
 TEST(SettingsTest, DefaultsKeepTheLaptopAwakeAndPlaySound) {
     EXPECT_TRUE(ClientSettings{}.keep_awake);
     EXPECT_TRUE(ClientSettings{}.audio);
+    EXPECT_TRUE(ClientSettings{}.clipboard);
     EXPECT_EQ(parse_settings(""), ClientSettings{});
 }
 
@@ -57,6 +58,13 @@ TEST(SettingsTest, OlderFilesWithoutTheAudioLineKeepSoundOn) {
     EXPECT_FALSE(settings.keep_awake);
     EXPECT_TRUE(settings.audio);
     EXPECT_FALSE(parse_settings("audio=0\n").audio);
+}
+
+TEST(SettingsTest, TheSharedClipboardChoiceIsRemembered) {
+    const ClientSettings off{.clipboard = false};
+    EXPECT_EQ(parse_settings(format_settings(off)), off);
+    EXPECT_FALSE(parse_settings("clipboard=0\n").clipboard);
+    EXPECT_TRUE(parse_settings("audio=0\n").clipboard);
 }
 
 TEST(SettingsTest, InvalidValuesKeepTheDefault) {

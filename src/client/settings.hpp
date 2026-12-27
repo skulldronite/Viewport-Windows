@@ -17,6 +17,8 @@ struct ClientSettings {
     bool keep_awake = true;
     /// Play the PC's sound on this laptop.
     bool audio = true;
+    /// Share the clipboard with the PC while connected.
+    bool clipboard = true;
     /// Show a PC screen smaller than the window pixel for pixel instead of stretched.
     bool never_enlarge = false;
     /// Picture size and bitrate to ask the PC for.

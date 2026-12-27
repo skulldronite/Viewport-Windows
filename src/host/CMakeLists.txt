@@ -271,6 +271,7 @@ target_link_libraries(
     ViewportHost
     PRIVATE
         viewport::options
+        viewport::clipboard
         viewport::host_broker
         viewport::host_display
         viewport::host_engine

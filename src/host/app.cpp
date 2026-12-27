@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "clipboard/clipboard_sync.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "common/version.hpp"
@@ -148,6 +149,31 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
     return static_cast<int>(message.wParam);
 }
 
+/// The clipboard is shared only while the user this program runs as is the one at the PC: after
+/// switching to another account, the laptop sees that account's screen but not this clipboard.
+[[nodiscard]] bool at_the_console() noexcept {
+    DWORD session = 0;
+    return ProcessIdToSessionId(GetCurrentProcessId(), &session) != FALSE
+           && session == WTSGetActiveConsoleSessionId();
+}
+
+/// Starts or stops sharing the clipboard, as the client asked. This program does it itself, as
+/// the user who started it: the SYSTEM helper never touches the clipboard.
+void share_clipboard(
+    clipboard::ClipboardSync& clipboard,
+    const std::atomic<session::HostServer*>& server_ref,
+    bool wanted
+) {
+    if (!wanted) {
+        clipboard.stop();
+        return;
+    }
+    clipboard.start([&server_ref](const protocol::ClipboardChunk& chunk) {
+        auto* const server = server_ref.load();
+        return server != nullptr && at_the_console() && server->send_to_client(chunk).has_value();
+    });
+}
+
 } // namespace
 
 int run_broker(int show_command, bool helper_requested) {
@@ -266,6 +292,9 @@ int run_broker(int show_command, bool helper_requested) {
         log::warning("screen matching unavailable: {}", note.error().describe());
     }
 
+    // Declared before the server, whose callbacks use it.
+    clipboard::ClipboardSync clipboard;
+
     session::HostServerEvents events{
         .pin_changed = [&view](const crypto::Pin& pin) { view.show_pin(pin); },
         .client_connected =
@@ -274,7 +303,8 @@ int run_broker(int show_command, bool helper_requested) {
                 view.show_connected(client);
             },
         .client_disconnected =
-            [&view, &media, &matcher](const std::string& reason) {
+            [&view, &media, &matcher, &clipboard](const std::string& reason) {
+                clipboard.stop();
                 media.end_session(); // no further input from this session after this
                 if (matcher) {
                     matcher->restore();
@@ -282,7 +312,8 @@ int run_broker(int show_command, bool helper_requested) {
                 view.show_disconnected(reason);
             },
         .client_lost =
-            [&view, &media](const net::Endpoint& client) {
+            [&view, &media, &clipboard](const net::Endpoint& client) {
+                clipboard.stop();
                 media.end_session(); // nothing is captured or sent while the laptop is away
                 view.show_waiting(client);
             },
@@ -293,7 +324,10 @@ int run_broker(int show_command, bool helper_requested) {
                 );
             },
         .configure_stream =
-            [&view, &media, &matcher](const protocol::StreamRequest& request) {
+            [&view, &media, &matcher, &clipboard, &server_ref](
+                const protocol::StreamRequest& request
+            ) {
+                share_clipboard(clipboard, server_ref, request.clipboard);
                 match_display(matcher, view, request);
                 // Read now: the line above may just have changed it.
                 auto stream = start_video(media, view, request, primary_display_size());
@@ -305,6 +339,12 @@ int run_broker(int show_command, bool helper_requested) {
             [&desktop, &view] {
                 if (auto sent = desktop.send_secure_attention(); !sent) {
                     view.show_event("Ctrl+Alt+Del could not be sent: " + sent.error().message());
+                }
+            },
+        .clipboard_received =
+            [&clipboard](const protocol::ClipboardChunk& chunk) {
+                if (at_the_console()) {
+                    clipboard.receive(chunk); // ignored unless the client asked for sharing
                 }
             },
     };
@@ -322,7 +362,8 @@ int run_broker(int show_command, bool helper_requested) {
     const int exit_code = run_message_loop(view.handle());
 
     server_ref.store(nullptr);
-    server->reset(); // stops the network thread before the window object goes away
+    clipboard.stop(); // its thread must not outlive the server it sends through
+    server->reset();  // stops the network thread before the window object goes away
     log::info("Viewport Host stopped");
     log::stop_file_logging();
     return exit_code;

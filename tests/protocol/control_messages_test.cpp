@@ -38,6 +38,7 @@ namespace {
         .display_scale_percent = 125,
         .full_colour = true,
         .encoder_effort = 6,
+        .clipboard = true,
     };
 }
 
@@ -88,6 +89,13 @@ TEST(ControlMessagesTest, EveryMessageRoundTrips) {
         small_cursor(),
         CursorVisibility{.visible = false},
         ClientStats{.period_ms = 5000, .frames_presented = 300},
+        ClipboardChunk{
+            .transfer = 3,
+            .size = 5,
+            .packed_size = 9,
+            .offset = 4,
+            .data = bytes_of({1, 2, 3}),
+        },
     };
     for (const auto& message : messages) {
         const auto decoded = decode_control_message(encode_control_message(message));
@@ -108,22 +116,21 @@ TEST(ControlMessagesTest, StreamRequestWireLayoutIsStable) {
         0x38,
         0x04, // height 1080
         0x3C, // 60 fps
-        0x30,
-        0x75,
-        0x00,
+        0x30, 0x75, 0x00,
         0x00, // 30000 kbps
         0x01, // audio
         0x7D,
         0x00, // zoom 125 %
         0x01, // full colour
         0x06, // encoder effort
+        0x01, // shared clipboard
     });
     EXPECT_EQ(encoded, expected);
 }
 
 TEST(ControlMessagesTest, AudioFlagMustBeZeroOrOne) {
     auto request = encode_control_message(valid_request());
-    request.at(request.size() - 5) = std::byte{2}; // audio, before zoom, full colour and effort
+    request.at(request.size() - 6) = std::byte{2}; // audio, before the four fields after it
     expect_rejected(request);
 
     auto started = encode_control_message(valid_started());

@@ -1,10 +1,10 @@
 find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
 
-# viewport_add_test(<name> SOURCES <files...> [LIBRARIES <targets...>])
+# viewport_add_test(<name> [SERIAL] SOURCES <files...> [LIBRARIES <targets...>])
 # Builds a GoogleTest executable and registers each of its tests with CTest.
 function(viewport_add_test name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "SOURCES;LIBRARIES")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "SERIAL" "" "SOURCES;LIBRARIES")
     if(NOT arg_SOURCES)
         message(FATAL_ERROR "viewport_add_test(${name}) requires SOURCES")
     endif()
@@ -14,7 +14,7 @@ function(viewport_add_test name)
         ${name}
         PRIVATE viewport::options GTest::gtest GTest::gtest_main ${arg_LIBRARIES}
     )
-    gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST)
+    gtest_discover_tests(${name} DISCOVERY_MODE PRE_TEST PROPERTIES RUN_SERIAL ${arg_SERIAL})
 endfunction()
 
 viewport_add_test(
@@ -32,6 +32,14 @@ viewport_add_test(
     viewport_audio_tests
     SOURCES audio/opus_codec_test.cpp
     LIBRARIES viewport::audio
+)
+
+# SERIAL: the clipboard tests share one private clipboard.
+viewport_add_test(
+    viewport_clipboard_tests
+    SERIAL
+    SOURCES clipboard/clipboard_transfer_test.cpp clipboard/system_clipboard_test.cpp
+    LIBRARIES viewport::clipboard
 )
 
 viewport_add_test(

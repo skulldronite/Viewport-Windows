@@ -76,6 +76,8 @@ struct HostServerEvents {
     std::function<void()> keyframe_requested;
     /// The client pressed its Ctrl+Alt+Del button.
     std::function<void()> secure_attention;
+    /// A piece of what was copied on the client's computer.
+    std::function<void(const protocol::ClipboardChunk&)> clipboard_received;
 };
 
 class HostServer {

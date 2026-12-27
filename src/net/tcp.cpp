@@ -35,17 +35,30 @@ constexpr std::size_t k_length_prefix_size = sizeof(std::uint32_t);
 constexpr int k_listen_backlog = 4;
 constexpr auto k_max_chunk = static_cast<std::size_t>(std::numeric_limits<int>::max());
 constexpr short k_closed_events = POLLERR | POLLHUP;
+/// A send that makes no progress for this long fails: the peer is gone, and whoever waits to
+/// send next (a heartbeat, the session's end) must not wait until TCP itself gives up.
+constexpr DWORD k_send_stall_ms = 5000;
 
-[[nodiscard]] Status set_no_delay(SOCKET socket) {
-    const BOOL enabled = TRUE;
+template <typename T>
+[[nodiscard]] Status
+set_option(SOCKET socket, int level, int name, const T& value, const char* context) {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): setsockopt takes char*.
-    const auto* option = reinterpret_cast<const char*>(&enabled);
-    if (setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, option, sizeof(enabled)) == SOCKET_ERROR) {
-        return std::unexpected{detail::last_socket_error("setsockopt(TCP_NODELAY)")};
+    const auto* option = reinterpret_cast<const char*>(&value);
+    if (setsockopt(socket, level, name, option, sizeof(value)) == SOCKET_ERROR) {
+        return std::unexpected{detail::last_socket_error(context)};
     }
     return {};
 }
 
+[[nodiscard]] Status set_connection_options(SOCKET socket) {
+    const BOOL no_delay = TRUE;
+    if (auto set =
+            set_option(socket, IPPROTO_TCP, TCP_NODELAY, no_delay, "setsockopt(TCP_NODELAY)");
+        !set) {
+        return set;
+    }
+    return set_option(socket, SOL_SOCKET, SO_SNDTIMEO, k_send_stall_ms, "setsockopt(SO_SNDTIMEO)");
+}
 [[nodiscard]] Result<wil::unique_socket> new_tcp_socket() {
     wil::unique_socket socket{::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)};
     if (!socket) {
@@ -114,7 +127,7 @@ TcpConnection::connect(const Endpoint& endpoint, std::chrono::milliseconds timeo
     if (auto status = detail::set_blocking(socket->get(), true); !status) {
         return std::unexpected{std::move(status.error())};
     }
-    if (auto status = set_no_delay(socket->get()); !status) {
+    if (auto status = set_connection_options(socket->get()); !status) {
         return std::unexpected{std::move(status.error())};
     }
     return TcpConnection{std::move(*socket), endpoint};
@@ -279,7 +292,7 @@ Result<std::optional<TcpConnection>> TcpListener::accept(std::chrono::millisecon
     if (!socket) {
         return std::unexpected{detail::last_socket_error("accept")};
     }
-    if (auto status = set_no_delay(socket.get()); !status) {
+    if (auto status = set_connection_options(socket.get()); !status) {
         return std::unexpected{std::move(status.error())};
     }
     return std::optional{TcpConnection{std::move(socket), detail::from_sockaddr(address)}};

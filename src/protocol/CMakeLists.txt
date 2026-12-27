@@ -5,6 +5,8 @@ target_sources(
     viewport_protocol
     PRIVATE
         audio_packet.cpp
+        clipboard_chunk.cpp
+        clipboard_chunk.hpp
         audio_packet.hpp
         constants.hpp
         control_messages.cpp

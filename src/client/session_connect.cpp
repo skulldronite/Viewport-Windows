@@ -25,14 +25,16 @@ constexpr std::uint8_t k_default_frame_rate = 60;
 
 } // namespace
 
-protocol::StreamRequest
-make_request(const DecoderSupport& decoders, const StreamQuality& quality, bool audio) noexcept {
+protocol::StreamRequest make_request(
+    const DecoderSupport& decoders, const StreamQuality& quality, const SessionExtras& extras
+) noexcept {
     protocol::StreamRequest request{
         .preference = protocol::CodecPreference::Automatic,
         .decodes_h264 = decoders.h264,
         .decodes_hevc = decoders.hevc_main,
         .frame_rate = k_default_frame_rate,
-        .audio = audio,
+        .audio = extras.audio,
+        .clipboard = extras.clipboard,
     };
     // Physical pixels: the process is per-monitor DPI aware.
     const PixelSize screen{
@@ -47,7 +49,7 @@ SessionResult open_connection(
     const net::Endpoint& host,
     const crypto::Pin& pin,
     const StreamQuality& quality,
-    bool audio,
+    const SessionExtras& extras,
     const session::ClientSessionEvents& events,
     std::optional<VideoDevice>& device
 ) {
@@ -64,7 +66,7 @@ SessionResult open_connection(
             "This computer's graphics cannot decode H.264 or H.265 video in hardware."
         );
     }
-    const auto request = make_request(created->decoders, quality, audio);
+    const auto request = make_request(created->decoders, quality, extras);
     device = std::move(*created);
     return session::ClientSession::connect(
         host, crypto::Credential::from_pin(pin), request, events

@@ -45,10 +45,13 @@ private:
     void create_controls();
     void apply_fonts();
     void layout() const;
+    /// A button or box was clicked; false if it is not one of this window's.
+    bool on_clicked(int id);
     void on_connect_clicked();
     void on_keep_awake_clicked();
     void on_enlarge_clicked();
     void on_audio_clicked();
+    void on_clipboard_clicked();
     void on_match_display_clicked();
     void on_full_colour_clicked();
     void show_stage(SessionController::Stage stage);
@@ -68,6 +71,7 @@ private:
     HWND m_pin = nullptr;
     QualityOptions m_quality;
     HWND m_audio = nullptr;
+    HWND m_clipboard = nullptr;
     HWND m_keep_awake = nullptr;
     HWND m_never_enlarge = nullptr;
     HWND m_match_display = nullptr;

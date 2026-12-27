@@ -19,10 +19,12 @@
 #include <thread>
 #include <vector>
 
+#include "client/session_connect.hpp"
 #include "client/session_mailbox.hpp"
 #include "client/stream_player.hpp"
 #include "client/stream_quality.hpp"
 #include "client/video/video_device.hpp"
+#include "clipboard/clipboard_sync.hpp"
 #include "common/error.hpp"
 #include "common/keep_awake.hpp"
 #include "crypto/pin.hpp"
@@ -71,7 +73,10 @@ public:
     void set_keep_awake(bool enabled);
 
     /// Whether to ask for the PC's sound (from the next connection on).
-    void set_audio(bool enabled) noexcept { m_audio_enabled = enabled; }
+    void set_audio(bool enabled) noexcept { m_extras.audio = enabled; }
+
+    /// Whether to share the clipboard with the PC (from the next connection on).
+    void set_clipboard(bool enabled) noexcept { m_extras.clipboard = enabled; }
 
     /// The picture size and bitrate to ask for (from the next connection on).
     void set_quality(const StreamQuality& quality) noexcept { m_quality = quality; }
@@ -99,6 +104,10 @@ private:
     void begin_reconnect();
     void end_session(const std::string& status);
     void set_stage(Stage next);
+    /// The callbacks a session of generation reports through.
+    [[nodiscard]] session::ClientSessionEvents session_events(std::uint64_t generation);
+    /// Shares the clipboard through the current session, if the user wants that.
+    void share_clipboard();
     void update_keep_awake();
     /// A new generation: news from every earlier session is ignored from now on.
     [[nodiscard]] std::uint64_t next_generation();
@@ -107,13 +116,15 @@ private:
     std::function<void()> m_wake;
     Stage m_stage = Stage::Idle;
     bool m_keep_awake_enabled = true;
-    bool m_audio_enabled = true;
+    SessionExtras m_extras;
     StreamQuality m_quality;
     bool m_enlarge_enabled = true;
     bool m_stream_closed = false; ///< The user closed the stream window (UI thread only).
     std::uint64_t m_generation = 0;
 
     SessionMailbox m_mailbox; ///< Before the sessions, which report into it.
+    /// Also before them, and stopped before m_session goes: it sends through that.
+    clipboard::ClipboardSync m_clipboard;
     VideoDevice m_device;
     std::unique_ptr<session::ClientSession> m_session;
     std::unique_ptr<StreamPlayer> m_player; ///< After m_session: it must be destroyed first.

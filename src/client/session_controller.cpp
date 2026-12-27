@@ -47,6 +47,7 @@ SessionController::SessionController(View view, std::function<void()> wake)
 SessionController::~SessionController() {
     // The stream and the session first, while everything they report into is alive.
     m_player.reset();
+    m_clipboard.stop();
     m_session.reset();
     m_awake.reset();
     // The workers are joined as the last members go (before m_outcome and the mailbox, which
@@ -94,11 +95,11 @@ void SessionController::connect(const net::Endpoint& host, const crypto::Pin& pi
     start_worker([host,
                   pin,
                   quality = m_quality,
-                  audio = m_audio_enabled,
+                  extras = m_extras,
                   generation,
-                  events = m_mailbox.events(generation)](const std::stop_token& /*stop*/) {
+                  events = session_events(generation)](const std::stop_token& /*stop*/) {
         Outcome outcome{.generation = generation, .session = nullptr, .device = std::nullopt};
-        outcome.session = open_connection(host, pin, quality, audio, events, outcome.device);
+        outcome.session = open_connection(host, pin, quality, extras, events, outcome.device);
         return outcome;
     });
 }
@@ -162,6 +163,7 @@ void SessionController::on_outcome(Outcome outcome) {
         m_device = std::move(*outcome.device);
     }
     set_stage(Stage::Connected);
+    share_clipboard();
     if (!resumed) {
         m_view.show_status(
             std::format(
@@ -254,6 +256,7 @@ void SessionController::begin_reconnect() {
     crypto::Key key = m_session->take_resume_key();
     const net::Endpoint host = m_session->host();
     m_player->detach();
+    m_clipboard.stop();
     m_session.reset(); // its thread has ended: no goodbye is sent
 
     const std::uint64_t generation = next_generation();
@@ -264,9 +267,9 @@ void SessionController::begin_reconnect() {
     start_worker([plan,
                   host,
                   key = std::move(key),
-                  request = make_request(m_device.decoders, m_quality, m_audio_enabled),
+                  request = make_request(m_device.decoders, m_quality, m_extras),
                   generation,
-                  events = m_mailbox.events(generation)](const std::stop_token& stop) {
+                  events = session_events(generation)](const std::stop_token& stop) {
         return Outcome{
             .generation = generation,
             .session = resume_session(plan, host, key, request, events, stop),
@@ -279,6 +282,7 @@ void SessionController::end_session(const std::string& status) {
     retire_worker();
     (void)next_generation(); // whatever the old session still says is ignored
     m_player.reset();
+    m_clipboard.stop();
     m_session.reset(); // says goodbye if it is still connected
     m_device = {};
     m_cursor.reset();
@@ -295,6 +299,25 @@ void SessionController::set_stage(Stage next) {
     if (m_view.stage_changed) {
         m_view.stage_changed(next);
     }
+}
+
+session::ClientSessionEvents SessionController::session_events(std::uint64_t generation) {
+    auto events = m_mailbox.events(generation);
+    // Every piece counts, so they do not go through the mailbox, which keeps only the latest.
+    events.clipboard_received = [this](const protocol::ClipboardChunk& chunk) {
+        m_clipboard.receive(chunk);
+    };
+    return events;
+}
+
+void SessionController::share_clipboard() {
+    if (!m_extras.clipboard) {
+        return;
+    }
+    // Stopped before the session is destroyed, so the pointer stays valid.
+    m_clipboard.start([session = m_session.get()](const protocol::ClipboardChunk& chunk) {
+        return session->send(chunk).has_value();
+    });
 }
 
 void SessionController::update_keep_awake() {

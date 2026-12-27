@@ -263,6 +263,12 @@ HostServer::handle_message(ControlChannel& control, const protocol::ControlMessa
         }
         return std::nullopt;
     }
+    if (const auto* chunk = std::get_if<protocol::ClipboardChunk>(&message)) {
+        if (m_events.clipboard_received) {
+            m_events.clipboard_received(*chunk);
+        }
+        return std::nullopt;
+    }
     log::debug("ignoring control message type {}", message.index());
     return std::nullopt;
 }

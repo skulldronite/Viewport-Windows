@@ -112,6 +112,10 @@ protected:
                         .audio = request.audio,
                     };
                 },
+            .clipboard_received =
+                [this](const protocol::ClipboardChunk& chunk) {
+                    m_host_events.record("clipboard:" + std::to_string(chunk.transfer));
+                },
         };
         m_server = HostServer::start(options, std::move(events)).value();
     }
@@ -153,6 +157,10 @@ protected:
                 [this](const std::string& reason, bool resumable) {
                     m_client_events.record((resumable ? "lost:" : "disconnected:") + reason);
                 },
+            .clipboard_received =
+                [this](const protocol::ClipboardChunk& chunk) {
+                    m_client_events.record("clipboard:" + std::to_string(chunk.transfer));
+                },
         };
     }
 
@@ -169,6 +177,24 @@ TEST_F(SessionFlowTest, ConnectsAndReceivesTheConfiguredStream) {
     EXPECT_TRUE(m_host_events.wait_for("connected"));
     EXPECT_TRUE(m_client_events.wait_for("stream:1920"));
     EXPECT_TRUE(m_client_events.wait_for("audio")); // the sound request made the round trip
+}
+
+TEST_F(SessionFlowTest, ClipboardPiecesTravelBothWays) {
+    start_server();
+    const auto client = connect(m_server->pin());
+    ASSERT_TRUE(client.has_value()) << client.error().describe();
+    ASSERT_TRUE(m_host_events.wait_for("connected"));
+    protocol::ClipboardChunk chunk{
+        .transfer = 7,
+        .size = 1,
+        .packed_size = 1,
+        .data = {std::byte{1}},
+    };
+    ASSERT_TRUE((*client)->send(chunk).has_value());
+    EXPECT_TRUE(m_host_events.wait_for("clipboard:7"));
+    chunk.transfer = 8;
+    ASSERT_TRUE(m_server->send_to_client(chunk).has_value());
+    EXPECT_TRUE(m_client_events.wait_for("clipboard:8"));
 }
 
 TEST_F(SessionFlowTest, PinChangesAfterASuccessfulConnection) {
