@@ -24,7 +24,7 @@ public:
     /// Starts `executable` with `command_line` in `session`, with this process's own rights
     /// (which must be LocalSystem's). It ends when this object does.
     [[nodiscard]] static Result<AgentProcess>
-    start(const std::filesystem::path& executable, std::wstring command_line, DWORD session);
+    start(const std::filesystem::path& executable, const std::wstring& command_line, DWORD session);
 
     /// Signalled once the agent has ended.
     [[nodiscard]] HANDLE handle() const noexcept { return m_process.get(); }

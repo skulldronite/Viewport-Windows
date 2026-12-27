@@ -9,9 +9,9 @@
 
 namespace viewport::session {
 
-void ResumeSlot::activate(crypto::Key key, const net::Endpoint& client) {
+void ResumeSlot::activate(crypto::Key key, const net::Endpoint& peer) {
     m_key = std::move(key);
-    m_client = client;
+    m_client = peer;
     m_state = State::Active;
 }
 

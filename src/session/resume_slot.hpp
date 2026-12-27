@@ -28,7 +28,7 @@ public:
     explicit ResumeSlot(Clock::duration grace) noexcept : m_grace{grace} {}
 
     /// A session started; `key` can resume it.
-    void activate(crypto::Key key, const net::Endpoint& client);
+    void activate(crypto::Key key, const net::Endpoint& peer);
 
     /// The running session's connection was lost: keep its key until now + grace.
     void suspend(Clock::time_point now) noexcept;

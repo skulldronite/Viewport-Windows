@@ -2,9 +2,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <iterator>
 #include <span>
 #include <string>
 #include <variant>
@@ -17,9 +19,9 @@ namespace {
 
 [[nodiscard]] std::vector<std::byte> bytes_of(std::initializer_list<unsigned> values) {
     std::vector<std::byte> result;
-    for (const unsigned value : values) {
-        result.push_back(static_cast<std::byte>(value));
-    }
+    std::ranges::transform(values, std::back_inserter(result), [](unsigned value) {
+        return static_cast<std::byte>(value);
+    });
     return result;
 }
 

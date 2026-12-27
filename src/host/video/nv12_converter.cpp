@@ -120,20 +120,22 @@ Status Nv12Converter::create_shaders(ID3D11Device& device) {
 }
 
 Status Nv12Converter::create_colour_shaders(ID3D11Device& device) {
-    const auto create = [&device](std::span<const BYTE> code, ID3D11PixelShader** out) -> Status {
+    const auto create_shader =
+        [&device](std::span<const BYTE> code, ID3D11PixelShader** out) -> Status {
         const HRESULT result = device.CreatePixelShader(code.data(), code.size(), nullptr, out);
         if (FAILED(result)) {
             return std::unexpected{hresult_error("Creating a full-colour shader", result)};
         }
         return {};
     };
-    if (auto status = create(g_nv12_colour_even_rows_ps, m_even_row_shader.put()); !status) {
+    if (auto status = create_shader(g_nv12_colour_even_rows_ps, m_even_row_shader.put()); !status) {
         return status;
     }
-    if (auto status = create(g_nv12_colour_odd_columns_ps, m_odd_column_shader.put()); !status) {
+    if (auto status = create_shader(g_nv12_colour_odd_columns_ps, m_odd_column_shader.put());
+        !status) {
         return status;
     }
-    return create(g_nv12_colour_odd_rows_ps, m_odd_row_shader.put());
+    return create_shader(g_nv12_colour_odd_rows_ps, m_odd_row_shader.put());
 }
 
 Status Nv12Converter::create_resources(ID3D11Device& device) {

@@ -62,7 +62,6 @@ read(HKEY root, const std::wstring& key, const wchar_t* name) {
 
 /// Removes our note's key once nothing is left in it (writing the note created it).
 [[nodiscard]] Status remove_key_if_empty(HKEY root, const std::wstring& key) {
-    constexpr const char* k_action = "removing the Ctrl+Alt+Del note";
     wil::unique_hkey handle;
     LSTATUS status = RegOpenKeyExW(root, key.c_str(), 0, KEY_READ, handle.put());
     if (status == ERROR_FILE_NOT_FOUND) {
@@ -90,6 +89,7 @@ read(HKEY root, const std::wstring& key, const wchar_t* name) {
         status = RegDeleteKeyExW(root, key.c_str(), 0, 0);
     }
     if (status != ERROR_SUCCESS) {
+        constexpr const char* k_action = "removing the Ctrl+Alt+Del note";
         return std::unexpected{win32_error(k_action, static_cast<std::uint32_t>(status))};
     }
     return {};

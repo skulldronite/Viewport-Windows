@@ -55,7 +55,7 @@ protected:
     template <typename Function>
     [[nodiscard]] auto serve(Function host_side) {
         using Outcome = decltype(host_side(std::declval<net::TcpConnection>()));
-        auto work = [this, host_side] mutable {
+        auto work = [this, host_side] {
             auto accepted = m_listener->accept(5s).value();
             return host_side(std::move(accepted.value()));
         };

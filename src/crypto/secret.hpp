@@ -72,9 +72,9 @@ public:
         return *this;
     }
 
-    void append(std::span<const std::byte> bytes) {
-        reserve_for(bytes.size());
-        m_bytes.insert(m_bytes.end(), bytes.begin(), bytes.end());
+    void append(std::span<const std::byte> chunk) {
+        reserve_for(chunk.size());
+        m_bytes.insert(m_bytes.end(), chunk.begin(), chunk.end());
     }
 
     void append(std::byte value) {

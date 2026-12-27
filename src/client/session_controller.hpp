@@ -98,7 +98,7 @@ private:
     void attach_stream(const protocol::StreamStarted& stream);
     void begin_reconnect();
     void end_session(const std::string& status);
-    void set_stage(Stage stage);
+    void set_stage(Stage next);
     void update_keep_awake();
     /// A new generation: news from every earlier session is ignored from now on.
     [[nodiscard]] std::uint64_t next_generation();

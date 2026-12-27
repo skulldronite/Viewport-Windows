@@ -19,15 +19,21 @@ constexpr std::int32_t k_get_scale_request = -3;
 constexpr std::int32_t k_set_scale_request = -4;
 
 struct GetScalePacket {
+    explicit GetScalePacket(const DISPLAYCONFIG_DEVICE_INFO_HEADER& request) noexcept
+        : header{request} {}
+
     DISPLAYCONFIG_DEVICE_INFO_HEADER header;
-    std::int32_t minimum;
-    std::int32_t current;
-    std::int32_t maximum;
+    std::int32_t minimum{};
+    std::int32_t current{};
+    std::int32_t maximum{};
 };
 
 struct SetScalePacket {
+    SetScalePacket(const DISPLAYCONFIG_DEVICE_INFO_HEADER& request, std::int32_t step) noexcept
+        : header{request}, relative{step} {}
+
     DISPLAYCONFIG_DEVICE_INFO_HEADER header;
-    std::int32_t relative;
+    std::int32_t relative{};
 };
 
 /// Where DisplayConfig knows a display from.
@@ -82,12 +88,7 @@ header_for(std::int32_t request, std::size_t size, const SourceId& source) noexc
 }
 
 [[nodiscard]] Result<ScaleSteps> read_steps(const SourceId& source) {
-    GetScalePacket packet{
-        .header = header_for(k_get_scale_request, sizeof(GetScalePacket), source),
-        .minimum = 0,
-        .current = 0,
-        .maximum = 0,
-    };
+    GetScalePacket packet{header_for(k_get_scale_request, sizeof(GetScalePacket), source)};
     if (const LONG result = DisplayConfigGetDeviceInfo(&packet.header); result != ERROR_SUCCESS) {
         return std::unexpected{win32_error("Reading the zoom", static_cast<DWORD>(result))};
     }
@@ -164,8 +165,7 @@ Status write_scale(std::wstring_view device, std::uint16_t percent) {
         return make_unexpected(ErrorKind::Unsupported, "Windows reported an unknown zoom level.");
     }
     SetScalePacket packet{
-        .header = header_for(k_set_scale_request, sizeof(SetScalePacket), *source),
-        .relative = *relative,
+        header_for(k_set_scale_request, sizeof(SetScalePacket), *source), *relative
     };
     if (const LONG result = DisplayConfigSetDeviceInfo(&packet.header); result != ERROR_SUCCESS) {
         return std::unexpected{win32_error("Changing the zoom", static_cast<DWORD>(result))};

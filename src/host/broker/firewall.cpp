@@ -8,6 +8,7 @@
 #include <wil/com.h>
 #include <wil/resource.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <exception>
@@ -131,10 +132,10 @@ template <typename Setter>
             "Limiting to the LAN"
         ),
     };
-    for (const auto& status : texts) {
-        if (!status) {
-            return status;
-        }
+    const auto unset =
+        std::ranges::find_if(texts, [](const auto& status) { return !status.has_value(); });
+    if (unset != texts.end()) {
+        return *unset;
     }
 
     const std::array settings{
@@ -143,10 +144,10 @@ template <typename Setter>
         rule->put_Profiles(NET_FW_PROFILE2_ALL),
         rule->put_Enabled(VARIANT_TRUE),
     };
-    for (const HRESULT result : settings) {
-        if (FAILED(result)) {
-            return std::unexpected{hresult_error("Configuring the firewall rule", result)};
-        }
+    const auto refused =
+        std::ranges::find_if(settings, [](HRESULT result) { return FAILED(result); });
+    if (refused != settings.end()) {
+        return std::unexpected{hresult_error("Configuring the firewall rule", *refused)};
     }
     if (const HRESULT result = rules.Add(rule.get()); FAILED(result)) {
         return std::unexpected{hresult_error("Adding the firewall rule", result)};

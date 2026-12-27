@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <mutex>
 #include <span>
 #include <type_traits>
@@ -177,11 +178,9 @@ void InputInjector::release_all() {
         };
         inputs.push_back(keyboard_input(release));
     }
-    for (const auto button : m_buttons_down) {
-        inputs.push_back(
-            button_input(protocol::MouseButtonEvent{.button = button, .pressed = false})
-        );
-    }
+    std::ranges::transform(m_buttons_down, std::back_inserter(inputs), [](const auto button) {
+        return button_input(protocol::MouseButtonEvent{.button = button, .pressed = false});
+    });
     m_keys_down.clear();
     m_buttons_down.clear();
     if (!inputs.empty()) {

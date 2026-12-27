@@ -45,7 +45,7 @@ Result<PrimaryOutput> find_primary_output() {
                 DXGI_ADAPTER_DESC1 adapter_description{};
                 (void)adapter->GetDesc1(&adapter_description);
                 return PrimaryOutput{
-                    .adapter = std::move(adapter),
+                    .adapter = adapter,
                     .output = std::move(output1),
                     .luid = adapter_description.AdapterLuid,
                 };

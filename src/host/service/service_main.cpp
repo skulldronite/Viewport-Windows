@@ -6,6 +6,7 @@
 
 #include <wil/resource.h>
 
+#include <algorithm>
 #include <array>
 #include <exception>
 #include <filesystem>
@@ -176,7 +177,8 @@ void WINAPI service_main(DWORD count, LPWSTR* values) noexcept {
         report(state, SERVICE_START_PENDING);
         const std::span<const wchar_t* const> all{values, count};
         // The first value is the service's own name.
-        const auto arguments = all.empty() ? std::nullopt : parse_service_arguments(all.subspan(1));
+        const auto own_name = std::min<std::size_t>(1, all.size());
+        const auto arguments = parse_service_arguments(all.subspan(own_name));
         if (arguments && SUCCEEDED(state.stop.create(wil::EventOptions::ManualReset))
             && SUCCEEDED(state.session_changed.create(wil::EventOptions::None))) {
             if (auto directory = log::default_log_directory()) {

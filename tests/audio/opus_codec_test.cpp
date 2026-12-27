@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <numeric>
 #include <vector>
 
 #include "protocol/constants.hpp"
@@ -30,10 +31,10 @@ constexpr float k_amplitude = 0.5F;
 }
 
 [[nodiscard]] double rms(const std::vector<float>& samples) {
-    double sum = 0.0;
-    for (const float value : samples) {
-        sum += static_cast<double>(value) * value;
-    }
+    const double sum =
+        std::accumulate(samples.begin(), samples.end(), 0.0, [](double total, float value) {
+            return total + (static_cast<double>(value) * value);
+        });
     return std::sqrt(sum / static_cast<double>(samples.size()));
 }
 

@@ -158,7 +158,9 @@ TEST(Nv12ConverterCreateTest, RejectsOddTargetDimensions) {
 
 /// The luma across the middle row of a white one-pixel column (at x = 32) on black, converted
 /// from 64x32 to `target`, at output columns `at`.
-void expect_line_luma(SourceSize target, std::array<std::size_t, 3> at, std::array<int, 3> luma) {
+void expect_line_luma(
+    SourceSize target, const std::array<std::size_t, 3>& at, std::array<int, 3> luma
+) {
     auto gpu = create_device_for_primary_output();
     if (!gpu) {
         GTEST_SKIP() << "no graphics adapter";

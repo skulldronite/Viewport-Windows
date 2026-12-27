@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -134,9 +135,7 @@ TEST_P(NvencEncoderTest, ABigChangeMayUseMoreThanOneFramesShare) {
     std::vector<std::uint32_t> noise(std::size_t{k_size.width} * k_size.height);
     // NOLINTNEXTLINE(bugprone-random-generator-seed): a fixed seed keeps the test repeatable.
     std::mt19937 random{7};
-    for (auto& pixel : noise) {
-        pixel = random();
-    }
+    std::ranges::generate(noise, [&random] { return static_cast<std::uint32_t>(random()); });
     m_gpu.context->UpdateSubresource(
         m_source.get(), 0, nullptr, noise.data(), k_size.width * 4U, 0
     );

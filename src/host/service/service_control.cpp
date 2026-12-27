@@ -4,6 +4,8 @@
 
 #include <wil/resource.h>
 
+#include <algorithm>
+#include <iterator>
 #include <span>
 #include <string>
 #include <vector>
@@ -159,9 +161,9 @@ Status install_and_start(
     }
     std::vector<const wchar_t*> values;
     values.reserve(arguments.size());
-    for (const std::wstring& argument : arguments) {
-        values.push_back(argument.c_str());
-    }
+    std::ranges::transform(arguments, std::back_inserter(values), [](const std::wstring& argument) {
+        return argument.c_str();
+    });
     if (StartServiceW(service.get(), static_cast<DWORD>(values.size()), values.data()) == FALSE) {
         const Error error = last_win32_error("starting the service");
         DeleteService(service.get());

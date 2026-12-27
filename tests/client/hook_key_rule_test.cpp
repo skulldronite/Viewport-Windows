@@ -43,16 +43,16 @@ public:
     void set_window_in_front(bool in_front) { m_in_front = in_front; }
 
     /// Returns true if the hook swallowed the event.
-    bool key(int key, bool pressed) {
+    bool key(int code, bool pressed) {
         const bool swallowed = hook_swallows(
             HookKey{
                 .pressed = pressed,
                 .window_in_front = m_in_front,
-                .windows_holds_key = m_windows->holds(key),
+                .windows_holds_key = m_windows->holds(code),
             }
         );
         if (!swallowed) {
-            m_windows->see(key, pressed);
+            m_windows->see(code, pressed);
         }
         return swallowed;
     }

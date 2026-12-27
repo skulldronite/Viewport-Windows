@@ -26,17 +26,18 @@ enum class GpuVendor : std::uint8_t {
     Intel,
 };
 
+inline constexpr std::uint32_t k_nvidia_vendor_id = 0x10DE;
+inline constexpr std::uint32_t k_amd_vendor_id = 0x1002;
+inline constexpr std::uint32_t k_intel_vendor_id = 0x8086;
+
 /// The vendor behind a PCI vendor id (DXGI_ADAPTER_DESC1::VendorId).
 [[nodiscard]] constexpr GpuVendor vendor_of(std::uint32_t pci_vendor_id) noexcept {
-    constexpr std::uint32_t k_nvidia = 0x10DE;
-    constexpr std::uint32_t k_amd = 0x1002;
-    constexpr std::uint32_t k_intel = 0x8086;
     switch (pci_vendor_id) {
-        case k_nvidia:
+        case k_nvidia_vendor_id:
             return GpuVendor::Nvidia;
-        case k_amd:
+        case k_amd_vendor_id:
             return GpuVendor::Amd;
-        case k_intel:
+        case k_intel_vendor_id:
             return GpuVendor::Intel;
         default:
             return GpuVendor::Other;

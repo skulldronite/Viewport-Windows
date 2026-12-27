@@ -2,6 +2,7 @@
 
 #include <opus.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <format>
@@ -55,10 +56,9 @@ Result<AudioEncoder> AudioEncoder::create() {
         opus_encoder_ctl(encoder.get(), OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC)),
     };
     // NOLINTEND(cppcoreguidelines-pro-type-vararg,hicpp-vararg)
-    for (const int result : results) {
-        if (result != OPUS_OK) {
-            return std::unexpected{opus_error("opus_encoder_ctl", result)};
-        }
+    const auto failed = std::ranges::find_if(results, [](int result) { return result != OPUS_OK; });
+    if (failed != results.end()) {
+        return std::unexpected{opus_error("opus_encoder_ctl", *failed)};
     }
     return AudioEncoder{std::move(encoder)};
 }

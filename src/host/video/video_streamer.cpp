@@ -91,19 +91,19 @@ public:
             return std::unexpected{std::move(primary.error())};
         }
         if (!same_luid(primary->luid, m_capture.luid)) {
-            auto capture = create_device_on(*primary->adapter);
-            if (!capture) {
-                return std::unexpected{std::move(capture.error())};
+            auto moved = create_device_on(*primary->adapter);
+            if (!moved) {
+                return std::unexpected{std::move(moved.error())};
             }
-            log::info("the primary monitor moved to {}", capture->adapter_name);
+            log::info("the primary monitor moved to {}", moved->adapter_name);
             const protocol::Codec codec = m_stream.codec;
-            auto route = find_route(*capture, [codec](EncoderSupport support) {
+            auto route = find_route(*moved, [codec](EncoderSupport support) {
                 return support.supports(codec) ? std::optional{codec} : std::nullopt;
             });
             if (!route) {
                 return std::unexpected{std::move(route.error())};
             }
-            m_capture = std::move(*capture);
+            m_capture = std::move(*moved);
             m_other = std::move(route->other);
         }
         m_capture.output = std::move(primary->output); // the monitor may have changed too

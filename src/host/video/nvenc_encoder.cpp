@@ -109,12 +109,12 @@ EncoderProbe NvencEncoder::probe(const NvencLibrary& library, const GpuDevice& g
         );
         return probe;
     }
-    EncoderSupport& support = probe.support;
     std::uint32_t count = 0;
     if (api.nvEncGetEncodeGUIDCount(session, &count) == NV_ENC_SUCCESS && count > 0) {
         std::vector<GUID> codecs(count);
         std::uint32_t listed = 0;
         if (api.nvEncGetEncodeGUIDs(session, codecs.data(), count, &listed) == NV_ENC_SUCCESS) {
+            EncoderSupport& support = probe.support;
             for (const GUID& codec : std::span{codecs}.first(std::min(listed, count))) {
                 support.h264 = support.h264 || codec == NV_ENC_CODEC_H264_GUID;
                 support.hevc = support.hevc || codec == NV_ENC_CODEC_HEVC_GUID;
@@ -254,7 +254,7 @@ Result<EncodedFrame> NvencEncoder::encode(bool keyframe) {
     NV_ENC_MAP_INPUT_RESOURCE map{};
     map.version = NV_ENC_MAP_INPUT_RESOURCE_VER;
     map.registeredResource = m_input;
-    NVENCSTATUS status = api.nvEncMapInputResource(m_session, &map);
+    const NVENCSTATUS status = api.nvEncMapInputResource(m_session, &map);
     if (status != NV_ENC_SUCCESS) {
         return std::unexpected{m_library->error("Mapping the input frame", status, m_session)};
     }
@@ -272,30 +272,32 @@ Result<EncodedFrame> NvencEncoder::encode(bool keyframe) {
         picture.encodePicFlags = static_cast<std::uint32_t>(NV_ENC_PIC_FLAG_FORCEIDR)
                                  | static_cast<std::uint32_t>(NV_ENC_PIC_FLAG_OUTPUT_SPSPPS);
     }
-    status = api.nvEncEncodePicture(m_session, &picture);
-
-    Result<EncodedFrame> result = make_unexpected(ErrorKind::Internal, "encode not attempted");
-    if (status != NV_ENC_SUCCESS) {
-        result = std::unexpected{m_library->error("Encoding a frame", status, m_session)};
-    } else {
+    // Returns early on failure; the input is unmapped either way.
+    const auto encode_mapped = [this, &api, &picture] -> Result<EncodedFrame> {
+        NVENCSTATUS outcome = api.nvEncEncodePicture(m_session, &picture);
+        if (outcome != NV_ENC_SUCCESS) {
+            return std::unexpected{m_library->error("Encoding a frame", outcome, m_session)};
+        }
         NV_ENC_LOCK_BITSTREAM lock{};
         lock.version = NV_ENC_LOCK_BITSTREAM_VER;
         lock.outputBitstream = m_bitstream;
-        status = api.nvEncLockBitstream(m_session, &lock);
-        if (status != NV_ENC_SUCCESS) {
-            result =
-                std::unexpected{m_library->error("Reading the encoded frame", status, m_session)};
-        } else {
-            const std::span bytes{
-                static_cast<const std::byte*>(lock.bitstreamBufferPtr), lock.bitstreamSizeInBytes
+        outcome = api.nvEncLockBitstream(m_session, &lock);
+        if (outcome != NV_ENC_SUCCESS) {
+            return std::unexpected{
+                m_library->error("Reading the encoded frame", outcome, m_session)
             };
-            result = EncodedFrame{
-                .data = std::vector<std::byte>(bytes.begin(), bytes.end()),
-                .keyframe = lock.pictureType == NV_ENC_PIC_TYPE_IDR,
-            };
-            api.nvEncUnlockBitstream(m_session, m_bitstream);
         }
-    }
+        const std::span bytes{
+            static_cast<const std::byte*>(lock.bitstreamBufferPtr), lock.bitstreamSizeInBytes
+        };
+        EncodedFrame frame{
+            .data = std::vector<std::byte>(bytes.begin(), bytes.end()),
+            .keyframe = lock.pictureType == NV_ENC_PIC_TYPE_IDR,
+        };
+        api.nvEncUnlockBitstream(m_session, m_bitstream);
+        return frame;
+    };
+    Result<EncodedFrame> result = encode_mapped();
     api.nvEncUnmapInputResource(m_session, map.mappedResource);
     return result;
 }

@@ -20,9 +20,7 @@ constexpr auto k_grace = 30min;
 
 [[nodiscard]] crypto::Key key_of(std::byte value) {
     crypto::Key key;
-    for (auto& byte : key.bytes()) {
-        byte = value;
-    }
+    std::ranges::fill(key.bytes(), value);
     return key;
 }
 

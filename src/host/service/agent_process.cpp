@@ -44,7 +44,7 @@ constexpr std::uint64_t k_settled_ms = 10'000;
 } // namespace
 
 Result<AgentProcess> AgentProcess::start(
-    const std::filesystem::path& executable, std::wstring command_line, DWORD session
+    const std::filesystem::path& executable, const std::wstring& command_line, DWORD session
 ) {
     auto token = token_for_session(session);
     if (!token) {
@@ -55,6 +55,7 @@ Result<AgentProcess> AgentProcess::start(
         return std::unexpected{std::move(job.error())};
     }
     std::wstring desktop = LR"(winsta0\default)";
+    std::wstring arguments{command_line}; // Windows may write into the one it is given
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     startup.lpDesktop = desktop.data();
@@ -62,7 +63,7 @@ Result<AgentProcess> AgentProcess::start(
     if (CreateProcessAsUserW(
             token->get(),
             executable.c_str(),
-            command_line.data(),
+            arguments.data(),
             nullptr,
             nullptr,
             FALSE,

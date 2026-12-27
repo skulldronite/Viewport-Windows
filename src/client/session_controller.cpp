@@ -290,10 +290,10 @@ void SessionController::end_session(const std::string& status) {
     m_view.show_status(status);
 }
 
-void SessionController::set_stage(Stage stage) {
-    m_stage = stage;
+void SessionController::set_stage(Stage next) {
+    m_stage = next;
     if (m_view.stage_changed) {
-        m_view.stage_changed(stage);
+        m_view.stage_changed(next);
     }
 }
 

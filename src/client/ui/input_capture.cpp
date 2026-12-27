@@ -4,6 +4,8 @@
 
 #include <windowsx.h>
 
+#include <algorithm>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <utility>
@@ -240,9 +242,9 @@ void InputCapture::release_all() {
             protocol::KeyEvent{.scan_code = scan_code, .extended = extended, .pressed = false}
         );
     }
-    for (const auto button : m_buttons_down) {
-        releases.emplace_back(protocol::MouseButtonEvent{.button = button, .pressed = false});
-    }
+    std::ranges::transform(m_buttons_down, std::back_inserter(releases), [](const auto button) {
+        return protocol::InputEvent{protocol::MouseButtonEvent{.button = button, .pressed = false}};
+    });
     const bool had_buttons = !m_buttons_down.empty();
     m_keys_down.clear();
     m_buttons_down.clear();
