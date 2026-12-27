@@ -32,7 +32,11 @@ HEADER_SUFFIXES = frozenset({".hpp", ".h", ".hh", ".inl"})
 _SUMMARY_LINE = re.compile(r"^\d+ (warning|error)s?( and \d+ (warning|error)s?)? generated\.$")
 # The database holds MSVC flags; clang has no use for some (e.g. /Zc:preprocessor) and would
 # otherwise report each one as an error.
-_EXTRA_ARGUMENTS = ("--extra-arg=-Wno-unused-command-line-argument",)
+# clang also ignores the -std:c++23 that newer MSVC toolsets get, falling back to an old standard.
+_EXTRA_ARGUMENTS = (
+    "--extra-arg=-Wno-unused-command-line-argument",
+    "--extra-arg=/std:c++latest",
+)
 
 
 class TidyError(RuntimeError):
