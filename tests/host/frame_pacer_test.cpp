@@ -56,26 +56,35 @@ TEST(FramePacerTest, NeverFasterThanTheRate) {
     EXPECT_NEAR(frames_in_one_second(flood), 60, 1);
 }
 
-TEST(FramePacerTest, WaitCountsDownToTheNextSlot) {
+TEST(FramePacerTest, WaitCountsDownToAnEarlyStart) {
     FramePacer pacer{k_sixty};
     const Clock::time_point start{};
     EXPECT_TRUE(pacer.ready(start));
     EXPECT_EQ(pacer.wait(start), Clock::duration::zero());
 
     pacer.on_frame(start);
+    pacer.on_frame(start); // the one frame that may run ahead
     EXPECT_FALSE(pacer.ready(start + 5ms));
     const auto left = pacer.wait(start + 5ms);
-    EXPECT_GT(left, 5ms);
-    EXPECT_LT(left, k_sixty - 5ms);
+    EXPECT_EQ(left, k_sixty - 5ms);
     EXPECT_TRUE(pacer.ready(start + 5ms + left));
 }
 
-TEST(FramePacerTest, ALateFrameKeepsTheGrid) {
+TEST(FramePacerTest, TwoImagesCloseTogetherAreBothSent) {
+    FramePacer pacer{k_sixty};
+    const Clock::time_point start{};
+    pacer.on_frame(start);
+    const Clock::time_point pair = start + (3 * k_sixty);
+    ASSERT_TRUE(pacer.ready(pair));
+    pacer.on_frame(pair);
+    EXPECT_TRUE(pacer.ready(pair + 7ms)); // one refresh later at 144 Hz
+}
+TEST(FramePacerTest, ALateFrameDoesNotHoldBackTheNext) {
     FramePacer pacer{k_sixty};
     const Clock::time_point start{};
     pacer.on_frame(start);
     pacer.on_frame(start + k_sixty + 5ms); // 5 ms late for its slot
-    // The next slot is still two intervals after the start, not one after the late frame.
+    // Due two intervals after the start, although the late frame booked a later slot.
     EXPECT_TRUE(pacer.ready(start + (2 * k_sixty)));
 }
 
@@ -86,10 +95,11 @@ TEST(FramePacerTest, AfterAPauseTheGridRestarts) {
     const Clock::time_point resumed = start + 1s; // the desktop did not change for a second
     ASSERT_TRUE(pacer.ready(resumed));
     pacer.on_frame(resumed);
-    // No burst of "missed" slots: the next frame waits a whole interval.
+    ASSERT_TRUE(pacer.ready(resumed));
+    pacer.on_frame(resumed);
+    // No burst of "missed" slots: a third frame waits a whole interval.
     EXPECT_FALSE(pacer.ready(resumed + 10ms));
     EXPECT_TRUE(pacer.ready(resumed + k_sixty));
 }
-
 } // namespace
 } // namespace viewport::host
