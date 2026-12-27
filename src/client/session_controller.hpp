@@ -21,6 +21,7 @@
 
 #include "client/session_mailbox.hpp"
 #include "client/stream_player.hpp"
+#include "client/stream_quality.hpp"
 #include "client/video/video_device.hpp"
 #include "common/error.hpp"
 #include "common/keep_awake.hpp"
@@ -72,6 +73,9 @@ public:
     /// Whether to ask for the PC's sound (from the next connection on).
     void set_audio(bool enabled) noexcept { m_audio_enabled = enabled; }
 
+    /// The picture size and bitrate to ask for (from the next connection on).
+    void set_quality(const StreamQuality& quality) noexcept { m_quality = quality; }
+
     /// Whether the picture may be shown bigger than the PC's screen (applies at once).
     void set_enlarge(bool enabled);
 
@@ -104,6 +108,7 @@ private:
     Stage m_stage = Stage::Idle;
     bool m_keep_awake_enabled = true;
     bool m_audio_enabled = true;
+    StreamQuality m_quality;
     bool m_enlarge_enabled = true;
     bool m_stream_closed = false; ///< The user closed the stream window (UI thread only).
     std::uint64_t m_generation = 0;

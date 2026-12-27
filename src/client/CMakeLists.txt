@@ -90,9 +90,19 @@ add_library(viewport::client_core ALIAS viewport_client_core)
 
 target_sources(
     viewport_client_core
-    PRIVATE reconnector.cpp reconnector.hpp settings.cpp settings.hpp
+    PRIVATE
+        reconnector.cpp
+        reconnector.hpp
+        settings.cpp
+        settings.hpp
+        stream_quality.cpp
+        stream_quality.hpp
 )
-target_link_libraries(viewport_client_core PUBLIC viewport::common PRIVATE ole32 shell32)
+target_link_libraries(
+    viewport_client_core
+    PUBLIC viewport::common viewport::protocol
+    PRIVATE ole32 shell32
+)
 
 add_executable(ViewportClient WIN32)
 
@@ -120,6 +130,8 @@ target_sources(
         ui/input_capture.hpp
         ui/keyboard_hook.cpp
         ui/keyboard_hook.hpp
+        ui/quality_options.cpp
+        ui/quality_options.hpp
         ui/status_banner.cpp
         ui/status_banner.hpp
         ui/stream_window.cpp

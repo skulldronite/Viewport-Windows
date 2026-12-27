@@ -26,6 +26,14 @@ TEST(SettingsTest, RoundTrips) {
     }
 }
 
+TEST(SettingsTest, PictureSizeAndBitrateAreRemembered) {
+    const ClientSettings settings{
+        .quality = {.picture_size = PictureSize::Full, .bitrate_mbps = 50},
+    };
+    EXPECT_EQ(parse_settings(format_settings(settings)), settings);
+    EXPECT_EQ(parse_settings("picture_size=?\nbitrate_mbps=7\n"), ClientSettings{});
+}
+
 TEST(SettingsTest, PicturesStretchUnlessAskedNotTo) {
     EXPECT_FALSE(ClientSettings{}.never_enlarge);
     EXPECT_FALSE(parse_settings("keep_awake=1\naudio=1\n").never_enlarge);

@@ -30,7 +30,7 @@ constexpr int k_max_address_length = 15; // "255.255.255.255"
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 420;
-constexpr int k_height = 358;
+constexpr int k_height = 430;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
 
@@ -177,6 +177,7 @@ void ConnectWindow::create_controls() {
         0,
         WS_EX_CLIENTEDGE
     );
+    m_quality.create(parent, m_settings.quality);
     m_audio = ui::create_control(
         parent,
         L"BUTTON",
@@ -229,6 +230,7 @@ void ConnectWindow::apply_fonts() {
          }) {
         ui::set_font(control, m_body_font.get());
     }
+    m_quality.set_font(m_body_font.get());
 }
 
 // Layout coordinates in DIPs, top to bottom; naming each would add noise without meaning.
@@ -242,11 +244,12 @@ void ConnectWindow::layout() const {
     ui::move(m_address, field_left, scale(68), field_width, scale(28));
     ui::move(m_pin_label, left, scale(112), scale(100), scale(22));
     ui::move(m_pin, field_left, scale(108), field_width, scale(28));
-    ui::move(m_audio, field_left, scale(146), field_width, scale(24));
-    ui::move(m_keep_awake, field_left, scale(174), field_width, scale(24));
-    ui::move(m_never_enlarge, field_left, scale(202), field_width, scale(24));
-    ui::move(m_connect, field_left, scale(240), scale(128), scale(34));
-    ui::move(m_status, left, scale(290), scale(k_width - 48), scale(48));
+    m_quality.layout(left, field_left, field_width, scale(148), dpi());
+    ui::move(m_audio, field_left, scale(218), field_width, scale(24));
+    ui::move(m_keep_awake, field_left, scale(246), field_width, scale(24));
+    ui::move(m_never_enlarge, field_left, scale(274), field_width, scale(24));
+    ui::move(m_connect, field_left, scale(312), scale(128), scale(34));
+    ui::move(m_status, left, scale(362), scale(k_width - 48), scale(48));
 }
 // NOLINTEND(readability-magic-numbers)
 
@@ -272,6 +275,9 @@ void ConnectWindow::on_connect_clicked() {
         SetFocus(m_pin);
         return;
     }
+    m_settings.quality = m_quality.selected();
+    save_settings(m_settings);
+    m_controller->set_quality(m_settings.quality);
     m_controller->connect(
         net::Endpoint{.address = *address, .port = protocol::k_default_port}, *pin
     );
@@ -301,6 +307,7 @@ void ConnectWindow::show_stage(SessionController::Stage stage) {
     const bool in_session = stage == Stage::Connected || stage == Stage::Reconnecting;
     EnableWindow(m_address, idle ? TRUE : FALSE);
     EnableWindow(m_pin, idle ? TRUE : FALSE);
+    m_quality.enable(idle);
     EnableWindow(m_audio, idle ? TRUE : FALSE); // applies when connecting
     EnableWindow(m_connect, stage == Stage::Connecting ? FALSE : TRUE);
     ui::set_text(m_connect, in_session ? "Disconnect" : "Connect");

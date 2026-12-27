@@ -18,6 +18,7 @@
 
 #include "client/session_controller.hpp"
 #include "client/settings.hpp"
+#include "client/ui/quality_options.hpp"
 #include "common/error.hpp"
 #include "ui/window.hpp"
 
@@ -63,6 +64,7 @@ private:
     HWND m_address = nullptr;
     HWND m_pin_label = nullptr;
     HWND m_pin = nullptr;
+    QualityOptions m_quality;
     HWND m_audio = nullptr;
     HWND m_keep_awake = nullptr;
     HWND m_never_enlarge = nullptr;

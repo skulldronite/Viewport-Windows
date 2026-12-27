@@ -46,27 +46,31 @@ constexpr std::uint32_t k_kbps_per_tenth_mbps = 100;
     return codec == protocol::Codec::Hevc ? "H.265" : "H.264";
 }
 
-/// What the client asks for: its own screen size (physical pixels; the process is per-monitor
-/// DPI aware), in a codec its GPU decodes, at the bitrate the host picks for that stream, with
-/// the PC's sound if the user wants it.
+/// What the client asks for: the picture size and bitrate the user chose, in a codec its GPU
+/// decodes, with the PC's sound if the user wants it.
 [[nodiscard]] protocol::StreamRequest
-default_request(const DecoderSupport& decoders, bool audio) noexcept {
-    return protocol::StreamRequest{
+make_request(const DecoderSupport& decoders, const StreamQuality& quality, bool audio) noexcept {
+    protocol::StreamRequest request{
         .preference = protocol::CodecPreference::Automatic,
         .decodes_h264 = decoders.h264,
         .decodes_hevc = decoders.hevc_main,
-        .width = static_cast<std::uint16_t>(GetSystemMetrics(SM_CXSCREEN)),
-        .height = static_cast<std::uint16_t>(GetSystemMetrics(SM_CYSCREEN)),
         .frame_rate = k_default_frame_rate,
-        .bitrate_kbps = protocol::k_automatic_bitrate,
         .audio = audio,
     };
+    // Physical pixels: the process is per-monitor DPI aware.
+    const PixelSize screen{
+        .width = static_cast<std::uint16_t>(GetSystemMetrics(SM_CXSCREEN)),
+        .height = static_cast<std::uint16_t>(GetSystemMetrics(SM_CYSCREEN)),
+    };
+    apply_quality(request, quality, screen);
+    return request;
 }
 
 /// On the worker: finds the decoders, then connects with the PIN.
 [[nodiscard]] SessionResult open_connection(
     const net::Endpoint& host,
     const crypto::Pin& pin,
+    const StreamQuality& quality,
     bool audio,
     const session::ClientSessionEvents& events,
     std::optional<VideoDevice>& device
@@ -84,7 +88,7 @@ default_request(const DecoderSupport& decoders, bool audio) noexcept {
             "This computer's graphics cannot decode H.264 or H.265 video in hardware."
         );
     }
-    const auto request = default_request(created->decoders, audio);
+    const auto request = make_request(created->decoders, quality, audio);
     device = std::move(*created);
     return session::ClientSession::connect(
         host, crypto::Credential::from_pin(pin), request, events
@@ -183,11 +187,12 @@ void SessionController::connect(const net::Endpoint& host, const crypto::Pin& pi
     m_view.show_status(std::format("Connecting to {}...", net::to_string(host.address)));
     start_worker([host,
                   pin,
+                  quality = m_quality,
                   audio = m_audio_enabled,
                   generation,
                   events = m_mailbox.events(generation)](const std::stop_token& /*stop*/) {
         Outcome outcome{.generation = generation, .session = nullptr, .device = std::nullopt};
-        outcome.session = open_connection(host, pin, audio, events, outcome.device);
+        outcome.session = open_connection(host, pin, quality, audio, events, outcome.device);
         return outcome;
     });
 }
@@ -350,7 +355,7 @@ void SessionController::begin_reconnect() {
     start_worker([plan,
                   host,
                   key = std::move(key),
-                  request = default_request(m_device.decoders, m_audio_enabled),
+                  request = make_request(m_device.decoders, m_quality, m_audio_enabled),
                   generation,
                   events = m_mailbox.events(generation)](const std::stop_token& stop) {
         return Outcome{

@@ -92,6 +92,7 @@ viewport_add_test(
         client/media_receiver_test.cpp
         client/reconnector_test.cpp
         client/settings_test.cpp
+        client/stream_quality_test.cpp
         client/stream_statistics_test.cpp
         client/video_decoder_test.cpp
     # The host's encoder produces real video for the decoder tests.

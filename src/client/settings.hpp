@@ -8,6 +8,8 @@
 #include <string>
 #include <string_view>
 
+#include "client/stream_quality.hpp"
+
 namespace viewport::client {
 
 struct ClientSettings {
@@ -17,6 +19,8 @@ struct ClientSettings {
     bool audio = true;
     /// Show a PC screen smaller than the window pixel for pixel instead of stretched.
     bool never_enlarge = false;
+    /// Picture size and bitrate to ask the PC for.
+    StreamQuality quality;
 
     bool operator==(const ClientSettings&) const = default;
 };

@@ -26,6 +26,8 @@ namespace {
 constexpr std::string_view k_keep_awake = "keep_awake";
 constexpr std::string_view k_audio = "audio";
 constexpr std::string_view k_never_enlarge = "never_enlarge";
+constexpr std::string_view k_picture_size = "picture_size";
+constexpr std::string_view k_bitrate = "bitrate_mbps";
 /// A settings file is a few lines; anything far larger is not ours.
 constexpr std::uintmax_t k_max_file_size = std::uintmax_t{64} * 1024;
 
@@ -80,6 +82,12 @@ ClientSettings parse_settings(std::string_view text) {
             settings.audio = parse_flag(value).value_or(settings.audio);
         } else if (name == k_never_enlarge) {
             settings.never_enlarge = parse_flag(value).value_or(settings.never_enlarge);
+        } else if (name == k_picture_size) {
+            settings.quality.picture_size =
+                parse_picture_size(value).value_or(settings.quality.picture_size);
+        } else if (name == k_bitrate) {
+            settings.quality.bitrate_mbps =
+                parse_bitrate_mbps(value).value_or(settings.quality.bitrate_mbps);
         }
     }
     return settings;
@@ -87,13 +95,17 @@ ClientSettings parse_settings(std::string_view text) {
 
 std::string format_settings(const ClientSettings& settings) {
     return std::format(
-        "{}={}\n{}={}\n{}={}\n",
+        "{}={}\n{}={}\n{}={}\n{}={}\n{}={}\n",
         k_keep_awake,
         settings.keep_awake ? 1 : 0,
         k_audio,
         settings.audio ? 1 : 0,
         k_never_enlarge,
-        settings.never_enlarge ? 1 : 0
+        settings.never_enlarge ? 1 : 0,
+        k_picture_size,
+        picture_size_name(settings.quality.picture_size),
+        k_bitrate,
+        settings.quality.bitrate_mbps
     );
 }
 
