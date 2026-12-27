@@ -1,7 +1,8 @@
 // The wire form of StreamRequest and StreamStarted, the two messages that set up a stream.
 //
 // StreamRequest: u8 codec preference, u8 decoder bits (H.264, HEVC), u16 width, u16 height,
-// u8 frame rate, u32 bitrate in kbps (0 = automatic), u8 audio flag.
+// u8 frame rate, u32 bitrate in kbps (0 = automatic), u8 audio flag, u16 display zoom in percent
+// (0 = leave the PC's screen alone).
 // StreamStarted: u8 codec, u16 width, u16 height, u8 frame rate, u32 bitrate, u8 audio flag.
 // Reading validates every field, so a decoded message is always usable.
 

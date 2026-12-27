@@ -112,6 +112,7 @@ viewport_add_test(
         host/audio_bursts_test.cpp
         host/audio_capture_test.cpp
         host/desktop_capture_test.cpp
+        host/display_match_test.cpp
         host/encoder_choice_test.cpp
         host/firewall_test.cpp
         host/frame_bridge_test.cpp
@@ -129,6 +130,7 @@ viewport_add_test(
         host/stream_config_test.cpp
     LIBRARIES
         viewport::host_broker
+        viewport::host_display
         viewport::host_engine
         viewport::host_agent
         viewport::host_service

@@ -33,6 +33,7 @@ namespace {
         .frame_rate = 60,
         .bitrate_kbps = 30'000,
         .audio = true,
+        .display_scale_percent = 125,
     };
 }
 
@@ -107,13 +108,15 @@ TEST(ControlMessagesTest, StreamRequestWireLayoutIsStable) {
         0x00,
         0x00, // 30000 kbps
         0x01, // audio
+        0x7D,
+        0x00, // zoom 125 %
     });
     EXPECT_EQ(encoded, expected);
 }
 
 TEST(ControlMessagesTest, AudioFlagMustBeZeroOrOne) {
     auto request = encode_control_message(valid_request());
-    request.back() = std::byte{2};
+    request.at(request.size() - 3) = std::byte{2}; // the audio byte, before the u16 zoom
     expect_rejected(request);
 
     auto started = encode_control_message(valid_started());
@@ -258,6 +261,17 @@ TEST(ControlMessagesTest, RejectsOddStreamStartedDimensions) {
     auto odd = valid_started();
     odd.width = 1919;
     expect_rejected(odd);
+}
+
+TEST(ControlMessagesTest, ZoomIsZeroOrWithinRange) {
+    auto request = valid_request();
+    request.display_scale_percent = 0; // leave the PC's screen alone
+    EXPECT_TRUE(decode_control_message(encode_control_message(request)).has_value());
+
+    request.display_scale_percent = k_min_display_scale - 1;
+    expect_rejected(request);
+    request.display_scale_percent = k_max_display_scale + 1;
+    expect_rejected(request);
 }
 
 TEST(ControlMessagesTest, AcceptsBoundaryValues) {

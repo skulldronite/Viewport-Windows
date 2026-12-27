@@ -10,7 +10,7 @@
 namespace viewport::protocol {
 
 /// Host and client must report exactly the same version to talk to each other.
-inline constexpr std::uint16_t k_protocol_version = 8;
+inline constexpr std::uint16_t k_protocol_version = 9;
 
 /// The bytes 'V' 'P' 'R' 'T' read as a little-endian u32; opens every handshake.
 inline constexpr std::uint32_t k_magic = 0x5452'5056;
@@ -34,6 +34,9 @@ inline constexpr std::uint32_t k_min_bitrate_kbps = 500;
 inline constexpr std::uint32_t k_max_bitrate_kbps = 200'000;
 /// StreamRequest bitrate meaning "let the host choose one for this resolution and codec".
 inline constexpr std::uint32_t k_automatic_bitrate = 0;
+// Display zoom a client may ask for, in percent.
+inline constexpr std::uint16_t k_min_display_scale = 100;
+inline constexpr std::uint16_t k_max_display_scale = 500;
 
 // Audio (the PC's sound): Opus, always this format. A frame is 10 ms of sound.
 inline constexpr std::uint32_t k_audio_sample_rate = 48'000;

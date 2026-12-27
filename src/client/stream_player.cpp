@@ -206,6 +206,12 @@ void StreamPlayer::set_enlarge(bool enabled) {
     }
 }
 
+void StreamPlayer::enter_full_screen() {
+    if (!m_window->full_screen()) {
+        m_window->toggle_full_screen();
+    }
+}
+
 void StreamPlayer::show_reconnecting(std::chrono::steady_clock::time_point deadline) {
     m_window->show_reconnecting(deadline);
 }

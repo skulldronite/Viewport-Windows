@@ -74,12 +74,21 @@ std::optional<std::uint32_t> parse_bitrate_mbps(std::string_view text) noexcept 
 }
 
 void apply_quality(
-    protocol::StreamRequest& request, const StreamQuality& quality, PixelSize screen
+    protocol::StreamRequest& request,
+    const StreamQuality& quality,
+    PixelSize screen,
+    std::uint16_t scale_percent
 ) noexcept {
     constexpr std::uint32_t k_kbps_per_mbps = 1000;
-    const PixelSize box = box_for(quality.picture_size, screen);
+    const PixelSize box = quality.match_display ? screen : box_for(quality.picture_size, screen);
     request.width = box.width;
     request.height = box.height;
+    request.display_scale_percent =
+        quality.match_display
+            ? std::clamp(
+                  scale_percent, protocol::k_min_display_scale, protocol::k_max_display_scale
+              )
+            : std::uint16_t{0};
     request.bitrate_kbps = quality.bitrate_mbps == 0 ? protocol::k_automatic_bitrate
                                                      : quality.bitrate_mbps * k_kbps_per_mbps;
 }

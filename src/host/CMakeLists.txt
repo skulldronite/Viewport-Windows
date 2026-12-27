@@ -19,6 +19,22 @@ target_link_libraries(
     PRIVATE ole32 oleaut32
 )
 
+# Giving the screen the client's resolution and zoom for a session.
+add_library(viewport_host_display STATIC)
+add_library(viewport::host_display ALIAS viewport_host_display)
+
+target_sources(
+    viewport_host_display
+    PRIVATE
+        display/display_matcher.cpp
+        display/display_matcher.hpp
+        display/display_mode.cpp
+        display/display_mode.hpp
+        display/display_scale.cpp
+        display/display_scale.hpp
+)
+target_link_libraries(viewport_host_display PUBLIC viewport::common user32 PRIVATE ole32 shell32)
+
 # Following the desktop that receives input (UAC prompts, lock screen).
 add_library(viewport_host_system STATIC)
 add_library(viewport::host_system ALIAS viewport_host_system)
@@ -233,6 +249,7 @@ target_link_libraries(
     PRIVATE
         viewport::options
         viewport::host_broker
+        viewport::host_display
         viewport::host_engine
         viewport::host_agent
         viewport::host_service

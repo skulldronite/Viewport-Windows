@@ -10,6 +10,7 @@
 #include <optional>
 #include <string_view>
 
+#include "protocol/constants.hpp"
 #include "protocol/control_messages.hpp"
 
 namespace viewport::client {
@@ -27,6 +28,8 @@ inline constexpr std::array<std::uint32_t, 6> k_bitrate_choices_mbps{0, 10, 20, 
 struct StreamQuality {
     PictureSize picture_size = PictureSize::MatchScreen;
     std::uint32_t bitrate_mbps = 0; ///< One of k_bitrate_choices_mbps.
+    /// Ask the PC to take on this computer's resolution and zoom; overrides picture_size.
+    bool match_display = false;
 
     bool operator==(const StreamQuality&) const = default;
 };
@@ -43,9 +46,13 @@ struct PixelSize {
 /// `text` as one of the offered bitrates.
 [[nodiscard]] std::optional<std::uint32_t> parse_bitrate_mbps(std::string_view text) noexcept;
 
-/// Sets the request's size and bitrate from the user's choice. `screen` is this computer's.
+/// Sets the request's size, bitrate and screen matching from the user's choice. `screen` and
+/// `scale_percent` (its zoom) are this computer's.
 void apply_quality(
-    protocol::StreamRequest& request, const StreamQuality& quality, PixelSize screen
+    protocol::StreamRequest& request,
+    const StreamQuality& quality,
+    PixelSize screen,
+    std::uint16_t scale_percent = protocol::k_min_display_scale
 ) noexcept;
 
 } // namespace viewport::client

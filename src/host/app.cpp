@@ -24,6 +24,7 @@
 #include "host/broker/host_media.hpp"
 #include "host/broker/stream_config.hpp"
 #include "host/desktop.hpp"
+#include "host/display/display_matcher.hpp"
 #include "host/ui/host_window.hpp"
 #include "host/video/pointer_shape.hpp"
 #include "net/endpoint.hpp"
@@ -69,6 +70,24 @@ void start_logging() {
         .width = static_cast<std::uint16_t>(GetSystemMetrics(SM_CXSCREEN)),
         .height = static_cast<std::uint16_t>(GetSystemMetrics(SM_CYSCREEN)),
     };
+}
+
+/// Gives the screen the client's size and zoom if it asked for that, else puts the screen back.
+void match_display(
+    std::optional<DisplayMatcher>& matcher, HostWindow& view, const protocol::StreamRequest& request
+) {
+    if (!matcher) {
+        return;
+    }
+    if (request.display_scale_percent == 0) {
+        matcher->restore();
+        return;
+    }
+    if (auto applied = matcher->apply(request.width, request.height, request.display_scale_percent);
+        !applied) {
+        log::warning("screen not matched: {}", applied.error().describe());
+        view.show_event("The screen was not changed: " + applied.error().message());
+    }
 }
 
 /// Tells the client how the host's mouse pointer looks now.
@@ -240,7 +259,14 @@ int run_broker(int show_command, bool helper_requested) {
     }
     HostMedia& media = **started_media;
 
-    const SourceSize source = primary_display_size();
+    // Declared before the server, whose callbacks use it; it restores the screen on the way out.
+    std::optional<DisplayMatcher> matcher;
+    if (auto note = default_restore_note()) {
+        matcher.emplace(std::move(*note));
+    } else {
+        log::warning("screen matching unavailable: {}", note.error().describe());
+    }
+
     session::HostServerEvents events{
         .pin_changed = [&view](const crypto::Pin& pin) { view.show_pin(pin); },
         .client_connected =
@@ -249,8 +275,11 @@ int run_broker(int show_command, bool helper_requested) {
                 view.show_connected(client);
             },
         .client_disconnected =
-            [&view, &media](const std::string& reason) {
+            [&view, &media, &matcher](const std::string& reason) {
                 media.end_session(); // no further input from this session after this
+                if (matcher) {
+                    matcher->restore();
+                }
                 view.show_disconnected(reason);
             },
         .client_lost =
@@ -265,8 +294,10 @@ int run_broker(int show_command, bool helper_requested) {
                 );
             },
         .configure_stream =
-            [source, &view, &media](const protocol::StreamRequest& request) {
-                auto stream = start_video(media, view, request, source);
+            [&view, &media, &matcher](const protocol::StreamRequest& request) {
+                match_display(matcher, view, request);
+                // Read now: the line above may just have changed it.
+                auto stream = start_video(media, view, request, primary_display_size());
                 stream.audio = configure_audio(media, view, request.audio);
                 return stream;
             },

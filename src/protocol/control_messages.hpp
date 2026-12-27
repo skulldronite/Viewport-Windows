@@ -61,6 +61,8 @@ struct StreamRequest {
     std::uint8_t frame_rate = 0;
     std::uint32_t bitrate_kbps = 0; ///< k_automatic_bitrate, or a fixed choice in range.
     bool audio = false;             ///< Also send the PC's sound (see protocol/audio_packet.hpp).
+    /// Not 0: give the PC's screen the size above and this zoom for the session.
+    std::uint16_t display_scale_percent = 0;
 
     bool operator==(const StreamRequest&) const = default;
 };

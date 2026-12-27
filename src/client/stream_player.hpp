@@ -65,6 +65,9 @@ public:
     /// picture stays on screen.
     void detach();
 
+    /// Fills the screen, as Ctrl+Alt+Enter does.
+    void enter_full_screen();
+
     /// Shows or hides the "reconnecting" banner over the picture.
     void show_reconnecting(std::chrono::steady_clock::time_point deadline);
     void hide_reconnecting();

@@ -112,6 +112,8 @@ target_sources(
         app.cpp
         app.hpp
         main.cpp
+        session_connect.cpp
+        session_connect.hpp
         session_controller.cpp
         session_controller.hpp
         session_mailbox.cpp

@@ -33,6 +33,10 @@ constexpr std::uint8_t k_known_decoder_bits = k_decodes_h264_bit | k_decodes_hev
     return value >= k_min_bitrate_kbps && value <= k_max_bitrate_kbps;
 }
 
+[[nodiscard]] constexpr bool valid_display_scale(std::uint16_t percent) noexcept {
+    return percent == 0 || (percent >= k_min_display_scale && percent <= k_max_display_scale);
+}
+
 [[nodiscard]] constexpr bool supports(const StreamRequest& request, CodecPreference preference) {
     switch (preference) {
         case CodecPreference::Automatic:
@@ -96,6 +100,7 @@ void write_stream_request(ByteWriter& writer, const StreamRequest& message) {
     writer.write(message.frame_rate);
     writer.write(message.bitrate_kbps);
     writer.write_bool(message.audio);
+    writer.write(message.display_scale_percent);
 }
 
 void write_stream_started(ByteWriter& writer, const StreamStarted& message) {
@@ -128,7 +133,9 @@ std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
     const auto frame_rate = reader.read<std::uint8_t>();
     const auto bitrate = reader.read<std::uint32_t>();
     const auto audio = reader.read_bool();
-    if (!preference || !decoders || !width || !height || !frame_rate || !bitrate || !audio) {
+    const auto scale = reader.read<std::uint16_t>();
+    if (!preference || !decoders || !width || !height || !frame_rate || !bitrate || !audio
+        || !scale) {
         return std::nullopt;
     }
     const bool only_known_bits = (*decoders | k_known_decoder_bits) == k_known_decoder_bits;
@@ -145,9 +152,11 @@ std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
         .frame_rate = *frame_rate,
         .bitrate_kbps = *bitrate,
         .audio = *audio,
+        .display_scale_percent = *scale,
     };
     const bool valid =
         valid_dimension(request.width) && valid_dimension(request.height)
+        && valid_display_scale(request.display_scale_percent)
         && valid_frame_rate(request.frame_rate)
         && (request.bitrate_kbps == k_automatic_bitrate || valid_bitrate(request.bitrate_kbps))
         && supports(request, request.preference);

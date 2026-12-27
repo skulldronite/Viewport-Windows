@@ -1,9 +1,6 @@
 #include "client/session_controller.hpp"
 
-#include <windows.h>
-
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <format>
 #include <functional>
@@ -17,16 +14,15 @@
 #include <utility>
 
 #include "client/reconnector.hpp"
+#include "client/session_connect.hpp"
 #include "client/session_mailbox.hpp"
 #include "client/stream_player.hpp"
 #include "client/video/video_device.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
-#include "crypto/credential.hpp"
 #include "crypto/pin.hpp"
 #include "crypto/secure_channel.hpp"
 #include "net/endpoint.hpp"
-#include "protocol/constants.hpp"
 #include "protocol/control_messages.hpp"
 #include "session/client_session.hpp"
 #include "session/resume_slot.hpp"
@@ -36,101 +32,11 @@ namespace viewport::client {
 namespace {
 
 using Clock = std::chrono::steady_clock;
-using SessionResult = Result<std::unique_ptr<session::ClientSession>>;
-
-constexpr std::uint8_t k_default_frame_rate = 60;
 constexpr std::uint32_t k_kbps_per_mbps = 1000;
 constexpr std::uint32_t k_kbps_per_tenth_mbps = 100;
 
 [[nodiscard]] std::string_view codec_name(protocol::Codec codec) noexcept {
     return codec == protocol::Codec::Hevc ? "H.265" : "H.264";
-}
-
-/// What the client asks for: the picture size and bitrate the user chose, in a codec its GPU
-/// decodes, with the PC's sound if the user wants it.
-[[nodiscard]] protocol::StreamRequest
-make_request(const DecoderSupport& decoders, const StreamQuality& quality, bool audio) noexcept {
-    protocol::StreamRequest request{
-        .preference = protocol::CodecPreference::Automatic,
-        .decodes_h264 = decoders.h264,
-        .decodes_hevc = decoders.hevc_main,
-        .frame_rate = k_default_frame_rate,
-        .audio = audio,
-    };
-    // Physical pixels: the process is per-monitor DPI aware.
-    const PixelSize screen{
-        .width = static_cast<std::uint16_t>(GetSystemMetrics(SM_CXSCREEN)),
-        .height = static_cast<std::uint16_t>(GetSystemMetrics(SM_CYSCREEN)),
-    };
-    apply_quality(request, quality, screen);
-    return request;
-}
-
-/// On the worker: finds the decoders, then connects with the PIN.
-[[nodiscard]] SessionResult open_connection(
-    const net::Endpoint& host,
-    const crypto::Pin& pin,
-    const StreamQuality& quality,
-    bool audio,
-    const session::ClientSessionEvents& events,
-    std::optional<VideoDevice>& device
-) {
-    auto created = create_video_device();
-    if (!created) {
-        log::error("no video device: {}", created.error().describe());
-        return make_unexpected(
-            ErrorKind::Unsupported, "This computer's graphics cannot show the video stream."
-        );
-    }
-    if (!created->decoders.h264 && !created->decoders.hevc_main) {
-        return make_unexpected(
-            ErrorKind::Unsupported,
-            "This computer's graphics cannot decode H.264 or H.265 video in hardware."
-        );
-    }
-    const auto request = make_request(created->decoders, quality, audio);
-    device = std::move(*created);
-    return session::ClientSession::connect(
-        host, crypto::Credential::from_pin(pin), request, events
-    );
-}
-
-/// On the worker: tries the lost session again, as `plan` says, until it is back, the host
-/// refuses, time runs out or `stop` is requested.
-[[nodiscard]] SessionResult resume_session(
-    Reconnector plan,
-    const net::Endpoint& host,
-    const crypto::Key& key,
-    const protocol::StreamRequest& request,
-    const session::ClientSessionEvents& events,
-    const std::stop_token& stop
-) {
-    std::mutex mutex;
-    std::condition_variable_any sleeper;
-    for (int attempt = 1;; ++attempt) {
-        {
-            std::unique_lock lock{mutex};
-            sleeper.wait_until(lock, stop, plan.next_attempt(), [] { return false; });
-        }
-        if (stop.stop_requested()) {
-            return make_unexpected(ErrorKind::Closed, "Reconnecting was cancelled.");
-        }
-        const auto started = Clock::now();
-        if (started >= plan.deadline()) {
-            return make_unexpected(ErrorKind::Refused, "The PC stopped waiting for this laptop.");
-        }
-        auto session = session::ClientSession::connect(
-            host, crypto::Credential::from_resume_key(key), request, events
-        );
-        if (session) {
-            log::info("reconnected after {} attempt(s)", attempt);
-            return session;
-        }
-        log::info("reconnect attempt {} failed: {}", attempt, session.error().describe());
-        if (!plan.on_failure(session.error(), started, Clock::now())) {
-            return std::unexpected{session.error()};
-        }
-    }
 }
 
 } // namespace
@@ -317,6 +223,9 @@ void SessionController::start_stream(const protocol::StreamStarted& stream) {
     }
     m_player->set_cursor_visible(m_cursor_visible);
     attach_stream(stream);
+    if (m_quality.match_display && m_player) {
+        m_player->enter_full_screen(); // the PC now draws for exactly this screen
+    }
     update_keep_awake();
     m_view.show_connect_window(false);
 }

@@ -39,6 +39,17 @@ TEST(StreamQualityTest, FixedSizesAndBitratesAreAskedFor) {
     EXPECT_EQ(requested({.picture_size = PictureSize::Up1080p}).height, 1080);
 }
 
+TEST(StreamQualityTest, MatchingTheScreenSendsItsSizeAndZoom) {
+    protocol::StreamRequest request;
+    apply_quality(
+        request, {.picture_size = PictureSize::Up720p, .match_display = true}, k_screen, 125
+    );
+    EXPECT_EQ(request.width, 1600);
+    EXPECT_EQ(request.height, 900);
+    EXPECT_EQ(request.display_scale_percent, 125);
+    EXPECT_EQ(requested({}).display_scale_percent, 0); // not asked: the PC's screen stays
+}
+
 TEST(StreamQualityTest, SizeNamesRoundTrip) {
     for (const auto size :
          {PictureSize::MatchScreen, PictureSize::Full, PictureSize::Up1080p, PictureSize::Up720p}) {
