@@ -55,6 +55,8 @@ private:
     /// Sends these; `listed` says that they leave the list once saved.
     void send(const std::vector<std::filesystem::path>& paths, bool listed);
     void cancel();
+    /// The title bar's X: asks first if something would stop or stay unsent.
+    void close();
     /// Takes up the list and the sendings the host window kept.
     void restore(const Restore& kept);
     /// Has the host window keep the list as it is now.

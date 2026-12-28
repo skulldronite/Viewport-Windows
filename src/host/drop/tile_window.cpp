@@ -12,8 +12,10 @@
 #include <vector>
 
 #include "common/error.hpp"
+#include "host/drop/close_prompt.hpp"
 #include "host/drop/pick_items.hpp"
 #include "host/drop/tile_messages.hpp"
+#include "ui/confirm.hpp"
 #include "ui/controls.hpp"
 #include "ui/theme.hpp"
 #include "ui/window.hpp"
@@ -173,6 +175,16 @@ void TileWindow::bring_forward() noexcept {
     SetForegroundWindow(handle());
 }
 
+void TileWindow::close() {
+    const auto question =
+        tile_close_prompt(m_sendings.active(), m_sendings.unsent(m_items.paths()));
+    if (question && !ui::confirm(handle(), L"Send To PC", *question)) {
+        return;
+    }
+    cancel();
+    DestroyWindow(handle());
+}
+
 void TileWindow::send_list() {
     if (!m_sendings.from_list() && !m_items.items().empty()) {
         send(m_items.paths(), true);
@@ -274,6 +286,9 @@ std::optional<LRESULT> TileWindow::on_message(UINT message, WPARAM wparam, LPARA
             return 0;
         case WM_PAINT:
             paint();
+            return 0;
+        case WM_CLOSE:
+            close();
             return 0;
         case WM_DESTROY:
             PostQuitMessage(0);

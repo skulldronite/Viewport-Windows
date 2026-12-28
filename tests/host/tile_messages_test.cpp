@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "host/drop/close_prompt.hpp"
 #include "host/drop/host_messages.hpp"
 #include "host/drop/outbox.hpp"
 #include "host/drop/tile_messages.hpp"
@@ -129,6 +130,49 @@ TEST(OutboxTest, KeepsWhatWasNotSaved) {
 
     EXPECT_EQ(outbox.unsent(), 1U);
     EXPECT_EQ(outbox.state().list, Paths{LR"(C:\a)"});
+}
+
+TEST(ClosePromptTest, AsksOnlyWhenSomethingWouldBeLeft) {
+    EXPECT_FALSE(tile_close_prompt(false, 0).has_value());
+}
+
+TEST(ClosePromptTest, CountsWhatHasNotBeenSent) {
+    const auto three = tile_close_prompt(false, 3);
+    const auto one = tile_close_prompt(false, 1);
+
+    ASSERT_TRUE(three.has_value() && one.has_value());
+    EXPECT_EQ(three->headline, L"3 items have not been sent.");
+    EXPECT_EQ(
+        three->body,
+        L"They will stay in the list for when you open this window again. The list is cleared "
+        L"when Viewport Host closes."
+    );
+    EXPECT_EQ(three->keep, L"Keep open");
+    EXPECT_EQ(three->close, L"Close");
+    EXPECT_EQ(one->headline, L"1 item has not been sent.");
+    EXPECT_TRUE(one->body.starts_with(L"It will stay in the list"));
+}
+
+TEST(ClosePromptTest, SaysThatASendingStops) {
+    const auto alone = tile_close_prompt(true, 0);
+    const auto more = tile_close_prompt(true, 3);
+    const auto one_more = tile_close_prompt(true, 1);
+
+    ASSERT_TRUE(alone.has_value() && more.has_value() && one_more.has_value());
+    EXPECT_EQ(alone->headline, L"A transfer is in progress.");
+    EXPECT_EQ(
+        alone->body,
+        L"Closing this window will stop it. Unfinished items will not reach the other PC."
+    );
+    EXPECT_EQ(alone->keep, L"Keep sending");
+    EXPECT_EQ(alone->close, L"Close and stop");
+    EXPECT_EQ(
+        more->body, alone->body + L"\n\n3 other items have not been sent and will stay in the list."
+    );
+    EXPECT_EQ(
+        one_more->body,
+        alone->body + L"\n\n1 other item has not been sent and will stay in the list."
+    );
 }
 
 } // namespace

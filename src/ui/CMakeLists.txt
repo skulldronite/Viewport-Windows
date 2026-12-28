@@ -6,6 +6,8 @@ target_sources(
     PRIVATE
         controls.cpp
         controls.hpp
+        confirm.cpp
+        confirm.hpp
         info_button.cpp
         info_button.hpp
         modal.cpp

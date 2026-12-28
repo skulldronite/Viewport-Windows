@@ -268,6 +268,8 @@ target_sources(
     viewport_host_drop
     PRIVATE
         drop/app_identity.hpp
+        drop/close_prompt.cpp
+        drop/close_prompt.hpp
         drop/drop_destination.cpp
         drop/drop_destination.hpp
         drop/drop_tile.cpp
@@ -296,7 +298,7 @@ target_sources(
 )
 target_link_libraries(
     viewport_host_drop
-    PUBLIC viewport::common viewport::protocol
+    PUBLIC viewport::common viewport::protocol viewport::ui
     PRIVATE viewport::host_ipc advapi32 ole32 oleaut32 shell32 shlwapi user32 uuid
 )
 
