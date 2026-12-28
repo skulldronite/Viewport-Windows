@@ -56,7 +56,7 @@ private:
     struct Status {
         std::string pin;
         bool connected = false;
-        std::string headline = "Waiting for the laptop to connect";
+        std::string headline = "Waiting for the other PC to connect";
         std::string event;
     };
 

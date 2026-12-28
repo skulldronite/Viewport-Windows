@@ -48,7 +48,7 @@ probe_and_pick(const GpuDevice& gpu, const CodecPicker& pick, std::string& refus
         refusals += std::format(
             " {}: {}.",
             gpu.adapter_name,
-            probe.notes.empty() ? std::string{"no codec the laptop can play"} : probe.notes
+            probe.notes.empty() ? std::string{"no codec the connecting PC can play"} : probe.notes
         );
     }
     return codec;
@@ -124,7 +124,7 @@ Result<EncoderRoute> find_route(const GpuDevice& capture, const CodecPicker& pic
     }
     return make_unexpected(
         ErrorKind::Unsupported,
-        "No graphics chip in this PC can encode video the laptop can play." + refusals
+        "No graphics chip in the host PC can encode video the connecting PC can play." + refusals
     );
 }
 

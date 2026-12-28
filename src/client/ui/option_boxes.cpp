@@ -37,7 +37,7 @@ constexpr std::array k_boxes{
         .only_when_idle = true,
     },
     Box{
-        .text = "Play the PC's sound on this laptop",
+        .text = "Play the PC's sound on this PC",
         .value = [](ClientSettings& s) noexcept -> bool& { return s.audio; },
         .only_when_idle = true,
     },
@@ -47,7 +47,7 @@ constexpr std::array k_boxes{
         .only_when_idle = true,
     },
     Box{
-        .text = "Keep this laptop awake while streaming",
+        .text = "Keep this PC awake while streaming",
         .value = [](ClientSettings& s) noexcept -> bool& { return s.keep_awake; },
         .only_when_idle = false,
     },

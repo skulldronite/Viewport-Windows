@@ -108,7 +108,7 @@ void HostWindow::show_connected(const net::Endpoint& client) {
 void HostWindow::show_disconnected(const std::string& reason) {
     update_status([&reason](Status& status) {
         status.connected = false;
-        status.headline = "Waiting for the laptop to connect";
+        status.headline = "Waiting for the other PC to connect";
         status.event = reason;
     });
 }
@@ -118,7 +118,7 @@ void HostWindow::show_waiting(const net::Endpoint& client) {
         status.connected = true; // "Disconnect" stops the waiting
         status.headline =
             std::format("Waiting for {} to reconnect", net::to_string(client.address));
-        status.event = "The connection was lost. The laptop can come back within 30 minutes.";
+        status.event = "The connection was lost. The other PC can come back within 30 minutes.";
     });
 }
 
@@ -205,7 +205,7 @@ void HostWindow::create_controls() {
     m_pin_label = ui::create_control(parent, L"STATIC", "PIN", SS_LEFT, 0);
     m_pin = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX, 0);
     m_address_label =
-        ui::create_control(parent, L"STATIC", "On the laptop, connect to:", SS_LEFT, 0);
+        ui::create_control(parent, L"STATIC", "On the other PC, connect to:", SS_LEFT, 0);
     m_address_list = ui::create_control(parent, L"STATIC", m_addresses, SS_LEFT | SS_NOPREFIX, 0);
     m_new_pin_button =
         ui::create_control(parent, L"BUTTON", "New PIN", BS_PUSHBUTTON | WS_TABSTOP, k_new_pin_id);

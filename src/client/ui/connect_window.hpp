@@ -1,4 +1,4 @@
-// The client's connect window: the host's address, the PIN, the "keep this laptop awake"
+// The client's connect window: the host's address, the PIN, the "keep this PC awake"
 // option, Connect/Disconnect and a status line.
 //
 // The session itself (connecting, the stream, reconnecting) is the SessionController's job; this

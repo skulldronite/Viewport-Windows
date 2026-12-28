@@ -70,7 +70,7 @@ public:
         m_label = CreateWindowExW(
             0,
             L"STATIC",
-            L"Drop files or folders here to copy them to the laptop's Downloads folder.",
+            L"Drop files or folders here to copy them to the other PC's Downloads folder.",
             WS_CHILD | WS_VISIBLE | SS_CENTER,
             0,
             0,

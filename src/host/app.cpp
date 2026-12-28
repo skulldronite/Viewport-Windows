@@ -166,7 +166,7 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
 void show_tile(drop::DropTile& tile, HostWindow& view, bool own_icon) {
     if (auto shown = tile.show(own_icon); !shown) {
         log::warning("no drop tile: {}", shown.error().describe());
-        view.show_event("Files cannot be dragged to the laptop: " + shown.error().message());
+        view.show_event("Files cannot be dragged to the other PC: " + shown.error().message());
     }
 }
 
@@ -211,7 +211,7 @@ int run_broker(int show_command, bool helper_requested) {
             nullptr,
             k_title,
             std::format(
-                "Windows Firewall could not be configured, so the laptop may not be able to "
+                "Windows Firewall could not be configured, so the other PC may not be able to "
                 "connect.\n\n{}",
                 rule.error().describe()
             )
@@ -264,7 +264,7 @@ int run_broker(int show_command, bool helper_requested) {
             k_title,
             std::format(
                 "Windows that run as administrator, sign-in prompts and the lock screen cannot "
-                "be controlled from the laptop this time.\n\n{}",
+                "be controlled from the other PC this time.\n\n{}",
                 desktop.warning()
             )
         );

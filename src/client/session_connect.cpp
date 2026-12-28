@@ -94,7 +94,7 @@ SessionResult resume_session(
         }
         const auto started = Clock::now();
         if (started >= plan.deadline()) {
-            return make_unexpected(ErrorKind::Refused, "The PC stopped waiting for this laptop.");
+            return make_unexpected(ErrorKind::Refused, "The host PC stopped waiting for this PC.");
         }
         auto session = session::ClientSession::connect(
             host, crypto::Credential::from_resume_key(key), request, events

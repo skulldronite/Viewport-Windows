@@ -162,7 +162,8 @@ TEST(ControlMessagesTest, TheComputersNameTravelsWithTheStream) {
 
 TEST(ControlMessagesTest, VideoProblemTravelsWithTheStream) {
     StreamStarted failed = valid_started();
-    failed.video_problem = "No graphics chip in this PC can encode video the laptop can play.";
+    failed.video_problem =
+        "No graphics chip in the host PC can encode video the connecting PC can play.";
     const auto decoded = decode_control_message(encode_control_message(failed));
     ASSERT_TRUE(decoded.has_value()) << decoded.error().describe();
     EXPECT_EQ(std::get<StreamStarted>(*decoded), failed);
