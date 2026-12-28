@@ -286,7 +286,15 @@ target_link_libraries(
 # Runs as the ordinary user: Windows lets nothing be dragged onto the elevated host window.
 add_executable(ViewportDropTile WIN32)
 
-target_sources(ViewportDropTile PRIVATE drop/tile_main.cpp)
+target_sources(
+    ViewportDropTile
+    PRIVATE
+        drop/pick_items.cpp
+        drop/pick_items.hpp
+        drop/tile_main.cpp
+        drop/tile_window.cpp
+        drop/tile_window.hpp
+)
 target_link_libraries(
     ViewportDropTile
     PRIVATE
@@ -296,7 +304,9 @@ target_link_libraries(
         viewport::ui
         gdi32
         ole32
+        shell32
         user32
+        uuid
 )
 viewport_add_manifest(ViewportDropTile DESCRIPTION "Viewport drop tile" LEVEL asInvoker)
 # The second icon is for the tile's own taskbar button.
