@@ -5,6 +5,7 @@
 #include <wil/resource.h>
 
 #include <array>
+#include <cstddef>
 #include <exception>
 #include <mutex>
 #include <string>
@@ -21,6 +22,8 @@ namespace {
 
 /// Longest wait for the host window to take a request.
 constexpr DWORD k_send_wait_ms = 5000;
+/// A longer message of the host window is read in pieces.
+constexpr std::size_t k_piece = std::size_t{64} * 1024U;
 
 } // namespace
 
@@ -79,43 +82,68 @@ std::vector<TileStatus> HostPipe::take() {
     return std::exchange(m_statuses, {});
 }
 
+std::vector<LogRows> HostPipe::take_rows() {
+    const std::scoped_lock lock{m_mutex};
+    return std::exchange(m_rows, {});
+}
+
 void HostPipe::run(HWND window, UINT message) try {
     const wil::unique_event_nothrow done{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     if (!done) {
         return;
     }
+    std::vector<std::byte> piece(k_piece);
+    std::vector<std::byte> heard;
     while (true) {
-        TileStatus status;
         OVERLAPPED operation{};
         operation.hEvent = done.get();
         DWORD size = 0;
-        if (ReadFile(m_pipe.get(), &status, sizeof(status), nullptr, &operation) == FALSE) {
-            if (GetLastError() != ERROR_IO_PENDING) {
+        const auto room = static_cast<DWORD>(piece.size());
+        if (ReadFile(m_pipe.get(), piece.data(), room, nullptr, &operation) == FALSE) {
+            const DWORD error = GetLastError();
+            if (error != ERROR_IO_PENDING && error != ERROR_MORE_DATA) {
                 return; // the host window has closed its end
             }
             const std::array events{m_stop.get(), done.get()};
-            if (WaitForMultipleObjects(2, events.data(), FALSE, INFINITE) != WAIT_OBJECT_0 + 1) {
+            if (error == ERROR_IO_PENDING
+                && WaitForMultipleObjects(2, events.data(), FALSE, INFINITE) != WAIT_OBJECT_0 + 1) {
                 CancelIoEx(m_pipe.get(), &operation);
                 GetOverlappedResult(m_pipe.get(), &operation, &size, TRUE);
                 return;
             }
         }
-        if (GetOverlappedResult(m_pipe.get(), &operation, &size, TRUE) == FALSE
-            || size != sizeof(status)) {
-            return;
+        bool more = false;
+        if (GetOverlappedResult(m_pipe.get(), &operation, &size, TRUE) == FALSE) {
+            if (GetLastError() != ERROR_MORE_DATA) {
+                return;
+            }
+            more = true;
         }
-        bool tell = false;
-        {
-            const std::scoped_lock lock{m_mutex};
-            tell = m_statuses.empty(); // else a message is on its way already
-            m_statuses.push_back(status);
-        }
-        if (tell) {
-            PostMessageW(window, message, 0, 0);
+        heard.insert(heard.end(), piece.begin(), piece.begin() + static_cast<std::ptrdiff_t>(size));
+        if (!more) {
+            keep(read_host_message(heard), window, message);
+            heard.clear();
         }
     }
 } catch (const std::exception& failure) {
     log::warning("hearing from the host window ended: {}", failure.what());
+}
+
+void HostPipe::keep(HostMessage heard, HWND window, UINT message) {
+    bool tell = false;
+    {
+        const std::scoped_lock lock{m_mutex};
+        tell = m_statuses.empty() && m_rows.empty(); // else a message is on its way already
+        if (heard.status) {
+            m_statuses.push_back(*heard.status);
+        }
+        if (heard.log) {
+            m_rows.push_back(std::move(*heard.log));
+        }
+    }
+    if (tell) {
+        PostMessageW(window, message, 0, 0);
+    }
 }
 
 } // namespace viewport::host::drop

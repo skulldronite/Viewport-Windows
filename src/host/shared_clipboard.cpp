@@ -42,6 +42,9 @@ void SharedClipboard::report_drops_to(drop::DropTile& tile) {
     m_report = [&tile](const clipboard::SentDrop& sent) {
         tile.report(tile_status(sent));
     };
+    m_listed = [&tile](std::uint32_t ticket, std::span<const protocol::OfferedFile> files) {
+        tile.listed(ticket, files);
+    };
 }
 
 void SharedClipboard::configure(protocol::ClipboardMode mode, bool at_once) {
@@ -68,6 +71,7 @@ void SharedClipboard::connected(std::unique_ptr<session::ControlChannel> channel
                 .destination = &drop::drop_destination,
                 .as_user = &drop::act_as_shell_user,
                 .report = m_report,
+                .listed = m_listed,
             },
     };
     if (m_at_once.load()) { // else what the laptop copied crosses when it is pasted

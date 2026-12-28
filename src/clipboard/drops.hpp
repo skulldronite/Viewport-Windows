@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -33,6 +34,8 @@ struct DropHooks {
     bool show_progress = true;
     /// Told how what was dragged here fares on the other computer; may be empty.
     SentReport report;
+    /// Told what a drop with a ticket consists of, before it is offered; may be empty.
+    std::function<void(std::uint32_t ticket, std::span<const protocol::OfferedFile>)> listed;
 };
 
 /// Something dragged here, to be sent to the other computer.

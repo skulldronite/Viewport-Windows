@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "host/drop/host_messages.hpp"
 #include "host/drop/tile_messages.hpp"
 
 namespace viewport::host::drop {
@@ -33,14 +34,17 @@ public:
     /// False if it could not be sent. One thread at a time.
     [[nodiscard]] bool send(const std::wstring& request) noexcept;
     [[nodiscard]] std::vector<TileStatus> take();
+    [[nodiscard]] std::vector<LogRows> take_rows();
 
 private:
     void run(HWND window, UINT message);
+    void keep(HostMessage heard, HWND window, UINT message);
 
     wil::unique_hfile m_pipe;
     wil::unique_event_nothrow m_stop;
-    std::mutex m_mutex; ///< Guards m_statuses.
+    std::mutex m_mutex; ///< Guards m_statuses and m_rows.
     std::vector<TileStatus> m_statuses;
+    std::vector<LogRows> m_rows;
     std::thread m_thread;
 };
 

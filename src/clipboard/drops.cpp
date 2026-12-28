@@ -140,6 +140,9 @@ std::optional<protocol::DropOffer> Drops::offer(const OutgoingDrop& drop) {
         m_sent.failed(drop.ticket);
         return std::nullopt;
     }
+    if (m_hooks.listed && drop.ticket != 0) {
+        m_hooks.listed(drop.ticket, offered->files);
+    }
     const std::uint64_t total = std::accumulate(
         offered->files.begin(),
         offered->files.end(),

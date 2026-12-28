@@ -39,6 +39,7 @@ constexpr int k_send_id = 103;
 constexpr int k_list_id = 104;
 constexpr int k_cancel_id = 105;
 constexpr int k_at_once_id = 106;
+constexpr int k_log_id = 107;
 
 constexpr UINT k_measured_message = WM_APP + 1;
 constexpr UINT k_heard_message = WM_APP + 2;
@@ -95,6 +96,7 @@ void TileWindow::create_controls() {
     constexpr DWORD k_button = BS_PUSHBUTTON | WS_TABSTOP;
     m_add_files = ui::create_control(handle(), L"BUTTON", "Add files", k_button, k_add_files_id);
     m_add_folder = ui::create_control(handle(), L"BUTTON", "Add folder", k_button, k_add_folder_id);
+    m_show_log = ui::create_control(handle(), L"BUTTON", "Log", k_button, k_log_id);
     m_list.create(handle(), k_list_id);
     m_at_once = ui::create_control(
         handle(),
@@ -167,8 +169,16 @@ void TileWindow::cancel() {
 }
 
 void TileWindow::hear() {
+    bool news = false;
     for (const TileStatus& status : m_pipe.take()) {
+        news = m_log.changes_with(status) || news;
         m_items.remove(m_sendings.update(status));
+    }
+    for (LogRows& log : m_pipe.take_rows()) {
+        m_log.show(std::move(log));
+    }
+    if (news) {
+        m_log.refresh();
     }
     show_items();
     show_progress();
@@ -236,7 +246,9 @@ std::optional<LRESULT> TileWindow::on_message(UINT message, WPARAM wparam, LPARA
 }
 
 void TileWindow::command(int id) {
-    if (id == k_add_files_id) {
+    if (id == k_log_id) {
+        m_log.open(handle());
+    } else if (id == k_add_files_id) {
         take(pick_items(handle(), Pick::Files));
     } else if (id == k_add_folder_id) {
         take(pick_items(handle(), Pick::Folders));
@@ -281,6 +293,7 @@ void TileWindow::lay_out() noexcept {
              m_hint,
              m_add_files,
              m_add_folder,
+             m_show_log,
              m_list.handle(),
              m_at_once,
              m_send_button,
@@ -297,8 +310,10 @@ void TileWindow::lay_out() noexcept {
     const int button = scale(k_button_height);
     const int width = client.right - (2 * margin);
     const int half = (width - gap) / 2;
-    ui::move(m_add_files, margin, margin, half, button);
-    ui::move(m_add_folder, margin + half + gap, margin, width - half - gap, button);
+    const int third = (width - (2 * gap)) / 3;
+    ui::move(m_add_files, margin, margin, third, button);
+    ui::move(m_add_folder, margin + third + gap, margin, third, button);
+    ui::move(m_show_log, margin + (2 * (third + gap)), margin, width - (2 * (third + gap)), button);
     const int top = margin + button + gap;
     const int buttons = client.bottom - margin - button;
     const int bar = buttons - gap - scale(k_bar_height);

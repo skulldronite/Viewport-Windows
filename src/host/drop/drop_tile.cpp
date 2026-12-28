@@ -21,6 +21,7 @@
 #include "common/log.hpp"
 #include "host/drop/app_identity.hpp"
 #include "host/drop/dropped_paths.hpp"
+#include "host/drop/host_messages.hpp"
 #include "host/drop/shell_user.hpp"
 #include "host/drop/tile_messages.hpp"
 #include "host/ipc/identity.hpp"
@@ -85,6 +86,14 @@ create_pipe(const std::wstring& name, const std::wstring& sid) {
 
 /// Longest wait for the tile to take what it is told: a hung one must not hold up the sending.
 constexpr DWORD k_report_wait_ms = 500;
+/// Rows of the log are asked for, so the tile is reading; there can be many.
+constexpr DWORD k_rows_wait_ms = 5000;
+
+[[nodiscard]] std::uint64_t now() noexcept {
+    FILETIME time{};
+    GetSystemTimeAsFileTime(&time);
+    return (std::uint64_t{time.dwHighDateTime} << 32U) | time.dwLowDateTime;
+}
 
 /// Starts the program suspended, as `user` if this process is elevated.
 [[nodiscard]] Result<wil::unique_process_information>
@@ -198,15 +207,36 @@ void DropTile::take(std::wstring_view message) {
     Request request = read_request(message);
     if (request.cancel && m_cancelled) {
         m_cancelled(request.cancel->ticket);
+    } else if (request.log) {
+        answer(*request.log);
     } else if (request.send) {
         const std::uint32_t ticket = request.send->ticket;
+        m_log.begin(ticket, request.send->paths, now());
         if (!m_dropped(ticket, std::move(request.send->paths))) {
             report({.ticket = ticket, .state = TileState::Failed});
         }
     }
 }
 
+void DropTile::answer(const LogRequest& request) {
+    const LogKey folder{.sending = request.sending, .node = request.node};
+    const bool top = folder.sending == 0;
+    write(
+        write_rows({.folder = folder, .rows = top ? m_log.top() : m_log.children(folder)}),
+        k_rows_wait_ms
+    );
+}
+
+void DropTile::listed(std::uint32_t ticket, std::span<const protocol::OfferedFile> files) {
+    m_log.listed(ticket, files);
+}
+
 void DropTile::report(const TileStatus& status) noexcept {
+    m_log.state(status.ticket, status.state);
+    write(write_status(status), k_report_wait_ms);
+}
+
+void DropTile::write(std::span<const std::byte> message, DWORD wait_ms) noexcept {
     const std::scoped_lock lock{m_report_mutex};
     const wil::unique_event_nothrow done{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     if (m_report_to == nullptr || !done) {
@@ -215,11 +245,12 @@ void DropTile::report(const TileStatus& status) noexcept {
     OVERLAPPED operation{};
     operation.hEvent = done.get();
     DWORD written = 0;
-    if (WriteFile(m_report_to, &status, sizeof(status), nullptr, &operation) == FALSE) {
+    const auto size = static_cast<DWORD>(message.size());
+    if (WriteFile(m_report_to, message.data(), size, nullptr, &operation) == FALSE) {
         if (GetLastError() != ERROR_IO_PENDING) {
             return;
         }
-        if (WaitForSingleObject(done.get(), k_report_wait_ms) != WAIT_OBJECT_0) {
+        if (WaitForSingleObject(done.get(), wait_ms) != WAIT_OBJECT_0) {
             CancelIoEx(m_report_to, &operation);
         }
     }

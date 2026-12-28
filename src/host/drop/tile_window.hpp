@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "common/error.hpp"
+#include "host/drop/log_window.hpp"
 #include "host/drop/measurer.hpp"
 #include "host/drop/tile_items.hpp"
 #include "host/drop/tile_list.hpp"
@@ -27,6 +28,7 @@ public:
     /// Its settings are kept in `settings`.
     TileWindow(HostPipe& pipe, std::filesystem::path settings)
         : m_pipe{pipe},
+          m_log{pipe},
           m_settings_file{std::move(settings)},
           m_list{m_items, [this](std::size_t index) { remove(index); }} {}
 
@@ -62,6 +64,7 @@ private:
     void lay_out() noexcept;
 
     HostPipe& m_pipe;
+    LogWindow m_log;
     std::filesystem::path m_settings_file;
     TileSettings m_settings;
     Sendings m_sendings;
@@ -71,6 +74,7 @@ private:
     HWND m_hint = nullptr;
     HWND m_add_files = nullptr;
     HWND m_add_folder = nullptr;
+    HWND m_show_log = nullptr;
     HWND m_at_once = nullptr;
     HWND m_send_button = nullptr;
     HWND m_cancel = nullptr;

@@ -274,6 +274,13 @@ target_sources(
         drop/drop_tile.hpp
         drop/dropped_paths.cpp
         drop/dropped_paths.hpp
+        drop/host_messages.cpp
+        drop/host_messages.hpp
+        drop/log_row.hpp
+        drop/log_tree.cpp
+        drop/log_tree.hpp
+        drop/send_log.cpp
+        drop/send_log.hpp
         drop/shell_user.cpp
         drop/shell_user.hpp
         drop/tile_items.cpp
@@ -287,8 +294,8 @@ target_sources(
 )
 target_link_libraries(
     viewport_host_drop
-    PUBLIC viewport::common
-    PRIVATE viewport::host_ipc advapi32 ole32 oleaut32 shell32 user32 uuid
+    PUBLIC viewport::common viewport::protocol
+    PRIVATE viewport::host_ipc advapi32 ole32 oleaut32 shell32 shlwapi user32 uuid
 )
 
 # Runs as the ordinary user: Windows lets nothing be dragged onto the elevated host window.
@@ -299,6 +306,10 @@ target_sources(
     PRIVATE
         drop/measurer.cpp
         drop/measurer.hpp
+        drop/log_list.cpp
+        drop/log_list.hpp
+        drop/log_window.cpp
+        drop/log_window.hpp
         drop/pick_items.cpp
         drop/pick_items.hpp
         drop/tile_list.cpp

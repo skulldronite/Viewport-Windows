@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "clipboard/clipboard_share.hpp"
@@ -48,6 +49,7 @@ public:
 private:
     Send m_send;
     clipboard::SentReport m_report;
+    std::function<void(std::uint32_t, std::span<const protocol::OfferedFile>)> m_listed;
     std::atomic<protocol::ClipboardMode> m_mode{protocol::ClipboardMode::Off};
     std::atomic<bool> m_at_once = false;
     clipboard::ClipboardSync m_sync; ///< Destroyed before m_send, which its thread calls.

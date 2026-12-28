@@ -150,6 +150,7 @@ viewport_add_test(
         host/drop_test.cpp
         host/tile_items_test.cpp
         host/tile_messages_test.cpp
+        host/send_log_test.cpp
         host/encoder_choice_test.cpp
         host/firewall_test.cpp
         host/frame_bridge_test.cpp

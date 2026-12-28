@@ -29,16 +29,24 @@ struct CancelRequest {
     std::uint32_t ticket = 0;
 };
 
+/// From the window: tell what the send log holds there.
+struct LogRequest {
+    std::uint32_t sending = 0; ///< 0 with no node: the top of the log.
+    std::uint32_t node = 0;
+};
+
 struct Request {
     std::optional<SendRequest> send;
     std::optional<CancelRequest> cancel;
+    std::optional<LogRequest> log;
 };
 
 /// Empty if the paths do not fit in one message (dropped_paths.hpp).
 [[nodiscard]] std::wstring
 write_send(std::uint32_t ticket, std::span<const std::filesystem::path> paths);
 [[nodiscard]] std::wstring write_cancel(std::uint32_t ticket);
-/// Neither member is set if the message is not well formed.
+[[nodiscard]] std::wstring write_log_request(std::uint32_t sending, std::uint32_t node);
+/// No member is set if the message is not well formed.
 [[nodiscard]] Request read_request(std::wstring_view message);
 
 enum class TileState : std::uint8_t {
@@ -48,7 +56,7 @@ enum class TileState : std::uint8_t {
     Failed,
 };
 
-/// To the window: how a sending fares. Crosses as its bytes: both ends are one build on one PC.
+/// To the window: how a sending fares.
 struct TileStatus {
     std::uint32_t ticket = 0;
     TileState state = TileState::Sending;

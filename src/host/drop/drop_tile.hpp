@@ -14,10 +14,12 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
+#include <span>
 #include <thread>
 #include <vector>
 
 #include "common/error.hpp"
+#include "host/drop/send_log.hpp"
 #include "host/drop/tile_messages.hpp"
 
 namespace viewport::host::drop {
@@ -47,18 +49,25 @@ public:
     void hide() noexcept;
     /// Tells the tile how a sending fares; nothing if it is not running.
     void report(const TileStatus& status) noexcept;
+    /// What a sending consists of, for the send log.
+    void listed(std::uint32_t ticket, std::span<const protocol::OfferedFile> files);
 
 private:
     /// Reads drops from the process 	ile, and from no other.
     void listen(HANDLE pipe, DWORD tile);
     /// Acts on one message of the tile.
     void take(std::wstring_view message);
+    /// Sends the rows asked for.
+    void answer(const LogRequest& request);
+    /// Writes to the tile, waiting no longer than `wait_ms`; nothing if it is not there.
+    void write(std::span<const std::byte> message, DWORD wait_ms) noexcept;
     /// hide() with the mutex held.
     void end() noexcept;
 
     std::filesystem::path m_program;
     Dropped m_dropped;
     Cancelled m_cancelled;
+    SendLog m_log;                ///< Kept while the tile comes and goes.
     std::mutex m_report_mutex;    ///< Guards m_report_to; taken after m_mutex.
     HANDLE m_report_to = nullptr; ///< The pipe, once the tile is on it.
     std::mutex m_mutex;           ///< Guards everything below.
