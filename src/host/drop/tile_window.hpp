@@ -51,7 +51,7 @@ private:
     void remove(std::size_t index);
     void send_list();
     /// Sends these; `listed` says that they leave the list once saved.
-    void send(std::vector<std::filesystem::path> paths, bool listed);
+    void send(const std::vector<std::filesystem::path>& paths, bool listed);
     void cancel();
     /// Takes in what the host window said.
     void hear();

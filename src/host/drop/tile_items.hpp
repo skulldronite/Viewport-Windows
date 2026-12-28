@@ -37,8 +37,8 @@ public:
     /// False if it is in the list already.
     bool add(const std::filesystem::path& path);
     void remove(std::size_t index);
-    /// Removes those of `paths` that are in the list.
-    void remove(std::span<const std::filesystem::path> paths);
+    /// Removes those of `unwanted` that are in the list.
+    void remove(std::span<const std::filesystem::path> unwanted);
     /// Ignored if the item has been removed meanwhile.
     void measured(const std::filesystem::path& path, const ItemSize& size);
 

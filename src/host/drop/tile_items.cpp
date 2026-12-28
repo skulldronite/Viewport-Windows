@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <iterator>
+#include <set>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -80,11 +82,9 @@ void ItemList::remove(std::size_t index) {
     m_items.erase(at);
 }
 
-void ItemList::remove(std::span<const std::filesystem::path> paths) {
+void ItemList::remove(std::span<const std::filesystem::path> unwanted) {
     std::set<std::wstring> gone;
-    for (const auto& path : paths) {
-        gone.insert(upper(path));
-    }
+    std::ranges::transform(unwanted, std::inserter(gone, gone.end()), &upper);
     std::erase_if(m_items, [&gone](const Item& item) { return gone.contains(upper(item.path)); });
     for (const auto& name : gone) {
         m_names.erase(name);
@@ -102,9 +102,7 @@ void ItemList::measured(const std::filesystem::path& path, const ItemSize& size)
 std::vector<std::filesystem::path> ItemList::paths() const {
     std::vector<std::filesystem::path> all;
     all.reserve(m_items.size());
-    for (const Item& item : m_items) {
-        all.push_back(item.path);
-    }
+    std::ranges::transform(m_items, std::back_inserter(all), &Item::path);
     return all;
 }
 

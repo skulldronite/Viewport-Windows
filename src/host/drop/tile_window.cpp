@@ -148,7 +148,7 @@ void TileWindow::send_list() {
     }
 }
 
-void TileWindow::send(std::vector<std::filesystem::path> paths, bool listed) {
+void TileWindow::send(const std::vector<std::filesystem::path>& paths, bool listed) {
     const std::uint32_t ticket = m_sendings.begin(paths, listed);
     if (!m_pipe.send(write_send(ticket, paths))) {
         m_sendings.update({.ticket = ticket, .state = TileState::Failed});

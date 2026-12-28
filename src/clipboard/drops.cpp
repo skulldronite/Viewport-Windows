@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -139,10 +140,12 @@ std::optional<protocol::DropOffer> Drops::offer(const OutgoingDrop& drop) {
         m_sent.failed(drop.ticket);
         return std::nullopt;
     }
-    std::uint64_t total = 0;
-    for (const protocol::OfferedFile& file : offered->files) {
-        total += file.size;
-    }
+    const std::uint64_t total = std::accumulate(
+        offered->files.begin(),
+        offered->files.end(),
+        std::uint64_t{0},
+        [](std::uint64_t sum, const protocol::OfferedFile& file) { return sum + file.size; }
+    );
     if (!m_sent.add(id, drop.ticket, std::move(local), total)) {
         return std::nullopt; // cancelled while the folders were listed
     }
