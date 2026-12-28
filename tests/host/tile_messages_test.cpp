@@ -134,6 +134,7 @@ TEST(OutboxTest, KeepsWhatWasNotSaved) {
 
 TEST(ClosePromptTest, AsksOnlyWhenSomethingWouldBeLeft) {
     EXPECT_FALSE(tile_close_prompt(false, 0).has_value());
+    EXPECT_FALSE(host_close_prompt(false, 0).has_value());
 }
 
 TEST(ClosePromptTest, CountsWhatHasNotBeenSent) {
@@ -173,6 +174,18 @@ TEST(ClosePromptTest, SaysThatASendingStops) {
         one_more->body,
         alone->body + L"\n\n1 other item has not been sent and will stay in the list."
     );
+}
+
+TEST(ClosePromptTest, SaysThatClosingTheHostLosesTheList) {
+    const auto unsent = host_close_prompt(false, 2);
+    const auto both = host_close_prompt(true, 1);
+
+    ASSERT_TRUE(unsent.has_value() && both.has_value());
+    EXPECT_EQ(unsent->headline, L"2 items have not been sent.");
+    EXPECT_NE(unsent->body.find(L"clears the list"), std::wstring::npos);
+    EXPECT_EQ(unsent->keep, L"Keep open");
+    EXPECT_NE(both->body.find(L"is lost"), std::wstring::npos);
+    EXPECT_EQ(both->close, L"Close and stop");
 }
 
 } // namespace

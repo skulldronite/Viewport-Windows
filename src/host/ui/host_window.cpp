@@ -183,7 +183,7 @@ std::optional<LRESULT> HostWindow::on_message(UINT message, WPARAM wparam, LPARA
             }
             return std::nullopt;
         case WM_CLOSE:
-            DestroyWindow(handle());
+            close();
             return 0;
         case WM_DESTROY:
             m_post_target.store(nullptr, std::memory_order_release);
@@ -191,6 +191,18 @@ std::optional<LRESULT> HostWindow::on_message(UINT message, WPARAM wparam, LPARA
             return 0;
         default:
             return std::nullopt;
+    }
+}
+
+void HostWindow::close() {
+    if (m_asking) {
+        return; // the question is open already
+    }
+    m_asking = true;
+    const bool agreed = !m_actions.may_close || m_actions.may_close();
+    m_asking = false;
+    if (agreed) {
+        DestroyWindow(handle());
     }
 }
 

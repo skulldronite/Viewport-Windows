@@ -45,4 +45,31 @@ std::optional<ui::Question> tile_close_prompt(bool sending, std::size_t unsent) 
     };
 }
 
+std::optional<ui::Question> host_close_prompt(bool sending, std::size_t unsent) {
+    if (sending) {
+        ui::Question question{
+            .headline = L"A transfer is in progress.",
+            .body = L"Closing Viewport Host will stop it. Unfinished items will not reach the "
+                    L"other PC, and the list in the Send To PC window is lost.",
+            .keep = L"Keep open",
+            .close = L"Close and stop",
+        };
+        if (unsent != 0) {
+            question.body += L"\n\n" + not_sent(unsent, L"other ")
+                             + (unsent == 1 ? L" and is lost from the list too."
+                                            : L" and are lost from the list too.");
+        }
+        return question;
+    }
+    if (unsent == 0) {
+        return std::nullopt;
+    }
+    return ui::Question{
+        .headline = not_sent(unsent, L"") + L".",
+        .body = L"Closing Viewport Host clears the list in the Send To PC window.",
+        .keep = L"Keep open",
+        .close = L"Close",
+    };
+}
+
 } // namespace viewport::host::drop

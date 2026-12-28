@@ -33,6 +33,8 @@ public:
         std::function<void()> disconnect;
         /// Opens the "Send To PC" window.
         std::function<void()> send_to;
+        /// Asked before the window closes; false keeps it. Not asked when Windows shuts down.
+        std::function<bool()> may_close;
     };
 
     [[nodiscard]] static Result<std::unique_ptr<HostWindow>>
@@ -74,6 +76,7 @@ private:
     void apply_fonts();
     void layout() const;
     void refresh();
+    void close();
     void request_refresh() const noexcept;
     template <typename Update>
     void update_status(Update update);
@@ -96,6 +99,7 @@ private:
     HWND m_send_button = nullptr;
     HWND m_event = nullptr;
     HWND m_about = nullptr; ///< The info button.
+    bool m_asking = false;  ///< may_close is being asked.
 
     wil::unique_hfont m_headline_font;
     wil::unique_hfont m_body_font;

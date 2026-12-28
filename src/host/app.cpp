@@ -26,6 +26,7 @@
 #include "host/desktop.hpp"
 #include "host/display/display_matcher.hpp"
 #include "host/drop/app_identity.hpp"
+#include "host/drop/close_prompt.hpp"
 #include "host/drop/drop_tile.hpp"
 #include "host/session_setup.hpp"
 #include "host/shared_clipboard.hpp"
@@ -36,6 +37,7 @@
 #include "protocol/constants.hpp"
 #include "protocol/control_messages.hpp"
 #include "session/host_server.hpp"
+#include "ui/confirm.hpp"
 #include "ui/controls.hpp"
 
 namespace viewport::host {
@@ -127,6 +129,15 @@ void stop_sharing(drop::DropTile& tile, SharedClipboard& clipboard) {
     tile.end_sendings();
 }
 
+/// Asked before Viewport Host closes, which loses the "Send To PC" list.
+[[nodiscard]] bool may_close(const drop::DropTile* tile, const HostWindow* view) {
+    if (tile == nullptr || view == nullptr) {
+        return true;
+    }
+    const auto question = drop::host_close_prompt(tile->sending(), tile->unsent());
+    return !question || ui::confirm(view->handle(), L"Viewport Host", *question);
+}
+
 } // namespace
 
 int run_broker(int show_command, bool helper_requested) {
@@ -177,7 +188,7 @@ int run_broker(int show_command, bool helper_requested) {
     // The window must outlive the server: the server's callbacks update it. Atomic: the pointer
     // sink reads it on the streamer thread.
     std::atomic<session::HostServer*> server_ref{nullptr};
-    // Both on this thread only, for the window's button: they exist once the loop runs.
+    // Both on this thread only, for the window's buttons: they exist once the loop runs.
     drop::DropTile* tile_ref = nullptr;
     HostWindow* view_ref = nullptr;
     auto window = HostWindow::create(
@@ -195,6 +206,7 @@ int run_broker(int show_command, bool helper_requested) {
                     }
                 },
             .send_to = [&tile_ref, &view_ref] { open_tile(tile_ref, view_ref); },
+            .may_close = [&tile_ref, &view_ref] { return may_close(tile_ref, view_ref); },
         },
         addresses
     );
