@@ -49,8 +49,8 @@ Both PCs must be on the same local network, reachable over IPv4. Port 45710 (TCP
 used on the host. Nothing needs to be installed: each program is a single self-contained
 executable.
 
-Encoding and decoding have been tested on AMD, Intel and NVIDIA hardware. Testing so far has
-been on Windows 10. See [Known limits](#known-limits) for what is untested.
+Viewport has been tested on Windows 10 and Windows 11, with encoding and decoding on AMD, Intel
+and NVIDIA hardware.
 
 ## Getting started
 
@@ -198,7 +198,6 @@ Some tests are skipped where the hardware or build type they need is absent.
 - Clipboard text is limited to 8 MB and pictures to about 64 million pixels.
 - Files with paths longer than 259 characters are left out of a transfer, and links and
   junctions are not followed.
-- Windows 11 has not been tested.
 
 ## License
 
