@@ -77,7 +77,7 @@ LRESULT CALLBACK tile_procedure(HWND window, UINT message, WPARAM wparam, LPARAM
     return CreateWindowExW(
         WS_EX_TOPMOST,
         kind.lpszClassName,
-        L"Send to laptop",
+        L"Send To PC",
         WS_CAPTION | WS_SYSMENU,
         work.right - width,
         work.bottom - height,

@@ -89,7 +89,8 @@ TEST(DropTileTest, RunsWhileShown) {
 
     const auto shown = tile.show();
     ASSERT_TRUE(shown.has_value()) << shown.error().describe();
-    EXPECT_TRUE(tiles_become(others + 1));
+    ASSERT_TRUE(tiles_become(others + 1));
+    EXPECT_NE(FindWindowW(L"Viewport.DropTile", L"Send To PC"), nullptr);
     tile.hide();
     EXPECT_TRUE(tiles_become(others));
 }
