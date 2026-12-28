@@ -10,7 +10,7 @@
 namespace viewport::host::drop {
 
 /// Longest message either end accepts, in characters.
-inline constexpr std::size_t k_max_dropped_characters = std::size_t{512} * 1024U;
+inline constexpr std::size_t k_max_dropped_characters = std::size_t{4} * 1024U * 1024U;
 
 /// std::nullopt-like: empty if the paths do not fit in one message.
 [[nodiscard]] std::wstring write_dropped(std::span<const std::filesystem::path> paths);

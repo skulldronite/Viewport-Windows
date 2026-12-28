@@ -171,6 +171,7 @@ on_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam) noexcept {
         }
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
             return control_colours(
                 message, std::bit_cast<HDC>(wparam), std::bit_cast<HWND>(lparam)
             );
@@ -193,6 +194,25 @@ on_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam) noexcept {
 
 COLORREF accent() noexcept {
     return dark() ? k_accent : GetSysColor(COLOR_HIGHLIGHT);
+}
+
+ListColours list_colours() noexcept {
+    if (dark()) {
+        return {
+            .back = k_field,
+            .selected = k_button_hot,
+            .text = k_text,
+            .selected_text = k_text,
+            .muted = k_text_muted,
+        };
+    }
+    return {
+        .back = GetSysColor(COLOR_WINDOW),
+        .selected = GetSysColor(COLOR_HIGHLIGHT),
+        .text = GetSysColor(COLOR_WINDOWTEXT),
+        .selected_text = GetSysColor(COLOR_HIGHLIGHTTEXT),
+        .muted = GetSysColor(COLOR_GRAYTEXT),
+    };
 }
 
 void set_muted(HWND label) noexcept {

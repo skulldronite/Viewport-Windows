@@ -276,6 +276,8 @@ target_sources(
         drop/dropped_paths.hpp
         drop/shell_user.cpp
         drop/shell_user.hpp
+        drop/tile_items.cpp
+        drop/tile_items.hpp
 )
 target_link_libraries(
     viewport_host_drop
@@ -289,8 +291,12 @@ add_executable(ViewportDropTile WIN32)
 target_sources(
     ViewportDropTile
     PRIVATE
+        drop/measurer.cpp
+        drop/measurer.hpp
         drop/pick_items.cpp
         drop/pick_items.hpp
+        drop/tile_list.cpp
+        drop/tile_list.hpp
         drop/tile_main.cpp
         drop/tile_window.cpp
         drop/tile_window.hpp
@@ -302,6 +308,7 @@ target_link_libraries(
         viewport::clipboard
         viewport::host_drop
         viewport::ui
+        comctl32
         gdi32
         ole32
         shell32

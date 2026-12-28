@@ -4,6 +4,8 @@
 
 #include <wil/resource.h>
 
+#include <bit>
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <vector>
@@ -20,8 +22,8 @@ namespace {
 
 namespace theme = ui::theme;
 
-constexpr int k_width = 320; ///< Device-independent pixels.
-constexpr int k_height = 120;
+constexpr int k_width = 360; ///< Device-independent pixels.
+constexpr int k_height = 340;
 constexpr int k_margin = 16;
 constexpr int k_font_points = 9;
 constexpr int k_gap = 8;
@@ -31,6 +33,10 @@ constexpr int k_frame = 3;
 
 constexpr int k_add_files_id = 101;
 constexpr int k_add_folder_id = 102;
+constexpr int k_send_id = 103;
+constexpr int k_list_id = 104;
+
+constexpr UINT k_measured_message = WM_APP + 1;
 
 } // namespace
 
@@ -50,6 +56,7 @@ Status TileWindow::create() {
         return made;
     }
     create_controls();
+    m_measurer.start(handle(), k_measured_message);
     RECT work{};
     RECT window{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
@@ -67,24 +74,56 @@ Status TileWindow::create() {
 }
 
 void TileWindow::create_controls() {
-    m_label = ui::create_control(
+    m_hint = ui::create_control(
         handle(),
         L"STATIC",
-        "Drop files or folders here to copy them to the other PC's Downloads folder.",
+        "Drop files or folders here, or add them with the buttons, to copy them to the other "
+        "PC's Downloads folder.",
         SS_CENTER,
         0
     );
     constexpr DWORD k_button = BS_PUSHBUTTON | WS_TABSTOP;
     m_add_files = ui::create_control(handle(), L"BUTTON", "Add files", k_button, k_add_files_id);
     m_add_folder = ui::create_control(handle(), L"BUTTON", "Add folder", k_button, k_add_folder_id);
+    m_list.create(handle(), k_list_id);
+    m_send_button = ui::create_control(
+        handle(), L"BUTTON", "Send to PC", BS_DEFPUSHBUTTON | WS_TABSTOP, k_send_id
+    );
     lay_out();
+    ui::order_tabs_by_position(handle());
     theme::attach(handle());
+    show_items();
 }
 
 void TileWindow::take(const std::vector<std::filesystem::path>& paths) {
+    for (const auto& path : paths) {
+        if (m_items.add(path)) {
+            m_measurer.add(path);
+        }
+    }
+    show_items();
+}
+
+void TileWindow::remove(std::size_t index) {
+    m_items.remove(index);
+    show_items();
+}
+
+void TileWindow::send_list() {
+    const std::vector<std::filesystem::path> paths = m_items.paths();
     if (!paths.empty()) {
         m_send(paths);
+        m_items.remove(paths);
+        show_items();
     }
+}
+
+void TileWindow::show_items() noexcept {
+    const bool empty = m_items.items().empty();
+    m_list.refresh();
+    ShowWindow(m_list.handle(), empty ? SW_HIDE : SW_SHOWNA);
+    ShowWindow(m_hint, empty ? SW_SHOWNA : SW_HIDE);
+    EnableWindow(m_send_button, empty ? FALSE : TRUE);
 }
 
 void TileWindow::set_hovering(bool hovering) noexcept {
@@ -105,6 +144,21 @@ std::optional<LRESULT> TileWindow::on_message(UINT message, WPARAM wparam, LPARA
         case WM_COMMAND:
             command(LOWORD(wparam));
             return 0;
+        case WM_DRAWITEM:
+            m_list.draw(*std::bit_cast<const DRAWITEMSTRUCT*>(lparam));
+            return TRUE;
+        case WM_VKEYTOITEM:
+            if (LOWORD(wparam) == VK_DELETE) {
+                remove(m_list.selected());
+                return -2; // handled
+            }
+            return -1;
+        case k_measured_message:
+            for (const auto& [path, size] : m_measurer.take()) {
+                m_items.measured(path, size);
+            }
+            m_list.refresh();
+            return 0;
         case WM_PAINT:
             paint();
             return 0;
@@ -121,6 +175,8 @@ void TileWindow::command(int id) {
         take(pick_items(handle(), Pick::Files));
     } else if (id == k_add_folder_id) {
         take(pick_items(handle(), Pick::Folders));
+    } else if (id == k_send_id) {
+        send_list();
     }
 }
 
@@ -139,13 +195,14 @@ void TileWindow::paint() noexcept {
 }
 
 void TileWindow::lay_out() noexcept {
-    if (m_label == nullptr) {
+    if (m_send_button == nullptr) {
         return;
     }
     m_font = ui::create_font(dpi(), k_font_points);
-    for (HWND control : {m_label, m_add_files, m_add_folder}) {
+    for (HWND control : {m_hint, m_add_files, m_add_folder, m_list.handle(), m_send_button}) {
         ui::set_font(control, m_font.get());
     }
+    m_list.set_dpi(dpi());
     RECT client{};
     GetClientRect(handle(), &client);
     const int margin = scale(k_margin);
@@ -153,10 +210,13 @@ void TileWindow::lay_out() noexcept {
     const int button = scale(k_button_height);
     const int width = client.right - (2 * margin);
     const int half = (width - gap) / 2;
-    const int top = client.bottom - margin - button;
-    ui::move(m_label, margin, margin, width, top - gap - margin);
-    ui::move(m_add_files, margin, top, half, button);
-    ui::move(m_add_folder, margin + half + gap, top, width - half - gap, button);
+    ui::move(m_add_files, margin, margin, half, button);
+    ui::move(m_add_folder, margin + half + gap, margin, width - half - gap, button);
+    const int top = margin + button + gap;
+    const int bottom = client.bottom - margin - button;
+    ui::move(m_list.handle(), margin, top, width, bottom - gap - top);
+    ui::move(m_hint, margin, top + (2 * gap), width, bottom - (3 * gap) - top);
+    ui::move(m_send_button, margin, bottom, width, button);
 }
 
 } // namespace viewport::host::drop

@@ -35,6 +35,16 @@ void follow_changes(HWND window, UINT message, LPARAM lparam) noexcept;
 /// The colour that marks something out, in the current theme.
 [[nodiscard]] COLORREF accent() noexcept;
 
+/// The colours for a list whose rows the window draws itself, in the current theme.
+struct ListColours {
+    COLORREF back = 0;
+    COLORREF selected = 0;
+    COLORREF text = 0;
+    COLORREF selected_text = 0;
+    COLORREF muted = 0;
+};
+[[nodiscard]] ListColours list_colours() noexcept;
+
 /// Draws a label in the secondary text colour.
 void set_muted(HWND label) noexcept;
 
