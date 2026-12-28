@@ -28,6 +28,11 @@ target_compile_options(
         /permissive-
         /utf-8
         /volatile:iso
+        # No paths of the build machine in the programs: __FILE__ (ours and that of the
+        # libraries' headers) is rewritten to start at the project or at "vcpkg".
+        /experimental:deterministic
+        "/pathmap:${PROJECT_SOURCE_DIR}=viewport"
+        "/pathmap:${VCPKG_INSTALLED_DIR}=vcpkg"
         /EHsc
         /Zc:__cplusplus
         /Zc:preprocessor
@@ -79,6 +84,8 @@ target_link_options(
         # exe, which matters because the host also runs as SYSTEM).
         /DEPENDENTLOADFLAG:0x800
         /INCREMENTAL:NO
+        # The program names its debug database by file name only, not by where it was built.
+        /PDBALTPATH:%_PDB%
         $<$<CONFIG:Release>:/DEBUG>
         $<$<CONFIG:Release>:/OPT:REF>
         $<$<CONFIG:Release>:/OPT:ICF>
