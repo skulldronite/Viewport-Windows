@@ -166,3 +166,4 @@ target_link_libraries(
 # The client never needs administrator rights.
 viewport_add_manifest(ViewportClient DESCRIPTION "Viewport client" LEVEL asInvoker)
 viewport_add_version_resource(ViewportClient DESCRIPTION "Viewport client")
+viewport_add_licenses(ViewportClient)

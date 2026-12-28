@@ -352,3 +352,4 @@ viewport_add_manifest(ViewportHost DESCRIPTION "Viewport host" LEVEL ${host_exec
 viewport_add_version_resource(ViewportHost DESCRIPTION "Viewport host")
 # The host starts the tile from its own folder.
 add_dependencies(ViewportHost ViewportDropTile)
+viewport_add_licenses(ViewportHost)
