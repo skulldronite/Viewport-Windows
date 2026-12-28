@@ -25,6 +25,7 @@
 #include "host/broker/stream_config.hpp"
 #include "host/desktop.hpp"
 #include "host/display/display_matcher.hpp"
+#include "host/drop/app_identity.hpp"
 #include "host/drop/drop_tile.hpp"
 #include "host/shared_clipboard.hpp"
 #include "host/ui/host_window.hpp"
@@ -220,6 +221,8 @@ int run_broker(int show_command, bool helper_requested) {
     const auto addresses = net::preferred_addresses(
         net::local_ipv4_addresses().value_or(std::vector<net::LocalAddress>{})
     );
+
+    drop::use_app_identity(); // before the first window: the drop tile shares its icon
 
     // The window must outlive the server: the server's callbacks update it. Atomic: the pointer
     // sink reads it on the streamer thread.

@@ -267,6 +267,7 @@ add_library(viewport::host_drop ALIAS viewport_host_drop)
 target_sources(
     viewport_host_drop
     PRIVATE
+        drop/app_identity.hpp
         drop/drop_destination.cpp
         drop/drop_destination.hpp
         drop/drop_tile.cpp
@@ -288,7 +289,14 @@ add_executable(ViewportDropTile WIN32)
 target_sources(ViewportDropTile PRIVATE drop/tile_main.cpp)
 target_link_libraries(
     ViewportDropTile
-    PRIVATE viewport::options viewport::clipboard viewport::host_drop gdi32 ole32 user32
+    PRIVATE
+        viewport::options
+        viewport::clipboard
+        viewport::host_drop
+        viewport::ui
+        gdi32
+        ole32
+        user32
 )
 viewport_add_manifest(ViewportDropTile DESCRIPTION "Viewport drop tile" LEVEL asInvoker)
 viewport_add_version_resource(ViewportDropTile DESCRIPTION "Viewport drop tile")

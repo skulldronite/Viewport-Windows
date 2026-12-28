@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "clipboard/drop_target.hpp"
+#include "host/drop/app_identity.hpp"
 #include "host/drop/dropped_paths.hpp"
 
 namespace {
@@ -117,6 +118,7 @@ int WINAPI wWinMain(
         SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
         nullptr
     )};
+    viewport::host::drop::use_app_identity();
     auto* const window = pipe ? create_tile(GetModuleHandleW(nullptr)) : nullptr;
     if (window == nullptr) {
         return 1;
