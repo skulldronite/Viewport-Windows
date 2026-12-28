@@ -6,6 +6,8 @@ target_sources(
     PRIVATE
         controls.cpp
         controls.hpp
+        modal.cpp
+        modal.hpp
         theme.cpp
         theme.hpp
         theme_controls.cpp

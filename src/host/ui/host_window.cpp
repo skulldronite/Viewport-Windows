@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "about/about_window.hpp"
 #include "common/error.hpp"
 #include "common/version.hpp"
 #include "crypto/pin.hpp"
@@ -25,6 +26,7 @@ namespace {
 constexpr UINT k_refresh_message = WM_APP + 1;
 constexpr int k_new_pin_id = 101;
 constexpr int k_disconnect_id = 102;
+constexpr int k_about_id = 103;
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 460;
@@ -179,6 +181,8 @@ std::optional<LRESULT> HostWindow::on_message(UINT message, WPARAM wparam, LPARA
                     m_actions.new_pin();
                 } else if (id == k_disconnect_id && m_actions.disconnect) {
                     m_actions.disconnect();
+                } else if (id == k_about_id) {
+                    about::AboutWindow::show(handle());
                 }
                 return 0;
             }
@@ -209,6 +213,7 @@ void HostWindow::create_controls() {
         parent, L"BUTTON", "Disconnect", BS_PUSHBUTTON | WS_TABSTOP, k_disconnect_id
     );
     m_event = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX, 0); // wraps
+    m_about = ui::create_control(parent, L"BUTTON", "i", BS_PUSHBUTTON | WS_TABSTOP, k_about_id);
 }
 
 void HostWindow::apply_fonts() {
@@ -226,6 +231,7 @@ void HostWindow::apply_fonts() {
     ui::set_font(m_new_pin_button, m_body_font.get());
     ui::set_font(m_disconnect_button, m_body_font.get());
     ui::set_font(m_event, m_small_font.get());
+    ui::set_font(m_about, m_body_font.get());
 }
 
 // The positions below are layout coordinates in DIPs, top to bottom; naming each would add
@@ -234,7 +240,8 @@ void HostWindow::apply_fonts() {
 void HostWindow::layout() const {
     const int width = scale(k_width - (2 * k_margin));
     const int left = scale(k_margin);
-    ui::move(m_headline, left, scale(20), width, scale(28));
+    ui::move(m_headline, left, scale(20), width - scale(36), scale(28));
+    ui::move(m_about, scale(k_width - k_margin - 28), scale(20), scale(28), scale(28));
     ui::move(m_pin_label, left, scale(66), width, scale(20));
     ui::move(m_pin, left, scale(86), width, scale(62));
     ui::move(m_address_label, left, scale(160), width, scale(20));

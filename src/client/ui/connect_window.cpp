@@ -7,6 +7,7 @@
 #include <string>
 #include <utility>
 
+#include "about/about_window.hpp"
 #include "client/session_controller.hpp"
 #include "client/settings.hpp"
 #include "client/video/video_device.hpp"
@@ -27,6 +28,7 @@ constexpr UINT k_wake = WM_APP + 1;
 constexpr int k_connect_id = 101;
 constexpr int k_address_id = 108;
 constexpr int k_remove_id = 109;
+constexpr int k_about_id = 110;
 constexpr int k_first_box_id = 200;
 
 // Layout in device-independent pixels (100% scaling).
@@ -138,6 +140,10 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             if (HIWORD(wparam) != BN_CLICKED) {
                 return std::nullopt;
             }
+            if (LOWORD(wparam) == k_about_id) {
+                about::AboutWindow::show(handle());
+                return 0;
+            }
             if (LOWORD(wparam) == k_connect_id) {
                 on_connect_clicked();
                 return 0;
@@ -169,6 +175,7 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
 void ConnectWindow::create_controls() {
     auto* const parent = handle();
     m_title = ui::create_control(parent, L"STATIC", "Connect to your PC", SS_LEFT, 0);
+    m_about = ui::create_control(parent, L"BUTTON", "i", BS_PUSHBUTTON | WS_TABSTOP, k_about_id);
     m_address.create(parent, k_address_id, k_remove_id);
     m_address.show(m_settings.pcs);
     m_pin_label = ui::create_control(parent, L"STATIC", "PIN", SS_LEFT, 0);
@@ -208,6 +215,7 @@ void ConnectWindow::apply_fonts() {
              m_pin,
              m_connect,
              m_status,
+             m_about,
          }) {
         ui::set_font(control, m_body_font.get());
     }
@@ -226,7 +234,8 @@ void ConnectWindow::layout() const {
     };
     const int left = columns.label_left;
     const int wide = scale(k_width - 48);
-    ui::move(m_title, left, scale(16), wide, scale(28));
+    ui::move(m_title, left, scale(16), wide - scale(36), scale(28));
+    ui::move(m_about, scale(k_width - 24 - 28), scale(16), scale(28), scale(28));
     m_address.layout(left, columns.field_left, columns.field_width, scale(58), dpi());
     ui::move(m_pin_label, left, scale(98), scale(100), scale(22));
     ui::move(m_pin, columns.field_left, scale(94), columns.field_width, scale(28));

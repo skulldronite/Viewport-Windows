@@ -329,6 +329,7 @@ target_link_libraries(
         viewport::clipboard
         viewport::host_broker
         viewport::host_display
+        viewport::about
         viewport::host_drop
         viewport::host_engine
         viewport::host_agent
