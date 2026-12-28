@@ -28,7 +28,7 @@ public:
     /// now wanted and not yet known.
     [[nodiscard]] std::optional<LogKey> toggle(std::size_t index);
 
-    [[nodiscard]] const std::vector<Shown>& rows() const noexcept { return m_shown; }
+    [[nodiscard]] const std::vector<Shown>& shown() const noexcept { return m_shown; }
 
 private:
     void rebuild();

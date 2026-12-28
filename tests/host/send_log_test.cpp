@@ -119,21 +119,21 @@ TEST(LogTreeTest, FoldersStartClosedAndAskForTheirContentOnce) {
     log.listed(1, listing());
     LogTree tree;
     tree.set_top(log.top());
-    ASSERT_EQ(tree.rows().size(), 2U);
+    ASSERT_EQ(tree.shown().size(), 2U);
 
     EXPECT_FALSE(tree.toggle(1).has_value()); // a file
     const auto wanted = tree.toggle(0);
     ASSERT_TRUE(wanted.has_value());
     tree.set_children(*wanted, log.children(*wanted));
-    ASSERT_EQ(tree.rows().size(), 4U);
-    EXPECT_EQ(tree.rows().at(1).depth, 1);
+    ASSERT_EQ(tree.shown().size(), 4U);
+    EXPECT_EQ(tree.shown().at(1).depth, 1);
 
     tree.set_top(log.top()); // news leaves it open
-    EXPECT_EQ(tree.rows().size(), 4U);
+    EXPECT_EQ(tree.shown().size(), 4U);
     EXPECT_FALSE(tree.toggle(0).has_value());
-    EXPECT_EQ(tree.rows().size(), 2U);
+    EXPECT_EQ(tree.shown().size(), 2U);
     EXPECT_FALSE(tree.toggle(0).has_value()); // known already
-    EXPECT_EQ(tree.rows().size(), 4U);
+    EXPECT_EQ(tree.shown().size(), 4U);
 }
 
 } // namespace

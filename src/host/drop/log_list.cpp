@@ -110,7 +110,7 @@ void LogList::refresh() noexcept {
     const LRESULT top = SendMessageW(m_list, LB_GETTOPINDEX, 0, 0);
     const LRESULT chosen = SendMessageW(m_list, LB_GETCURSEL, 0, 0);
     SetWindowRedraw(m_list, FALSE);
-    SendMessageW(m_list, LB_SETCOUNT, m_tree->rows().size(), 0);
+    SendMessageW(m_list, LB_SETCOUNT, m_tree->shown().size(), 0);
     SendMessageW(m_list, LB_SETTOPINDEX, static_cast<WPARAM>(top), 0);
     SendMessageW(m_list, LB_SETCURSEL, static_cast<WPARAM>(chosen), 0);
     SetWindowRedraw(m_list, TRUE);
@@ -119,14 +119,14 @@ void LogList::refresh() noexcept {
 
 std::size_t LogList::selected() const noexcept {
     const LRESULT chosen = SendMessageW(m_list, LB_GETCURSEL, 0, 0);
-    return chosen < 0 ? m_tree->rows().size() : static_cast<std::size_t>(chosen);
+    return chosen < 0 ? m_tree->shown().size() : static_cast<std::size_t>(chosen);
 }
 
 void LogList::draw(const DRAWITEMSTRUCT& item) const {
-    if (item.itemID >= m_tree->rows().size()) {
+    if (item.itemID >= m_tree->shown().size()) {
         return;
     }
-    const LogTree::Shown& shown = m_tree->rows().at(item.itemID);
+    const LogTree::Shown& shown = m_tree->shown().at(item.itemID);
     const ui::theme::ListColours colours = ui::theme::list_colours();
     const bool chosen = (item.itemState & ODS_SELECTED) != 0;
     const wil::unique_hbrush back{CreateSolidBrush(chosen ? colours.selected : colours.back)};
@@ -170,7 +170,7 @@ void LogList::draw(const DRAWITEMSTRUCT& item) const {
 void LogList::clicked(POINT at) const {
     const LRESULT hit = SendMessageW(m_list, LB_ITEMFROMPOINT, 0, MAKELPARAM(at.x, at.y));
     const auto index = static_cast<std::size_t>(LOWORD(hit));
-    if (HIWORD(hit) == 0 && index < m_tree->rows().size()) {
+    if (HIWORD(hit) == 0 && index < m_tree->shown().size()) {
         m_toggle(index); // anywhere on a folder's row, not only on its arrow
     }
 }
