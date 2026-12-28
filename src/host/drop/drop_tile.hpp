@@ -48,6 +48,8 @@ public:
     [[nodiscard]] Status show(bool own_icon = false);
     /// The user asked for the window: starts it again if it was closed, and brings it forward.
     [[nodiscard]] Status open();
+    /// Cancels everything being sent, as the window's Cancel button does.
+    void cancel_all();
     /// Marks what is still being sent as failed: nothing will be heard of it any more.
     void end_sendings() noexcept;
     /// Whether something is being sent, and how many listed items are not; for the window too,

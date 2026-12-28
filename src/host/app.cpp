@@ -130,12 +130,22 @@ void stop_sharing(drop::DropTile& tile, SharedClipboard& clipboard) {
 }
 
 /// Asked before Viewport Host closes, which loses the "Send To PC" list.
-[[nodiscard]] bool may_close(const drop::DropTile* tile, const HostWindow* view) {
+[[nodiscard]] bool may_close(drop::DropTile* tile, const HostWindow* view) {
     if (tile == nullptr || view == nullptr) {
         return true;
     }
     const auto question = drop::host_close_prompt(tile->sending(), tile->unsent());
-    return !question || ui::confirm(view->handle(), L"Viewport Host", *question);
+    if (question && !ui::confirm(view->handle(), L"Viewport Host", *question)) {
+        return false;
+    }
+    if (tile->sending()) {
+        // Cancelled, not just cut off, so that the other PC keeps what arrived complete. It
+        // learns this from the answer to its next request, so the session stays up a moment.
+        constexpr DWORD k_cancel_grace_ms = 1000;
+        tile->cancel_all();
+        Sleep(k_cancel_grace_ms);
+    }
+    return true;
 }
 
 } // namespace
