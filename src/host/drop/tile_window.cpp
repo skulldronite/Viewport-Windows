@@ -311,6 +311,7 @@ void TileWindow::lay_out() noexcept {
     ui::move(m_status, margin, status, width, scale(k_status_height));
     ui::move(m_send_button, margin, buttons, half, button);
     ui::move(m_cancel, margin + half + gap, buttons, width - half - gap, button);
+    InvalidateRect(m_hint, nullptr, TRUE); // its text is centred: redraw it for the new width
     InvalidateRect(handle(), nullptr, TRUE);
 }
 
