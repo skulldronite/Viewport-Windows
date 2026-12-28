@@ -17,19 +17,25 @@
 #include "host/drop/tile_list.hpp"
 #include "host/drop/tile_pipe.hpp"
 #include "host/drop/tile_progress.hpp"
+#include "host/drop/tile_settings.hpp"
 #include "ui/window.hpp"
 
 namespace viewport::host::drop {
 
 class TileWindow : public ui::Window {
 public:
-    explicit TileWindow(HostPipe& pipe)
-        : m_pipe{pipe}, m_list{m_items, [this](std::size_t index) { remove(index); }} {}
+    /// Its settings are kept in `settings`.
+    TileWindow(HostPipe& pipe, std::filesystem::path settings)
+        : m_pipe{pipe},
+          m_settings_file{std::move(settings)},
+          m_list{m_items, [this](std::size_t index) { remove(index); }} {}
 
     /// Creates the window in the bottom right corner of the work area, without showing it.
     [[nodiscard]] Status create();
 
-    /// Takes what was dragged onto the window, or picked.
+    /// What was dragged onto the window: sent at once if that is ticked, else listed.
+    void dragged(const std::vector<std::filesystem::path>& paths);
+    /// Puts items on the list.
     void take(const std::vector<std::filesystem::path>& paths);
 
     /// Shows or hides the frame that says a drop will be taken here.
@@ -56,6 +62,8 @@ private:
     void lay_out() noexcept;
 
     HostPipe& m_pipe;
+    std::filesystem::path m_settings_file;
+    TileSettings m_settings;
     Sendings m_sendings;
     ItemList m_items;
     TileList m_list;
@@ -63,6 +71,7 @@ private:
     HWND m_hint = nullptr;
     HWND m_add_files = nullptr;
     HWND m_add_folder = nullptr;
+    HWND m_at_once = nullptr;
     HWND m_send_button = nullptr;
     HWND m_cancel = nullptr;
     HWND m_status = nullptr;

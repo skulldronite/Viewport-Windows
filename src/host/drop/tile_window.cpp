@@ -38,11 +38,13 @@ constexpr int k_add_folder_id = 102;
 constexpr int k_send_id = 103;
 constexpr int k_list_id = 104;
 constexpr int k_cancel_id = 105;
+constexpr int k_at_once_id = 106;
 
 constexpr UINT k_measured_message = WM_APP + 1;
 constexpr UINT k_heard_message = WM_APP + 2;
 
 constexpr int k_status_height = 16;
+constexpr int k_check_height = 20;
 constexpr int k_bar_height = 6;
 
 } // namespace
@@ -94,6 +96,17 @@ void TileWindow::create_controls() {
     m_add_files = ui::create_control(handle(), L"BUTTON", "Add files", k_button, k_add_files_id);
     m_add_folder = ui::create_control(handle(), L"BUTTON", "Add folder", k_button, k_add_folder_id);
     m_list.create(handle(), k_list_id);
+    m_at_once = ui::create_control(
+        handle(),
+        L"BUTTON",
+        "Send dragged files immediately",
+        BS_AUTOCHECKBOX | WS_TABSTOP,
+        k_at_once_id
+    );
+    m_settings = load_tile_settings(m_settings_file);
+    SendMessageW(
+        m_at_once, BM_SETCHECK, m_settings.send_dragged_at_once ? BST_CHECKED : BST_UNCHECKED, 0
+    );
     m_send_button = ui::create_control(
         handle(), L"BUTTON", "Send to PC", BS_DEFPUSHBUTTON | WS_TABSTOP, k_send_id
     );
@@ -105,6 +118,14 @@ void TileWindow::create_controls() {
     theme::attach(handle());
     show_items();
     show_progress();
+}
+
+void TileWindow::dragged(const std::vector<std::filesystem::path>& paths) {
+    if (!m_settings.send_dragged_at_once) {
+        take(paths);
+    } else if (!paths.empty()) {
+        send(paths, false); // the list stays as it is
+    }
 }
 
 void TileWindow::take(const std::vector<std::filesystem::path>& paths) {
@@ -223,6 +244,9 @@ void TileWindow::command(int id) {
         send_list();
     } else if (id == k_cancel_id) {
         cancel();
+    } else if (id == k_at_once_id) {
+        m_settings.send_dragged_at_once = SendMessageW(m_at_once, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        save_tile_settings(m_settings_file, m_settings);
     }
 }
 
@@ -253,8 +277,16 @@ void TileWindow::lay_out() noexcept {
         return;
     }
     m_font = ui::create_font(dpi(), k_font_points);
-    for (HWND control :
-         {m_hint, m_add_files, m_add_folder, m_list.handle(), m_send_button, m_cancel, m_status}) {
+    for (HWND control : {
+             m_hint,
+             m_add_files,
+             m_add_folder,
+             m_list.handle(),
+             m_at_once,
+             m_send_button,
+             m_cancel,
+             m_status,
+         }) {
         ui::set_font(control, m_font.get());
     }
     m_list.set_dpi(dpi());
@@ -271,9 +303,11 @@ void TileWindow::lay_out() noexcept {
     const int buttons = client.bottom - margin - button;
     const int bar = buttons - gap - scale(k_bar_height);
     const int status = bar - (gap / 2) - scale(k_status_height);
+    const int check = status - (gap / 2) - scale(k_check_height);
     m_bar = {.left = margin, .top = bar, .right = margin + width, .bottom = buttons - gap};
-    ui::move(m_list.handle(), margin, top, width, status - gap - top);
-    ui::move(m_hint, margin, top + (2 * gap), width, status - (3 * gap) - top);
+    ui::move(m_list.handle(), margin, top, width, check - gap - top);
+    ui::move(m_hint, margin, top + (2 * gap), width, check - (3 * gap) - top);
+    ui::move(m_at_once, margin, check, width, scale(k_check_height));
     ui::move(m_status, margin, status, width, scale(k_status_height));
     ui::move(m_send_button, margin, buttons, half, button);
     ui::move(m_cancel, margin + half + gap, buttons, width - half - gap, button);

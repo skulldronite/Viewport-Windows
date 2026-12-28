@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "host/drop/tile_items.hpp"
+#include "host/drop/tile_settings.hpp"
 
 namespace viewport::host::drop {
 namespace {
@@ -63,6 +64,20 @@ TEST(TileItemsTest, ShowsSizes) {
         describe({.path = {}, .size = {.bytes = 10, .files = 1, .folder = true}, .measured = true}),
         L"1 file, 10 bytes"
     );
+}
+
+TEST(TileSettingsTest, SendsDraggedFilesAtOnceOnlyOnceAskedTo) {
+    const auto folder = std::filesystem::temp_directory_path() / "viewport-tile-settings";
+    std::filesystem::remove_all(folder);
+    const auto file = folder / "droptile.ini";
+    EXPECT_FALSE(load_tile_settings(file).send_dragged_at_once);
+
+    save_tile_settings(file, {.send_dragged_at_once = true});
+    EXPECT_TRUE(load_tile_settings(file).send_dragged_at_once);
+    save_tile_settings(file, {});
+    EXPECT_FALSE(load_tile_settings(file).send_dragged_at_once);
+
+    std::filesystem::remove_all(folder);
 }
 
 } // namespace

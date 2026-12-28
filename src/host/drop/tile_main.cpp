@@ -71,7 +71,7 @@ int WINAPI wWinMain(
         own_icon ? viewport::host::drop::k_send_app_user_model_id
                  : viewport::host::drop::k_app_user_model_id
     );
-    viewport::host::drop::TileWindow tile{pipe};
+    viewport::host::drop::TileWindow tile{pipe, viewport::host::drop::tile_settings_path()};
     if (!connected || !tile.create()) {
         return 1;
     }
@@ -82,7 +82,7 @@ int WINAPI wWinMain(
     const auto accepting = registration.accept(
         tile.handle(),
         [&tile](const std::vector<std::filesystem::path>& files, POINT /*screen*/) {
-            tile.take(files);
+            tile.dragged(files);
         },
         [&tile](bool hovering) { tile.set_hovering(hovering); }
     );

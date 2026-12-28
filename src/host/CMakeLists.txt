@@ -282,6 +282,8 @@ target_sources(
         drop/tile_messages.hpp
         drop/tile_progress.cpp
         drop/tile_progress.hpp
+        drop/tile_settings.cpp
+        drop/tile_settings.hpp
 )
 target_link_libraries(
     viewport_host_drop
