@@ -1,0 +1,47 @@
+// The window's end of the pipe to the host window.
+
+#pragma once
+
+#include <windows.h>
+
+#include <wil/resource.h>
+
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "host/drop/tile_messages.hpp"
+
+namespace viewport::host::drop {
+
+class HostPipe {
+public:
+    HostPipe() = default;
+    HostPipe(const HostPipe&) = delete;
+    HostPipe& operator=(const HostPipe&) = delete;
+    HostPipe(HostPipe&&) = delete;
+    HostPipe& operator=(HostPipe&&) = delete;
+    ~HostPipe();
+
+    /// False if there is no host window listening.
+    [[nodiscard]] bool open(const wchar_t* name);
+    /// Reads what the host says on a thread of its own; `window` is posted `message` when there
+    /// is something to take().
+    void listen(HWND window, UINT message);
+    /// False if it could not be sent. One thread at a time.
+    [[nodiscard]] bool send(const std::wstring& request) noexcept;
+    [[nodiscard]] std::vector<TileStatus> take();
+
+private:
+    void run(HWND window, UINT message);
+
+    wil::unique_hfile m_pipe;
+    wil::unique_event_nothrow m_stop;
+    std::mutex m_mutex; ///< Guards m_statuses.
+    std::vector<TileStatus> m_statuses;
+    std::thread m_thread;
+};
+
+} // namespace viewport::host::drop

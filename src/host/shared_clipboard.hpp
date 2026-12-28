@@ -14,6 +14,7 @@
 
 #include "clipboard/clipboard_share.hpp"
 #include "clipboard/clipboard_sync.hpp"
+#include "host/drop/drop_tile.hpp"
 #include "protocol/control_messages.hpp"
 #include "session/control_channel.hpp"
 
@@ -33,8 +34,12 @@ public:
     /// The laptop's bulk connection: drag and drop always, and the clipboard if "Everything"
     /// was asked.
     void connected(std::unique_ptr<session::ControlChannel> channel);
-    /// Copies what was dragged onto the tile to the laptop.
-    void drop(std::vector<std::filesystem::path> files);
+    /// Copies what was dragged onto the tile to the laptop; false if there is none.
+    bool drop(std::uint32_t ticket, std::vector<std::filesystem::path> files);
+    void cancel_drop(std::uint32_t ticket);
+    /// Has the tile told how each drop fares. Call before there is a connection; the tile must
+    /// outlive the sharing, or the sharing be stopped first.
+    void report_drops_to(drop::DropTile& tile);
     /// A piece of the laptop's copy; ignored unless sharing text and images.
     void receive(const protocol::ClipboardChunk& chunk);
     /// The session ended or lost its laptop.
@@ -42,6 +47,7 @@ public:
 
 private:
     Send m_send;
+    clipboard::SentReport m_report;
     std::atomic<protocol::ClipboardMode> m_mode{protocol::ClipboardMode::Off};
     std::atomic<bool> m_at_once = false;
     clipboard::ClipboardSync m_sync; ///< Destroyed before m_send, which its thread calls.

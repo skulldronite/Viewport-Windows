@@ -6,12 +6,14 @@
 
 #include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <vector>
 
 #include "common/error.hpp"
 #include "host/drop/pick_items.hpp"
+#include "host/drop/tile_messages.hpp"
 #include "ui/controls.hpp"
 #include "ui/theme.hpp"
 #include "ui/window.hpp"
@@ -35,8 +37,13 @@ constexpr int k_add_files_id = 101;
 constexpr int k_add_folder_id = 102;
 constexpr int k_send_id = 103;
 constexpr int k_list_id = 104;
+constexpr int k_cancel_id = 105;
 
 constexpr UINT k_measured_message = WM_APP + 1;
+constexpr UINT k_heard_message = WM_APP + 2;
+
+constexpr int k_status_height = 16;
+constexpr int k_bar_height = 6;
 
 } // namespace
 
@@ -57,6 +64,7 @@ Status TileWindow::create() {
     }
     create_controls();
     m_measurer.start(handle(), k_measured_message);
+    m_pipe.listen(handle(), k_heard_message);
     RECT work{};
     RECT window{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
@@ -89,10 +97,14 @@ void TileWindow::create_controls() {
     m_send_button = ui::create_control(
         handle(), L"BUTTON", "Send to PC", BS_DEFPUSHBUTTON | WS_TABSTOP, k_send_id
     );
+    m_cancel =
+        ui::create_control(handle(), L"BUTTON", "Cancel", BS_PUSHBUTTON | WS_TABSTOP, k_cancel_id);
+    m_status = ui::create_control(handle(), L"STATIC", "", SS_LEFTNOWORDWRAP, 0);
     lay_out();
     ui::order_tabs_by_position(handle());
     theme::attach(handle());
     show_items();
+    show_progress();
 }
 
 void TileWindow::take(const std::vector<std::filesystem::path>& paths) {
@@ -110,12 +122,41 @@ void TileWindow::remove(std::size_t index) {
 }
 
 void TileWindow::send_list() {
-    const std::vector<std::filesystem::path> paths = m_items.paths();
-    if (!paths.empty()) {
-        m_send(paths);
-        m_items.remove(paths);
-        show_items();
+    if (!m_sendings.from_list() && !m_items.items().empty()) {
+        send(m_items.paths(), true);
     }
+}
+
+void TileWindow::send(std::vector<std::filesystem::path> paths, bool listed) {
+    const std::uint32_t ticket = m_sendings.begin(paths, listed);
+    if (!m_pipe.send(write_send(ticket, paths))) {
+        m_sendings.update({.ticket = ticket, .state = TileState::Failed});
+    }
+    show_items();
+    show_progress();
+}
+
+void TileWindow::cancel() {
+    for (const std::uint32_t ticket : m_sendings.tickets()) {
+        if (!m_pipe.send(write_cancel(ticket))) {
+            m_sendings.update({.ticket = ticket, .state = TileState::Failed});
+        }
+    }
+    show_progress();
+}
+
+void TileWindow::hear() {
+    for (const TileStatus& status : m_pipe.take()) {
+        m_items.remove(m_sendings.update(status));
+    }
+    show_items();
+    show_progress();
+}
+
+void TileWindow::show_progress() noexcept {
+    SetWindowTextW(m_status, m_sendings.line().c_str());
+    EnableWindow(m_cancel, m_sendings.active() ? TRUE : FALSE);
+    InvalidateRect(handle(), &m_bar, TRUE);
 }
 
 void TileWindow::show_items() noexcept {
@@ -123,7 +164,7 @@ void TileWindow::show_items() noexcept {
     m_list.refresh();
     ShowWindow(m_list.handle(), empty ? SW_HIDE : SW_SHOWNA);
     ShowWindow(m_hint, empty ? SW_SHOWNA : SW_HIDE);
-    EnableWindow(m_send_button, empty ? FALSE : TRUE);
+    EnableWindow(m_send_button, empty || m_sendings.from_list() ? FALSE : TRUE);
 }
 
 void TileWindow::set_hovering(bool hovering) noexcept {
@@ -153,6 +194,9 @@ std::optional<LRESULT> TileWindow::on_message(UINT message, WPARAM wparam, LPARA
                 return -2; // handled
             }
             return -1;
+        case k_heard_message:
+            hear();
+            return 0;
         case k_measured_message:
             for (const auto& [path, size] : m_measurer.take()) {
                 m_items.measured(path, size);
@@ -177,29 +221,40 @@ void TileWindow::command(int id) {
         take(pick_items(handle(), Pick::Folders));
     } else if (id == k_send_id) {
         send_list();
+    } else if (id == k_cancel_id) {
+        cancel();
     }
 }
 
 void TileWindow::paint() noexcept {
     const auto painting = wil::BeginPaint(handle());
+    const wil::unique_hbrush accent{CreateSolidBrush(theme::accent())};
+    if (m_sendings.active()) {
+        const wil::unique_hbrush groove{CreateSolidBrush(theme::list_colours().back)};
+        FillRect(painting.get(), &m_bar, groove.get());
+        RECT filled = m_bar;
+        filled.right =
+            filled.left + static_cast<int>(m_sendings.fraction() * (m_bar.right - m_bar.left));
+        FillRect(painting.get(), &filled, accent.get());
+    }
     if (!m_hovering) {
         return;
     }
     RECT area{};
     GetClientRect(handle(), &area);
-    const wil::unique_hbrush brush{CreateSolidBrush(theme::accent())};
     for (int ring = 0; ring < scale(k_frame); ++ring) {
-        FrameRect(painting.get(), &area, brush.get());
+        FrameRect(painting.get(), &area, accent.get());
         InflateRect(&area, -1, -1);
     }
 }
 
 void TileWindow::lay_out() noexcept {
-    if (m_send_button == nullptr) {
+    if (m_status == nullptr) {
         return;
     }
     m_font = ui::create_font(dpi(), k_font_points);
-    for (HWND control : {m_hint, m_add_files, m_add_folder, m_list.handle(), m_send_button}) {
+    for (HWND control :
+         {m_hint, m_add_files, m_add_folder, m_list.handle(), m_send_button, m_cancel, m_status}) {
         ui::set_font(control, m_font.get());
     }
     m_list.set_dpi(dpi());
@@ -213,10 +268,16 @@ void TileWindow::lay_out() noexcept {
     ui::move(m_add_files, margin, margin, half, button);
     ui::move(m_add_folder, margin + half + gap, margin, width - half - gap, button);
     const int top = margin + button + gap;
-    const int bottom = client.bottom - margin - button;
-    ui::move(m_list.handle(), margin, top, width, bottom - gap - top);
-    ui::move(m_hint, margin, top + (2 * gap), width, bottom - (3 * gap) - top);
-    ui::move(m_send_button, margin, bottom, width, button);
+    const int buttons = client.bottom - margin - button;
+    const int bar = buttons - gap - scale(k_bar_height);
+    const int status = bar - (gap / 2) - scale(k_status_height);
+    m_bar = {.left = margin, .top = bar, .right = margin + width, .bottom = buttons - gap};
+    ui::move(m_list.handle(), margin, top, width, status - gap - top);
+    ui::move(m_hint, margin, top + (2 * gap), width, status - (3 * gap) - top);
+    ui::move(m_status, margin, status, width, scale(k_status_height));
+    ui::move(m_send_button, margin, buttons, half, button);
+    ui::move(m_cancel, margin + half + gap, buttons, width - half - gap, button);
+    InvalidateRect(handle(), nullptr, TRUE);
 }
 
 } // namespace viewport::host::drop

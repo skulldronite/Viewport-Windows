@@ -305,10 +305,12 @@ int run_broker(int show_command, bool helper_requested) {
 
     drop::DropTile tile{
         executable_path().replace_filename(L"ViewportDropTile.exe"),
-        [&clipboard](std::vector<std::filesystem::path> files) {
-            clipboard.drop(std::move(files));
+        [&clipboard](std::uint32_t ticket, std::vector<std::filesystem::path> files) {
+            return clipboard.drop(ticket, std::move(files));
         },
+        [&clipboard](std::uint32_t ticket) { clipboard.cancel_drop(ticket); }
     };
+    clipboard.report_drops_to(tile);
 
     session::HostServerEvents events{
         .pin_changed = [&view](const crypto::Pin& pin) { view.show_pin(pin); },

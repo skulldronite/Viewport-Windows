@@ -172,7 +172,7 @@ TEST_F(ShareTest, AFullPieceOfAFileTravels) {
 }
 TEST_F(ShareTest, WhatIsDraggedHereIsOfferedAndServed) {
     Sleep(300); // the share is connected
-    m_share.drop({write_file(L"dragged.txt", "content")}, 11, 22);
+    EXPECT_TRUE(m_share.drop({.files = {write_file(L"dragged.txt", "content")}, .x = 11, .y = 22}));
 
     const auto drop = next<protocol::DropOffer>();
     ASSERT_TRUE(drop.has_value());

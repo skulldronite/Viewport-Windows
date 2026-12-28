@@ -85,8 +85,9 @@ struct ClipboardFetch {
 
 enum class FetchStatus : std::uint8_t {
     Ok = 0,
-    Gone = 1,   ///< The offer was replaced, or the source changed.
-    Failed = 2, ///< It could not be read.
+    Gone = 1,      ///< The offer was replaced, or the source changed.
+    Failed = 2,    ///< It could not be read.
+    Cancelled = 3, ///< The sender of a drop cancelled it.
 };
 
 struct ClipboardData {
@@ -112,7 +113,22 @@ struct DropOffer {
     bool operator==(const DropOffer&) const = default;
 };
 
-using BulkMessage = std::variant<ClipboardOffer, ClipboardFetch, ClipboardData, DropOffer>;
+enum class DropOutcome : std::uint8_t {
+    Saved = 0,
+    Cancelled = 1,
+    Failed = 2,
+};
+
+/// The receiver of a drop has finished with it.
+struct DropEnded {
+    std::uint32_t offer = 0; ///< Has k_drop_offer_bit.
+    DropOutcome outcome = DropOutcome::Failed;
+
+    bool operator==(const DropEnded&) const = default;
+};
+
+using BulkMessage =
+    std::variant<ClipboardOffer, ClipboardFetch, ClipboardData, DropOffer, DropEnded>;
 
 /// The message must be valid (as decode_bulk_message would accept).
 [[nodiscard]] std::vector<std::byte> encode_bulk_message(const BulkMessage& message);

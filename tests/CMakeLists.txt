@@ -45,6 +45,7 @@ viewport_add_test(
         clipboard/drop_target_test.cpp
         clipboard/file_receiver_test.cpp
         clipboard/offer_test.cpp
+        clipboard/sent_drops_test.cpp
         clipboard/sparse_file_test.cpp
         clipboard/system_clipboard_test.cpp
     LIBRARIES viewport::clipboard viewport::crypto viewport::net ole32 shell32
@@ -148,6 +149,7 @@ viewport_add_test(
         host/display_match_test.cpp
         host/drop_test.cpp
         host/tile_items_test.cpp
+        host/tile_messages_test.cpp
         host/encoder_choice_test.cpp
         host/firewall_test.cpp
         host/frame_bridge_test.cpp

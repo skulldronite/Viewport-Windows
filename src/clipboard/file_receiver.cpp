@@ -147,6 +147,9 @@ SaveResult Saver::fill(std::uint32_t index, const protocol::OfferedFile& file, H
             std::min<std::uint64_t>(file.size - offset, protocol::k_max_bulk_read)
         );
         const auto piece = m_fetch(index, offset, length);
+        if (piece && piece->status == protocol::FetchStatus::Cancelled) {
+            return SaveResult::Cancelled;
+        }
         if (!piece || piece->status != protocol::FetchStatus::Ok || piece->total != file.size
             || piece->bytes.size() != length) {
             return SaveResult::Failed;

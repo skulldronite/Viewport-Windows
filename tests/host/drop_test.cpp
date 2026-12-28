@@ -92,7 +92,7 @@ TEST(DropTileTest, RunsWhileShown) {
     if (!shell_user_token()) {
         GTEST_SKIP() << "no Explorer shell in this session";
     }
-    DropTile tile{VIEWPORT_DROP_TILE_PROGRAM, [](const Paths&) {}};
+    DropTile tile{VIEWPORT_DROP_TILE_PROGRAM, [](std::uint32_t, const Paths&) { return true; }};
     const std::vector<HWND> before = tile_windows();
     const int others = static_cast<int>(before.size());
 
@@ -123,7 +123,7 @@ TEST(DropTileTest, TakesAnIconOfItsOwnWhenAsked) {
     if (!shell_user_token()) {
         GTEST_SKIP() << "no Explorer shell in this session";
     }
-    DropTile tile{VIEWPORT_DROP_TILE_PROGRAM, [](const Paths&) {}};
+    DropTile tile{VIEWPORT_DROP_TILE_PROGRAM, [](std::uint32_t, const Paths&) { return true; }};
     const std::vector<HWND> before = tile_windows();
     const int others = static_cast<int>(before.size());
     const auto new_tile = [&before] -> HWND {

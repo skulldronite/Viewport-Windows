@@ -49,9 +49,11 @@ public:
     /// Starts sharing, replacing an earlier start(). Returns at once.
     void start(ShareOptions options);
 
-    /// Sends what was dragged to the other computer; dropped there at (x, y), in MouseMove
-    /// coordinates. Ignored before start().
-    void drop(std::vector<std::filesystem::path> files, std::uint16_t x, std::uint16_t y);
+    /// Sends what was dragged to the other computer. False, and nothing happens, before
+    /// start().
+    bool drop(OutgoingDrop dragged);
+    /// Stops sending the drop of this ticket.
+    void cancel_drop(std::uint32_t ticket);
 
     /// Stops: pastes in progress fail, the other computer's content leaves the clipboard.
     void stop() noexcept;

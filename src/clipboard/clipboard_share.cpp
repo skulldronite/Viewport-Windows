@@ -54,6 +54,21 @@ void ClipboardShare::Worker::disconnect() noexcept {
     }
     arrived.notify_all();
     offer_event.SetEvent();
+    fail_drops();
+}
+
+void ClipboardShare::Worker::fail_drops() noexcept try {
+    std::deque<OutgoingDrop> waiting;
+    {
+        const std::scoped_lock lock{mutex};
+        waiting.swap(outgoing);
+    }
+    for (const OutgoingDrop& dragged : waiting) {
+        drops->sent().failed(dragged.ticket);
+    }
+    drops->sent().fail_all();
+} catch (const std::exception& failure) {
+    log::warning("drops not reported as failed: {}", failure.what()); // e.g. out of memory
 }
 
 void ClipboardShare::Worker::run() try {
@@ -85,7 +100,11 @@ void ClipboardShare::Worker::run() try {
                 return send_bulk(*link, fetch);
             });
     }
-    drops->start(fetcher);
+    drops->start(fetcher, [link = channel](const protocol::DropEnded& ended) {
+        if (!send_bulk(*link, ended)) {
+            log::debug("the end of a drop not sent");
+        }
+    });
     if (options.copy_ahead_root) {
         const auto user = options.drops.as_user ? options.drops.as_user() : nullptr;
         if (user || !options.drops.as_user) {
@@ -191,6 +210,10 @@ bool ClipboardShare::Worker::take(protocol::BulkMessage message) {
         fetcher->deliver(std::move(*data)); // set before the reading thread started
         return true;
     }
+    if (const auto* const ended = std::get_if<protocol::DropEnded>(&message)) {
+        drops->sent().ended(ended->offer, ended->outcome);
+        return true;
+    }
     const std::scoped_lock lock{mutex};
     if (auto* const dropped = std::get_if<protocol::DropOffer>(&message)) {
         if (may_share()) {
@@ -255,10 +278,11 @@ void ClipboardShare::Worker::send_drop(std::unique_lock<std::mutex>& lock) {
     outgoing.pop_front();
     const Channel link = channel;
     lock.unlock(); // listing folders can take a while
-    if (link && may_share()) {
-        if (auto offer = drops->offer(dropped); offer && !send_offer(*link, std::move(*offer))) {
-            log::debug("dropped files not offered");
-        }
+    if (!link || !may_share()) {
+        drops->sent().failed(dropped.ticket);
+    } else if (auto offer = drops->offer(dropped); offer && !send_offer(*link, std::move(*offer))) {
+        log::debug("dropped files not offered");
+        drops->sent().failed(dropped.ticket);
     }
 }
 
@@ -282,18 +306,31 @@ void ClipboardShare::start(ShareOptions options) {
     m_worker = std::move(worker);
 }
 
-void ClipboardShare::drop(
-    std::vector<std::filesystem::path> files, std::uint16_t x, std::uint16_t y
-) {
+bool ClipboardShare::drop(OutgoingDrop dragged) {
     const std::scoped_lock lock{m_mutex};
-    if (!m_worker || files.empty()) {
+    if (!m_worker || dragged.files.empty()) {
+        return false;
+    }
+    {
+        const std::scoped_lock inner{m_worker->mutex};
+        m_worker->outgoing.push_back(std::move(dragged));
+    }
+    m_worker->arrived.notify_all();
+    return true;
+}
+
+void ClipboardShare::cancel_drop(std::uint32_t ticket) {
+    const std::scoped_lock lock{m_mutex};
+    if (!m_worker || ticket == 0) {
         return;
     }
     {
         const std::scoped_lock inner{m_worker->mutex};
-        m_worker->outgoing.push_back({.files = std::move(files), .x = x, .y = y});
+        std::erase_if(m_worker->outgoing, [ticket](const OutgoingDrop& waiting) {
+            return waiting.ticket == ticket;
+        });
     }
-    m_worker->arrived.notify_all();
+    m_worker->drops->sent().cancel(ticket);
 }
 
 void ClipboardShare::stop() noexcept {

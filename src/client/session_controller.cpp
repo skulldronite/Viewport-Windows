@@ -244,7 +244,7 @@ void SessionController::start_stream(const protocol::StreamStarted& stream) {
             m_wake();
         },
         [this](std::vector<std::filesystem::path> files, protocol::MouseMove at) {
-            m_share.drop(std::move(files), at.x, at.y);
+            m_share.drop({.files = std::move(files), .x = at.x, .y = at.y});
         }
     );
     if (!player) {

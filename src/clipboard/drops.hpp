@@ -17,6 +17,7 @@
 
 #include "clipboard/fetcher.hpp"
 #include "clipboard/local_offer.hpp"
+#include "clipboard/sent_drops.hpp"
 #include "protocol/bulk_messages.hpp"
 
 namespace viewport::clipboard {
@@ -30,6 +31,8 @@ struct DropHooks {
     std::function<std::shared_ptr<void>()> as_user;
     /// Whether a progress window is shown (tests switch it off).
     bool show_progress = true;
+    /// Told how what was dragged here fares on the other computer; may be empty.
+    SentReport report;
 };
 
 /// Something dragged here, to be sent to the other computer.
@@ -37,12 +40,16 @@ struct OutgoingDrop {
     std::vector<std::filesystem::path> files;
     std::uint16_t x = 0;
     std::uint16_t y = 0;
+    std::uint32_t ticket = 0; ///< To report it by; 0: nobody is waiting to hear.
 };
 
 /// Thread-safe.
 class Drops {
 public:
-    explicit Drops(DropHooks hooks) : m_hooks{std::move(hooks)} {}
+    /// Tells the other computer something about its drop.
+    using Tell = std::function<void(const protocol::DropEnded&)>;
+
+    explicit Drops(DropHooks hooks) : m_hooks{std::move(hooks)}, m_sent{m_hooks.report} {}
     Drops(const Drops&) = delete;
     Drops& operator=(const Drops&) = delete;
     Drops(Drops&&) = delete;
@@ -50,7 +57,9 @@ public:
     ~Drops() { stop(); }
 
     /// Saving pieces come from `fetcher`.
-    void start(std::shared_ptr<Fetcher> fetcher);
+    void start(std::shared_ptr<Fetcher> fetcher, Tell tell);
+    /// The drops offered from here.
+    [[nodiscard]] SentDrops& sent() noexcept { return m_sent; }
     /// Cancels a transfer under way. The fetcher must have been closed.
     void stop() noexcept;
 
@@ -68,11 +77,12 @@ private:
     void save(const protocol::DropOffer& drop);
 
     DropHooks m_hooks;
+    SentDrops m_sent;
     std::shared_ptr<Fetcher> m_fetcher;
+    Tell m_tell;
     std::mutex m_mutex; ///< Guards everything down to m_stopping.
     std::condition_variable m_arrived;
     std::deque<protocol::DropOffer> m_incoming;
-    std::deque<std::pair<std::uint32_t, std::shared_ptr<LocalOffer>>> m_outgoing;
     std::uint32_t m_last_id = protocol::k_drop_offer_bit;
     bool m_stopping = false;
     std::thread m_thread;

@@ -18,17 +18,22 @@
 #include <vector>
 
 #include "common/error.hpp"
+#include "host/drop/tile_messages.hpp"
 
 namespace viewport::host::drop {
 
 /// Thread-safe.
 class DropTile {
 public:
-    /// Called on the tile's thread with what was dropped on it.
-    using Dropped = std::function<void(std::vector<std::filesystem::path>)>;
+    /// Called on the tile's thread with what is to be sent; false if it cannot be.
+    using Dropped = std::function<bool(std::uint32_t ticket, std::vector<std::filesystem::path>)>;
+    /// Called on the tile's thread when a sending is to stop.
+    using Cancelled = std::function<void(std::uint32_t ticket)>;
 
-    DropTile(std::filesystem::path program, Dropped dropped)
-        : m_program{std::move(program)}, m_dropped{std::move(dropped)} {}
+    DropTile(std::filesystem::path program, Dropped dropped, Cancelled cancelled = {})
+        : m_program{std::move(program)},
+          m_dropped{std::move(dropped)},
+          m_cancelled{std::move(cancelled)} {}
     DropTile(const DropTile&) = delete;
     DropTile& operator=(const DropTile&) = delete;
     DropTile(DropTile&&) = delete;
@@ -40,16 +45,23 @@ public:
     [[nodiscard]] Status show(bool own_icon = false);
     /// Ends it.
     void hide() noexcept;
+    /// Tells the tile how a sending fares; nothing if it is not running.
+    void report(const TileStatus& status) noexcept;
 
 private:
     /// Reads drops from the process 	ile, and from no other.
-    void listen(HANDLE pipe, DWORD tile) const;
+    void listen(HANDLE pipe, DWORD tile);
+    /// Acts on one message of the tile.
+    void take(std::wstring_view message);
     /// hide() with the mutex held.
     void end() noexcept;
 
     std::filesystem::path m_program;
     Dropped m_dropped;
-    std::mutex m_mutex; ///< Guards everything below.
+    Cancelled m_cancelled;
+    std::mutex m_report_mutex;    ///< Guards m_report_to; taken after m_mutex.
+    HANDLE m_report_to = nullptr; ///< The pipe, once the tile is on it.
+    std::mutex m_mutex;           ///< Guards everything below.
     wil::unique_event_nothrow m_stop;
     wil::unique_hfile m_pipe;
     wil::unique_handle m_job; ///< Ends the tile's process when it closes.

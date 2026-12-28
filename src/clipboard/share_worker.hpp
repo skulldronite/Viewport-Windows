@@ -55,6 +55,8 @@ struct ClipboardShare::Worker {
     void send_drop(std::unique_lock<std::mutex>& lock);
     /// Ends the connection and fails every paste that waits for it. Any thread.
     void disconnect() noexcept;
+    /// Reports what was dragged here and not yet saved there as failed. Any thread.
+    void fail_drops() noexcept;
     [[nodiscard]] bool may_share() const { return !options.allowed || options.allowed(); }
 
     ShareOptions options;

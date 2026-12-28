@@ -21,6 +21,8 @@ constexpr std::uint8_t k_offer_type = 1;
 constexpr std::uint8_t k_fetch_type = 2;
 constexpr std::uint8_t k_data_type = 3;
 constexpr std::uint8_t k_drop_type = 4;
+// 5 is a part of a large message (bulk_parts.cpp).
+constexpr std::uint8_t k_ended_type = 6;
 constexpr std::uint8_t k_all_formats = (1U << k_clipboard_format_count) - 1U;
 
 void write_offer(ByteWriter& writer, const ClipboardOffer& offer) {
@@ -46,6 +48,12 @@ void write(ByteWriter& writer, const DropOffer& drop) {
     writer.write(drop.x);
     writer.write(drop.y);
     write_offer(writer, drop.offer);
+}
+
+void write(ByteWriter& writer, const DropEnded& ended) {
+    writer.write(k_ended_type);
+    writer.write(ended.offer);
+    writer.write(std::to_underlying(ended.outcome));
 }
 
 void write(ByteWriter& writer, const ClipboardFetch& fetch) {
@@ -148,6 +156,16 @@ void write(ByteWriter& writer, const ClipboardData& data) {
     };
 }
 
+[[nodiscard]] std::optional<BulkMessage> read_ended(ByteReader& reader) {
+    const auto offer = reader.read<std::uint32_t>();
+    const auto outcome = reader.read<std::uint8_t>();
+    if (!offer || !outcome || (*offer & k_drop_offer_bit) == 0
+        || *outcome > std::to_underlying(DropOutcome::Failed)) {
+        return std::nullopt;
+    }
+    return DropEnded{.offer = *offer, .outcome = static_cast<DropOutcome>(*outcome)};
+}
+
 [[nodiscard]] std::optional<FetchStatus> to_status(std::uint8_t raw) noexcept {
     switch (raw) {
         case std::to_underlying(FetchStatus::Ok):
@@ -156,6 +174,8 @@ void write(ByteWriter& writer, const ClipboardData& data) {
             return FetchStatus::Gone;
         case std::to_underlying(FetchStatus::Failed):
             return FetchStatus::Failed;
+        case std::to_underlying(FetchStatus::Cancelled):
+            return FetchStatus::Cancelled;
         default:
             return std::nullopt;
     }
@@ -203,6 +223,8 @@ Result<BulkMessage> decode_bulk_message(std::span<const std::byte> bytes) {
             message = read_fetch(reader);
         } else if (*type == k_data_type) {
             message = read_data(reader);
+        } else if (*type == k_ended_type) {
+            message = read_ended(reader);
         } else if (*type == k_drop_type) {
             message = read_drop(reader);
         }

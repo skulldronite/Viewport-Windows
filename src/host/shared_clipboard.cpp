@@ -9,6 +9,7 @@
 #include "common/error.hpp"
 #include "host/drop/drop_destination.hpp"
 #include "host/drop/shell_user.hpp"
+#include "host/drop/tile_messages.hpp"
 #include "protocol/control_messages.hpp"
 #include "session/control_channel.hpp"
 
@@ -22,7 +23,26 @@ namespace {
            && session == WTSGetActiveConsoleSessionId();
 }
 
+/// What the tile is told about something it sent.
+[[nodiscard]] drop::TileStatus tile_status(const clipboard::SentDrop& sent) noexcept {
+    drop::TileState state = drop::TileState::Sending;
+    if (sent.state == clipboard::SentState::Saved) {
+        state = drop::TileState::Saved;
+    } else if (sent.state == clipboard::SentState::Cancelled) {
+        state = drop::TileState::Cancelled;
+    } else if (sent.state == clipboard::SentState::Failed) {
+        state = drop::TileState::Failed;
+    }
+    return {.ticket = sent.ticket, .state = state, .done = sent.done, .total = sent.total};
+}
+
 } // namespace
+
+void SharedClipboard::report_drops_to(drop::DropTile& tile) {
+    m_report = [&tile](const clipboard::SentDrop& sent) {
+        tile.report(tile_status(sent));
+    };
+}
 
 void SharedClipboard::configure(protocol::ClipboardMode mode, bool at_once) {
     m_mode.store(mode);
@@ -47,6 +67,7 @@ void SharedClipboard::connected(std::unique_ptr<session::ControlChannel> channel
             {
                 .destination = &drop::drop_destination,
                 .as_user = &drop::act_as_shell_user,
+                .report = m_report,
             },
     };
     if (m_at_once.load()) { // else what the laptop copied crosses when it is pasted
@@ -55,8 +76,12 @@ void SharedClipboard::connected(std::unique_ptr<session::ControlChannel> channel
     m_share.start(std::move(options));
 }
 
-void SharedClipboard::drop(std::vector<std::filesystem::path> files) {
-    m_share.drop(std::move(files), 0, 0);
+bool SharedClipboard::drop(std::uint32_t ticket, std::vector<std::filesystem::path> files) {
+    return m_share.drop({.files = std::move(files), .ticket = ticket});
+}
+
+void SharedClipboard::cancel_drop(std::uint32_t ticket) {
+    m_share.cancel_drop(ticket);
 }
 
 void SharedClipboard::receive(const protocol::ClipboardChunk& chunk) {

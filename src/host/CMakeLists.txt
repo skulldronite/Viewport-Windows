@@ -278,6 +278,10 @@ target_sources(
         drop/shell_user.hpp
         drop/tile_items.cpp
         drop/tile_items.hpp
+        drop/tile_messages.cpp
+        drop/tile_messages.hpp
+        drop/tile_progress.cpp
+        drop/tile_progress.hpp
 )
 target_link_libraries(
     viewport_host_drop
@@ -298,6 +302,8 @@ target_sources(
         drop/tile_list.cpp
         drop/tile_list.hpp
         drop/tile_main.cpp
+        drop/tile_pipe.cpp
+        drop/tile_pipe.hpp
         drop/tile_window.cpp
         drop/tile_window.hpp
 )

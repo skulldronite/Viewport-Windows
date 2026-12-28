@@ -28,8 +28,7 @@ namespace viewport::clipboard {
 
 namespace {
 
-/// Offers kept answerable, and drops waiting to be saved: more means the earlier ones are old
-/// or the other computer is not behaving.
+/// Drops waiting to be saved: more means the other computer is not behaving.
 constexpr std::size_t k_max_drops = 8;
 
 /// The shell's progress window; without one the transfer just runs.
@@ -82,10 +81,23 @@ void report_failure() noexcept {
     );
 }
 
+[[nodiscard]] protocol::DropOutcome outcome_of(SaveResult result) noexcept {
+    switch (result) {
+        case SaveResult::Saved:
+            return protocol::DropOutcome::Saved;
+        case SaveResult::Cancelled:
+            return protocol::DropOutcome::Cancelled;
+        case SaveResult::Failed:
+            break;
+    }
+    return protocol::DropOutcome::Failed;
+}
+
 } // namespace
 
-void Drops::start(std::shared_ptr<Fetcher> fetcher) {
+void Drops::start(std::shared_ptr<Fetcher> fetcher, Tell tell) {
     m_fetcher = std::move(fetcher);
+    m_tell = std::move(tell);
     m_thread = std::thread{&Drops::run, this};
 }
 
@@ -124,37 +136,36 @@ std::optional<protocol::DropOffer> Drops::offer(const OutgoingDrop& drop) {
     }
     auto offered = local->offer_files(drop.files, id);
     if (!offered) {
+        m_sent.failed(drop.ticket);
         return std::nullopt;
     }
-    const std::scoped_lock lock{m_mutex};
-    m_outgoing.emplace_back(id, std::move(local));
-    if (m_outgoing.size() > k_max_drops) {
-        m_outgoing.pop_front();
+    std::uint64_t total = 0;
+    for (const protocol::OfferedFile& file : offered->files) {
+        total += file.size;
+    }
+    if (!m_sent.add(id, drop.ticket, std::move(local), total)) {
+        return std::nullopt; // cancelled while the folders were listed
     }
     return protocol::DropOffer{.x = drop.x, .y = drop.y, .offer = std::move(*offered)};
 }
 
 protocol::ClipboardData Drops::answer(const protocol::ClipboardFetch& fetch) {
-    std::shared_ptr<LocalOffer> local;
-    {
-        const std::scoped_lock lock{m_mutex};
-        const auto found = std::ranges::find(
-            m_outgoing, fetch.offer, &std::pair<std::uint32_t, std::shared_ptr<LocalOffer>>::first
-        );
-        if (found != m_outgoing.end()) {
-            local = found->second;
-        }
-    }
-    const auto user = local ? act_as_user() : std::nullopt;
+    bool cancelled = false;
+    const std::shared_ptr<LocalOffer> local = m_sent.find(fetch.offer, cancelled);
+    const auto user = local && !cancelled ? act_as_user() : std::nullopt;
     if (!user) {
         return {
             .request = fetch.request,
-            .status = protocol::FetchStatus::Gone,
+            .status = cancelled ? protocol::FetchStatus::Cancelled : protocol::FetchStatus::Gone,
             .total = 0,
             .bytes = {},
         };
     }
-    return local->answer(fetch);
+    protocol::ClipboardData data = local->answer(fetch);
+    if (data.status == protocol::FetchStatus::Ok) {
+        m_sent.served(fetch.offer, data.bytes.size());
+    }
+    return data;
 }
 
 void Drops::receive(protocol::DropOffer drop) {
@@ -170,11 +181,10 @@ void Drops::receive(protocol::DropOffer drop) {
 
 void Drops::save(const protocol::DropOffer& drop) {
     const auto user = m_hooks.destination ? act_as_user() : std::nullopt;
-    if (!user) {
-        return;
-    }
-    const std::filesystem::path folder = m_hooks.destination(drop.x, drop.y);
+    const std::filesystem::path folder =
+        user ? m_hooks.destination(drop.x, drop.y) : std::filesystem::path{};
     if (folder.empty()) {
+        m_tell({.offer = drop.offer.id, .outcome = protocol::DropOutcome::Failed});
         return;
     }
     bool cancelled = false;
@@ -209,7 +219,11 @@ void Drops::save(const protocol::DropOffer& drop) {
         const std::scoped_lock lock{m_mutex};
         stopping = m_stopping;
     }
-    if (result == SaveResult::Failed && !stopping && m_hooks.show_progress) {
+    if (stopping) {
+        return;
+    }
+    m_tell({.offer = drop.offer.id, .outcome = outcome_of(result)});
+    if (result == SaveResult::Failed && m_hooks.show_progress) {
         report_failure();
     }
 }

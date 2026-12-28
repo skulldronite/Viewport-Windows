@@ -22,6 +22,7 @@
 #include "host/drop/app_identity.hpp"
 #include "host/drop/dropped_paths.hpp"
 #include "host/drop/shell_user.hpp"
+#include "host/drop/tile_messages.hpp"
 #include "host/ipc/identity.hpp"
 #include "host/ipc/process_job.hpp"
 
@@ -49,7 +50,7 @@ namespace {
     return text.get();
 }
 
-/// A one-instance inbound pipe the user `sid` may write to.
+/// A one-instance pipe the user `sid` may write to.
 [[nodiscard]] Result<wil::unique_hfile>
 create_pipe(const std::wstring& name, const std::wstring& sid) {
     const std::wstring allowed = std::format(L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;{})", sid);
@@ -68,10 +69,10 @@ create_pipe(const std::wstring& name, const std::wstring& sid) {
     constexpr DWORD k_buffer = 64U * 1024U;
     wil::unique_hfile pipe{CreateNamedPipeW(
         name.c_str(),
-        PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
         PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS,
         1,
-        0,
+        k_buffer,
         k_buffer,
         0,
         &attributes
@@ -81,6 +82,9 @@ create_pipe(const std::wstring& name, const std::wstring& sid) {
     }
     return pipe;
 }
+
+/// Longest wait for the tile to take what it is told: a hung one must not hold up the sending.
+constexpr DWORD k_report_wait_ms = 500;
 
 /// Starts the program suspended, as `user` if this process is elevated.
 [[nodiscard]] Result<wil::unique_process_information>
@@ -142,7 +146,7 @@ start(const std::filesystem::path& program, const std::wstring& arguments, HANDL
 
 } // namespace
 
-void DropTile::listen(HANDLE pipe, DWORD tile) const {
+void DropTile::listen(HANDLE pipe, DWORD tile) {
     const wil::unique_event_nothrow done{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     if (!done) {
         return;
@@ -160,6 +164,10 @@ void DropTile::listen(HANDLE pipe, DWORD tile) const {
     if (GetNamedPipeClientProcessId(pipe, &client) == FALSE || client != tile) {
         return;
     }
+    {
+        const std::scoped_lock lock{m_report_mutex};
+        m_report_to = pipe;
+    }
     std::vector<wchar_t> part(std::size_t{32} * 1024U);
     std::wstring message;
     while (true) {
@@ -176,16 +184,46 @@ void DropTile::listen(HANDLE pipe, DWORD tile) const {
             return;
         }
         message.append(part.data(), size / sizeof(wchar_t));
-        if (message.size() > k_max_dropped_characters) {
+        if (message.size() > k_max_dropped_characters + k_request_header) {
             return;
         }
         if (!more) {
-            if (auto paths = read_dropped(message); !paths.empty()) {
-                m_dropped(std::move(paths));
-            }
+            take(message);
             message.clear();
         }
     }
+}
+
+void DropTile::take(std::wstring_view message) {
+    Request request = read_request(message);
+    if (request.cancel && m_cancelled) {
+        m_cancelled(request.cancel->ticket);
+    } else if (request.send) {
+        const std::uint32_t ticket = request.send->ticket;
+        if (!m_dropped(ticket, std::move(request.send->paths))) {
+            report({.ticket = ticket, .state = TileState::Failed});
+        }
+    }
+}
+
+void DropTile::report(const TileStatus& status) noexcept {
+    const std::scoped_lock lock{m_report_mutex};
+    const wil::unique_event_nothrow done{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+    if (m_report_to == nullptr || !done) {
+        return;
+    }
+    OVERLAPPED operation{};
+    operation.hEvent = done.get();
+    DWORD written = 0;
+    if (WriteFile(m_report_to, &status, sizeof(status), nullptr, &operation) == FALSE) {
+        if (GetLastError() != ERROR_IO_PENDING) {
+            return;
+        }
+        if (WaitForSingleObject(done.get(), k_report_wait_ms) != WAIT_OBJECT_0) {
+            CancelIoEx(m_report_to, &operation);
+        }
+    }
+    GetOverlappedResult(m_report_to, &operation, &written, TRUE);
 }
 
 Status DropTile::show(bool own_icon) {
@@ -243,6 +281,8 @@ void DropTile::end() noexcept {
     m_stop.SetEvent();
     m_thread.join();
     m_job.reset();
+    const std::scoped_lock lock{m_report_mutex};
+    m_report_to = nullptr;
     m_pipe.reset();
 }
 

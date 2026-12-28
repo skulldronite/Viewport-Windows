@@ -25,6 +25,8 @@ target_sources(
         remote_data.hpp
         remote_stream.cpp
         remote_stream.hpp
+        sent_drops.cpp
+        sent_drops.hpp
         share_clipboard.cpp
         share_worker.hpp
         sparse_file.cpp

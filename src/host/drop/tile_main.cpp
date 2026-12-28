@@ -20,9 +20,8 @@
 #include "clipboard/drop_target.hpp"
 #include "common/error.hpp"
 #include "host/drop/app_identity.hpp"
-#include "host/drop/dropped_paths.hpp"
+#include "host/drop/tile_pipe.hpp"
 #include "host/drop/tile_window.hpp"
-#include "ui/controls.hpp"
 
 namespace {
 
@@ -66,34 +65,14 @@ int WINAPI wWinMain(
         return 1;
     }
     const auto ole = wil::scope_exit([] { OleUninitialize(); });
-    // The server may learn who connected, but not act as this process.
-    const wil::unique_hfile pipe{CreateFileW(
-        given.subspan(1).front(),
-        GENERIC_WRITE,
-        0,
-        nullptr,
-        OPEN_EXISTING,
-        SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
-        nullptr
-    )};
+    viewport::host::drop::HostPipe pipe;
+    const bool connected = pipe.open(given.subspan(1).front());
     viewport::host::drop::use_app_identity(
         own_icon ? viewport::host::drop::k_send_app_user_model_id
                  : viewport::host::drop::k_app_user_model_id
     );
-    viewport::host::drop::TileWindow tile{[&pipe](const std::vector<std::filesystem::path>& paths) {
-        const std::wstring message = viewport::host::drop::write_dropped(paths);
-        DWORD written = 0;
-        if (!message.empty()) {
-            WriteFile(
-                pipe.get(),
-                message.data(),
-                static_cast<DWORD>(message.size() * sizeof(wchar_t)),
-                &written,
-                nullptr
-            );
-        }
-    }};
-    if (!pipe || !tile.create()) {
+    viewport::host::drop::TileWindow tile{pipe};
+    if (!connected || !tile.create()) {
         return 1;
     }
     if (own_icon) {
