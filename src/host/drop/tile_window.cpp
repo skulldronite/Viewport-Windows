@@ -137,11 +137,40 @@ void TileWindow::take(const std::vector<std::filesystem::path>& paths) {
         }
     }
     show_items();
+    report_list();
 }
 
 void TileWindow::remove(std::size_t index) {
     m_items.remove(index);
     show_items();
+    report_list();
+}
+
+void TileWindow::report_list() {
+    if (!m_restored) {
+        return;
+    }
+    // A list too long for one message is not kept; nor could it be sent in one.
+    if (const std::wstring list = write_list(m_items.paths()); !list.empty()) {
+        static_cast<void>(m_pipe.send(list)); // no host window: nobody to keep it
+    }
+}
+
+void TileWindow::restore(const Restore& kept) {
+    m_sendings.restore(kept.last_ticket, kept.sendings);
+    take(kept.list);
+    m_restored = true;
+    report_list();
+    if (kept.front) {
+        bring_forward();
+    }
+}
+
+void TileWindow::bring_forward() noexcept {
+    if (IsIconic(handle()) != FALSE) {
+        ShowWindow(handle(), SW_RESTORE);
+    }
+    SetForegroundWindow(handle());
 }
 
 void TileWindow::send_list() {
@@ -152,7 +181,7 @@ void TileWindow::send_list() {
 
 void TileWindow::send(const std::vector<std::filesystem::path>& paths, bool listed) {
     const std::uint32_t ticket = m_sendings.begin(paths, listed);
-    if (!m_pipe.send(write_send(ticket, paths))) {
+    if (!m_pipe.send(write_send(ticket, paths, listed))) {
         m_sendings.update({.ticket = ticket, .state = TileState::Failed});
     }
     show_items();
@@ -169,10 +198,19 @@ void TileWindow::cancel() {
 }
 
 void TileWindow::hear() {
+    if (const auto kept = m_pipe.take_restore()) {
+        restore(*kept); // before the statuses, which came after it
+    }
     bool news = false;
     for (const TileStatus& status : m_pipe.take()) {
         news = m_log.changes_with(status) || news;
-        m_items.remove(m_sendings.update(status));
+        if (const auto saved = m_sendings.update(status); !saved.empty()) {
+            m_items.remove(saved);
+            report_list();
+        }
+    }
+    if (m_pipe.take_front()) {
+        bring_forward();
     }
     for (LogRows& log : m_pipe.take_rows()) {
         m_log.show(std::move(log));

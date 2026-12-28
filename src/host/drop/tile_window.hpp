@@ -55,6 +55,11 @@ private:
     /// Sends these; `listed` says that they leave the list once saved.
     void send(const std::vector<std::filesystem::path>& paths, bool listed);
     void cancel();
+    /// Takes up the list and the sendings the host window kept.
+    void restore(const Restore& kept);
+    /// Has the host window keep the list as it is now.
+    void report_list();
+    void bring_forward() noexcept;
     /// Takes in what the host window said.
     void hear();
     void show_progress() noexcept;
@@ -82,6 +87,7 @@ private:
     RECT m_bar{}; ///< Where the progress bar is painted.
     wil::unique_hfont m_font;
     bool m_hovering = false;
+    bool m_restored = false; ///< The list is not reported before what was kept has arrived.
 };
 
 } // namespace viewport::host::drop

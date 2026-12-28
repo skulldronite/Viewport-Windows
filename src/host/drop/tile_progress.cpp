@@ -1,9 +1,12 @@
 #include "host/drop/tile_progress.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <set>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,10 +17,50 @@
 namespace viewport::host::drop {
 
 std::uint32_t Sendings::begin(std::vector<std::filesystem::path> paths, bool listed) {
-    const std::uint32_t ticket = ++m_last_ticket;
-    m_sendings.emplace(ticket, Sending{.paths = std::move(paths), .listed = listed});
-    m_ended.clear();
+    const std::uint32_t ticket = m_last_ticket + 1;
+    add(ticket, std::move(paths), listed);
     return ticket;
+}
+
+void Sendings::add(std::uint32_t ticket, std::vector<std::filesystem::path> paths, bool listed) {
+    m_last_ticket = std::max(m_last_ticket, ticket);
+    m_sendings.insert_or_assign(ticket, Sending{.paths = std::move(paths), .listed = listed});
+    m_ended.clear();
+}
+
+void Sendings::restore(std::uint32_t last_ticket, const std::vector<PendingSend>& pending) {
+    for (const PendingSend& sending : pending) {
+        add(sending.ticket, sending.paths, sending.listed);
+        update({.ticket = sending.ticket, .done = sending.done, .total = sending.total});
+    }
+    m_last_ticket = std::max(m_last_ticket, last_ticket);
+}
+
+std::vector<PendingSend> Sendings::pending() const {
+    std::vector<PendingSend> all;
+    all.reserve(m_sendings.size());
+    for (const auto& [ticket, sending] : m_sendings) {
+        all.push_back({
+            .ticket = ticket,
+            .listed = sending.listed,
+            .done = sending.done,
+            .total = sending.total,
+            .paths = sending.paths,
+        });
+    }
+    return all;
+}
+
+std::size_t Sendings::unsent(std::span<const std::filesystem::path> list) const {
+    std::set<std::filesystem::path> under_way;
+    for (const auto& [ticket, sending] : m_sendings) {
+        if (sending.listed) {
+            under_way.insert(sending.paths.begin(), sending.paths.end());
+        }
+    }
+    return static_cast<std::size_t>(std::ranges::count_if(list, [&under_way](const auto& path) {
+        return !under_way.contains(path);
+    }));
 }
 
 std::vector<std::filesystem::path> Sendings::update(const TileStatus& status) {

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <exception>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -87,6 +88,16 @@ std::vector<LogRows> HostPipe::take_rows() {
     return std::exchange(m_rows, {});
 }
 
+std::optional<Restore> HostPipe::take_restore() {
+    const std::scoped_lock lock{m_mutex};
+    return std::exchange(m_restore, std::nullopt);
+}
+
+bool HostPipe::take_front() {
+    const std::scoped_lock lock{m_mutex};
+    return std::exchange(m_front, false);
+}
+
 void HostPipe::run(HWND window, UINT message) try {
     const wil::unique_event_nothrow done{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     if (!done) {
@@ -133,13 +144,18 @@ void HostPipe::keep(HostMessage heard, HWND window, UINT message) {
     bool tell = false;
     {
         const std::scoped_lock lock{m_mutex};
-        tell = m_statuses.empty() && m_rows.empty(); // else a message is on its way already
+        // Else a message is on its way already.
+        tell = m_statuses.empty() && m_rows.empty() && !m_restore && !m_front;
         if (heard.status) {
             m_statuses.push_back(*heard.status);
         }
         if (heard.log) {
             m_rows.push_back(std::move(*heard.log));
         }
+        if (heard.restore) {
+            m_restore = std::move(heard.restore);
+        }
+        m_front = m_front || heard.front;
     }
     if (tell) {
         PostMessageW(window, message, 0, 0);

@@ -1,10 +1,13 @@
-// What the "Send To PC" window has sent and not yet heard the end of.
+// What has been sent and not yet heard the end of: the "Send To PC" window keeps it to show it,
+// the host window to hand it to that window when it opens again.
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -16,10 +19,18 @@ class Sendings {
 public:
     /// A ticket for these paths; `listed` says that they are to leave the list once saved.
     [[nodiscard]] std::uint32_t begin(std::vector<std::filesystem::path> paths, bool listed);
+    /// The same for a ticket chosen elsewhere.
+    void add(std::uint32_t ticket, std::vector<std::filesystem::path> paths, bool listed);
+    /// Takes up sendings that are under way already, and numbers on after `last_ticket`.
+    void restore(std::uint32_t last_ticket, const std::vector<PendingSend>& pending);
     /// Takes in what the host said. The paths to take off the list, if it was saved.
     std::vector<std::filesystem::path> update(const TileStatus& status);
 
     [[nodiscard]] std::vector<std::uint32_t> tickets() const;
+    [[nodiscard]] std::vector<PendingSend> pending() const;
+    [[nodiscard]] std::uint32_t last_ticket() const noexcept { return m_last_ticket; }
+    /// How many of the items on `list` are not on their way.
+    [[nodiscard]] std::size_t unsent(std::span<const std::filesystem::path> list) const;
     [[nodiscard]] bool active() const noexcept { return !m_sendings.empty(); }
     /// Whether something from the list is on its way.
     [[nodiscard]] bool from_list() const noexcept;

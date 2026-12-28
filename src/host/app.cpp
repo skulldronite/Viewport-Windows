@@ -27,6 +27,7 @@
 #include "host/display/display_matcher.hpp"
 #include "host/drop/app_identity.hpp"
 #include "host/drop/drop_tile.hpp"
+#include "host/session_setup.hpp"
 #include "host/shared_clipboard.hpp"
 #include "host/ui/host_window.hpp"
 #include "host/video/pointer_shape.hpp"
@@ -93,54 +94,6 @@ void match_display(
     }
 }
 
-/// Tells the client how the host's mouse pointer looks now.
-void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
-    if (pointer.shape) {
-        if (auto sent = server.send_to_client(*pointer.shape); !sent) {
-            log::debug("cursor shape not sent: {}", sent.error().describe());
-        }
-    }
-    if (pointer.visible) {
-        const protocol::CursorVisibility visibility{.visible = *pointer.visible};
-        if (auto sent = server.send_to_client(visibility); !sent) {
-            log::debug("cursor visibility not sent: {}", sent.error().describe());
-        }
-    }
-}
-
-/// Starts the video the client asked for; returns the stream as configured. If it cannot start,
-/// the client is told what it would have been and why there is no picture.
-[[nodiscard]] protocol::StreamStarted start_video(
-    HostMedia& media, HostWindow& view, const protocol::StreamRequest& request, SourceSize source
-) {
-    auto started = media.start_video(request, source);
-    if (started) {
-        return *started;
-    }
-    log::error("video could not start: {}", started.error().describe());
-    view.show_event("Video could not start: " + started.error().message());
-    constexpr EncoderSupport k_any{.h264 = true, .hevc = true};
-    protocol::StreamStarted stream = choose_stream(
-        request, source, choose_codec(request, k_any).value_or(protocol::Codec::H264)
-    );
-    stream.video_problem = started.error().message();
-    return stream;
-}
-
-/// Starts or stops sending the PC's sound as the client asked; true if it is being sent.
-[[nodiscard]] bool configure_audio(HostMedia& media, HostWindow& view, bool wanted) {
-    if (!wanted) {
-        media.stop_audio();
-        return false;
-    }
-    if (auto started = media.start_audio(); !started) {
-        log::error("audio could not start: {}", started.error().describe());
-        view.show_event("Sound could not start: " + started.error().message());
-        return false;
-    }
-    return true;
-}
-
 [[nodiscard]] int run_message_loop(HWND window) {
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
@@ -152,29 +105,26 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
     return static_cast<int>(message.wParam);
 }
 
-/// This PC's name, as Windows shows it; empty if it cannot be read.
-[[nodiscard]] std::string computer_name() {
-    std::array<wchar_t, MAX_PATH> name{};
-    auto length = static_cast<DWORD>(name.size());
-    if (GetComputerNameExW(ComputerNamePhysicalDnsHostname, name.data(), &length) == FALSE) {
-        return {};
-    }
-    return to_utf8(std::wstring_view{name.data(), length}).value_or("");
-}
-
-/// The tile things are dragged onto, shown while a laptop is connected.
-void show_tile(drop::DropTile& tile, HostWindow& view, bool own_icon) {
-    if (auto shown = tile.show(own_icon); !shown) {
+/// Says why the tile things are dragged onto could not be shown.
+void check_tile(const Status& shown, HostWindow& view) {
+    if (!shown) {
         log::warning("no drop tile: {}", shown.error().describe());
         view.show_event("Files cannot be dragged to the other PC: " + shown.error().message());
     }
 }
 
-void lock_pc(HostWindow& view) {
-    if (LockWorkStation() == FALSE) {
-        const Error error = last_win32_error("LockWorkStation");
-        view.show_event("The PC could not be locked: " + error.message());
+/// The "Send To PC" button; both exist once the message loop runs.
+void open_tile(drop::DropTile* tile, HostWindow* view) {
+    if (tile != nullptr && view != nullptr) {
+        check_tile(tile->open(), *view);
     }
+}
+
+/// Ends the tile and the sharing when the laptop goes; what the tile listed is kept.
+void stop_sharing(drop::DropTile& tile, SharedClipboard& clipboard) {
+    tile.hide();
+    clipboard.stop();
+    tile.end_sendings();
 }
 
 } // namespace
@@ -227,6 +177,9 @@ int run_broker(int show_command, bool helper_requested) {
     // The window must outlive the server: the server's callbacks update it. Atomic: the pointer
     // sink reads it on the streamer thread.
     std::atomic<session::HostServer*> server_ref{nullptr};
+    // Both on this thread only, for the window's button: they exist once the loop runs.
+    drop::DropTile* tile_ref = nullptr;
+    HostWindow* view_ref = nullptr;
     auto window = HostWindow::create(
         HostWindow::Actions{
             .new_pin =
@@ -241,6 +194,7 @@ int run_broker(int show_command, bool helper_requested) {
                         server->disconnect_client();
                     }
                 },
+            .send_to = [&tile_ref, &view_ref] { open_tile(tile_ref, view_ref); },
         },
         addresses
     );
@@ -249,6 +203,7 @@ int run_broker(int show_command, bool helper_requested) {
         return 1;
     }
     HostWindow& view = **window;
+    view_ref = &view;
 
     const net::BindScope scope =
         k_development_build ? net::BindScope::LoopbackOnly : net::BindScope::AnyInterface;
@@ -311,6 +266,7 @@ int run_broker(int show_command, bool helper_requested) {
         [&clipboard](std::uint32_t ticket) { clipboard.cancel_drop(ticket); }
     };
     clipboard.report_drops_to(tile);
+    tile_ref = &tile;
 
     session::HostServerEvents events{
         .pin_changed = [&view](const crypto::Pin& pin) { view.show_pin(pin); },
@@ -321,8 +277,7 @@ int run_broker(int show_command, bool helper_requested) {
             },
         .client_disconnected =
             [&view, &media, &matcher, &clipboard, &tile](const std::string& reason) {
-                tile.hide();
-                clipboard.stop();
+                stop_sharing(tile, clipboard);
                 media.end_session(); // no further input from this session after this
                 if (matcher) {
                     matcher->restore();
@@ -331,8 +286,7 @@ int run_broker(int show_command, bool helper_requested) {
             },
         .client_lost =
             [&view, &media, &clipboard, &tile](const net::Endpoint& client) {
-                tile.hide();
-                clipboard.stop();
+                stop_sharing(tile, clipboard);
                 media.end_session(); // nothing is captured or sent while the laptop is away
                 view.show_waiting(client);
             },
@@ -346,7 +300,7 @@ int run_broker(int show_command, bool helper_requested) {
             [&view, &media, &matcher, &clipboard, &tile](const protocol::StreamRequest& request) {
                 clipboard.configure(request.clipboard, request.send_copies_at_once);
                 // The laptop says here which taskbar icon the tile is to have.
-                show_tile(tile, view, request.separate_tile_icon);
+                check_tile(tile.show(request.separate_tile_icon), view);
                 match_display(matcher, view, request);
                 // Read now: the line above may just have changed it.
                 auto stream = start_video(media, view, request, primary_display_size());

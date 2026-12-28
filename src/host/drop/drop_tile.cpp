@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <mutex>
@@ -88,6 +89,8 @@ create_pipe(const std::wstring& name, const std::wstring& sid) {
 constexpr DWORD k_report_wait_ms = 500;
 /// Rows of the log are asked for, so the tile is reading; there can be many.
 constexpr DWORD k_rows_wait_ms = 5000;
+/// What was kept goes to a tile that may still be making its window.
+constexpr DWORD k_restore_wait_ms = 10'000;
 
 [[nodiscard]] std::uint64_t now() noexcept {
     FILETIME time{};
@@ -174,8 +177,12 @@ void DropTile::listen(HANDLE pipe, DWORD tile) {
         return;
     }
     {
+        // One lock for both: a status sent meanwhile must come after what was kept.
         const std::scoped_lock lock{m_report_mutex};
         m_report_to = pipe;
+        Restore kept = m_outbox.state();
+        kept.front = m_front;
+        write_locked(write_restore(kept), k_restore_wait_ms);
     }
     std::vector<wchar_t> part(std::size_t{32} * 1024U);
     std::wstring message;
@@ -209,9 +216,12 @@ void DropTile::take(std::wstring_view message) {
         m_cancelled(request.cancel->ticket);
     } else if (request.log) {
         answer(*request.log);
+    } else if (request.list) {
+        m_outbox.keep(std::move(request.list->paths));
     } else if (request.send) {
         const std::uint32_t ticket = request.send->ticket;
         m_log.begin(ticket, request.send->paths, now());
+        m_outbox.begin(*request.send);
         if (!m_dropped(ticket, std::move(request.send->paths))) {
             report({.ticket = ticket, .state = TileState::Failed});
         }
@@ -233,11 +243,24 @@ void DropTile::listed(std::uint32_t ticket, std::span<const protocol::OfferedFil
 
 void DropTile::report(const TileStatus& status) noexcept {
     m_log.set_state(status.ticket, status.state);
+    m_outbox.update(status);
     write(write_status(status), k_report_wait_ms);
+}
+
+void DropTile::end_sendings() noexcept try {
+    for (const PendingSend& pending : m_outbox.state().sendings) {
+        report({.ticket = pending.ticket, .state = TileState::Failed});
+    }
+} catch (const std::exception& failure) {
+    log::warning("sendings not marked as failed: {}", failure.what()); // e.g. out of memory
 }
 
 void DropTile::write(std::span<const std::byte> message, DWORD wait_ms) noexcept {
     const std::scoped_lock lock{m_report_mutex};
+    write_locked(message, wait_ms);
+}
+
+void DropTile::write_locked(std::span<const std::byte> message, DWORD wait_ms) noexcept {
     const wil::unique_event_nothrow done{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     if (m_report_to == nullptr || !done) {
         return;
@@ -260,11 +283,34 @@ void DropTile::write(std::span<const std::byte> message, DWORD wait_ms) noexcept
 Status DropTile::show(bool own_icon) {
     const std::scoped_lock lock{m_mutex};
     if (m_thread.joinable()) {
+        if (!running()) { // closed by its user
+            m_own_icon = own_icon;
+            return {};
+        }
         if (own_icon == m_own_icon) {
             return {};
         }
         end();
     }
+    return start_tile(own_icon, false);
+}
+
+Status DropTile::open() {
+    const std::scoped_lock lock{m_mutex};
+    if (m_thread.joinable() && running()) {
+        AllowSetForegroundWindow(GetProcessId(m_process.get()));
+        write(write_front(), k_report_wait_ms);
+        return {};
+    }
+    end();
+    return start_tile(m_own_icon, true);
+}
+
+bool DropTile::running() const noexcept {
+    return m_process && WaitForSingleObject(m_process.get(), 0) == WAIT_TIMEOUT;
+}
+
+Status DropTile::start_tile(bool own_icon, bool front) {
     const auto user = shell_user_token();
     const std::wstring sid = user ? sid_of(user.get()) : std::wstring{};
     const auto random = ipc::random_hex(16);
@@ -292,11 +338,17 @@ Status DropTile::show(bool own_icon) {
         TerminateProcess(process->hProcess, 1);
         return std::unexpected{error};
     }
+    if (front) {
+        AllowSetForegroundWindow(process->dwProcessId);
+    }
     m_own_icon = own_icon;
+    m_front = front;
     m_pipe = std::move(*pipe);
     m_job = std::move(*job);
     m_thread = std::thread{&DropTile::listen, this, m_pipe.get(), process->dwProcessId};
     ResumeThread(process->hThread);
+    m_process.reset(process->hProcess);
+    process->hProcess = nullptr; // m_process closes it now
     return {};
 }
 
@@ -312,6 +364,7 @@ void DropTile::end() noexcept {
     m_stop.SetEvent();
     m_thread.join();
     m_job.reset();
+    m_process.reset();
     const std::scoped_lock lock{m_report_mutex};
     m_report_to = nullptr;
     m_pipe.reset();

@@ -7,6 +7,7 @@
 #include <wil/resource.h>
 
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -35,6 +36,10 @@ public:
     [[nodiscard]] bool send(const std::wstring& request) noexcept;
     [[nodiscard]] std::vector<TileStatus> take();
     [[nodiscard]] std::vector<LogRows> take_rows();
+    /// What the host window kept, once it has arrived.
+    [[nodiscard]] std::optional<Restore> take_restore();
+    /// Whether the user asked for the window again.
+    [[nodiscard]] bool take_front();
 
 private:
     void run(HWND window, UINT message);
@@ -42,9 +47,11 @@ private:
 
     wil::unique_hfile m_pipe;
     wil::unique_event_nothrow m_stop;
-    std::mutex m_mutex; ///< Guards m_statuses and m_rows.
+    std::mutex m_mutex; ///< Guards the four below.
     std::vector<TileStatus> m_statuses;
     std::vector<LogRows> m_rows;
+    std::optional<Restore> m_restore;
+    bool m_front = false;
     std::thread m_thread;
 };
 

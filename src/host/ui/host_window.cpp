@@ -28,6 +28,7 @@ constexpr UINT k_refresh_message = WM_APP + 1;
 constexpr int k_new_pin_id = 101;
 constexpr int k_disconnect_id = 102;
 constexpr int k_about_id = 103;
+constexpr int k_send_id = 104;
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 460;
@@ -102,6 +103,7 @@ void HostWindow::show_pin(const crypto::Pin& pin) {
 void HostWindow::show_connected(const net::Endpoint& client) {
     update_status([&client](Status& status) {
         status.connected = true;
+        status.present = true;
         status.headline = std::format("Connected to {}", net::to_string(client.address));
         status.event.clear();
     });
@@ -110,6 +112,7 @@ void HostWindow::show_connected(const net::Endpoint& client) {
 void HostWindow::show_disconnected(const std::string& reason) {
     update_status([&reason](Status& status) {
         status.connected = false;
+        status.present = false;
         status.headline = "Waiting for the other PC to connect";
         status.event = reason;
     });
@@ -118,6 +121,7 @@ void HostWindow::show_disconnected(const std::string& reason) {
 void HostWindow::show_waiting(const net::Endpoint& client) {
     update_status([&client](Status& status) {
         status.connected = true; // "Disconnect" stops the waiting
+        status.present = false;
         status.headline =
             std::format("Waiting for {} to reconnect", net::to_string(client.address));
         status.event = "The connection was lost. The other PC can come back within 30 minutes.";
@@ -170,6 +174,8 @@ std::optional<LRESULT> HostWindow::on_message(UINT message, WPARAM wparam, LPARA
                     m_actions.new_pin();
                 } else if (id == k_disconnect_id && m_actions.disconnect) {
                     m_actions.disconnect();
+                } else if (id == k_send_id && m_actions.send_to) {
+                    m_actions.send_to();
                 } else if (id == k_about_id) {
                     about::AboutWindow::show(handle());
                 }
@@ -201,6 +207,8 @@ void HostWindow::create_controls() {
     m_disconnect_button = ui::create_control(
         parent, L"BUTTON", "Disconnect", BS_PUSHBUTTON | WS_TABSTOP, k_disconnect_id
     );
+    m_send_button =
+        ui::create_control(parent, L"BUTTON", "Send To PC", BS_PUSHBUTTON | WS_TABSTOP, k_send_id);
     m_event = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX, 0); // wraps
     m_about = ui::create_info_button(parent, k_about_id);
 }
@@ -224,6 +232,7 @@ void HostWindow::apply_fonts() {
     ui::set_font(m_address_list, m_body_font.get());
     ui::set_font(m_new_pin_button, m_body_font.get());
     ui::set_font(m_disconnect_button, m_body_font.get());
+    ui::set_font(m_send_button, m_body_font.get());
     ui::set_font(m_event, m_small_font.get());
 }
 
@@ -250,6 +259,13 @@ void HostWindow::layout() const {
         scale(k_button_width),
         scale(k_button_height)
     );
+    ui::move(
+        m_send_button,
+        left + scale(2 * (k_button_width + k_button_gap)),
+        scale(258),
+        scale(k_button_width),
+        scale(k_button_height)
+    );
     ui::move(m_event, left, scale(306), width, area.bottom - scale(306 + 18)); // wraps
     // A label repaints only what is newly uncovered, which leaves text wrapped the old way.
     RedrawWindow(handle(), nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
@@ -265,6 +281,7 @@ void HostWindow::refresh() {
     ui::set_text(m_pin, status.pin);
     ui::set_text(m_event, status.event);
     EnableWindow(m_disconnect_button, status.connected ? TRUE : FALSE);
+    EnableWindow(m_send_button, status.present ? TRUE : FALSE);
 }
 
 } // namespace viewport::host

@@ -1,5 +1,5 @@
 // The host's main window: status, the session PIN, this PC's addresses, and the New PIN /
-// Disconnect buttons. Closing it shuts the host down.
+// Disconnect / Send To PC buttons. Closing it shuts the host down.
 //
 // The show_*() members may be called from any thread (the server's callbacks): they update a
 // locked status snapshot and post a message, and the window repaints on its own thread.
@@ -31,6 +31,8 @@ public:
     struct Actions {
         std::function<void()> new_pin;
         std::function<void()> disconnect;
+        /// Opens the "Send To PC" window.
+        std::function<void()> send_to;
     };
 
     [[nodiscard]] static Result<std::unique_ptr<HostWindow>>
@@ -56,6 +58,7 @@ private:
     struct Status {
         std::string pin;
         bool connected = false;
+        bool present = false; ///< Connected, and not waiting for it to come back.
         std::string headline = "Waiting for the other PC to connect";
         std::string event;
     };
@@ -90,6 +93,7 @@ private:
     HWND m_address_list = nullptr;
     HWND m_new_pin_button = nullptr;
     HWND m_disconnect_button = nullptr;
+    HWND m_send_button = nullptr;
     HWND m_event = nullptr;
     HWND m_about = nullptr; ///< The info button.
 

@@ -279,6 +279,8 @@ target_sources(
         drop/log_row.hpp
         drop/log_tree.cpp
         drop/log_tree.hpp
+        drop/outbox.cpp
+        drop/outbox.hpp
         drop/send_log.cpp
         drop/send_log.hpp
         drop/shell_user.cpp
@@ -352,6 +354,8 @@ target_sources(
         desktop.cpp
         desktop.hpp
         main.cpp
+        session_setup.cpp
+        session_setup.hpp
         shared_clipboard.cpp
         shared_clipboard.hpp
         ui/host_window.cpp
