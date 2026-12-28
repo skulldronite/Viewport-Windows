@@ -25,7 +25,7 @@ namespace viewport::clipboard {
 namespace {
 
 /// Room the names may take, so that the offer stays below the largest bulk message.
-constexpr std::size_t k_max_name_bytes = std::size_t{3} * 1024U * 1024U;
+constexpr std::size_t k_max_name_bytes = std::size_t{32} * 1024U * 1024U;
 
 struct Pending {
     std::filesystem::path source;

@@ -38,7 +38,12 @@ struct ClipboardShare::Worker {
     void run();
     void share(HWND window);
     void read();
+    /// Acts on a received message; false if the other side is not behaving.
+    [[nodiscard]] bool take(protocol::BulkMessage message);
     void serve();
+    /// Sends an offer, in parts if it is large. Any thread.
+    [[nodiscard]] bool
+    send_offer(session::ControlChannel& link, const protocol::BulkMessage& offer);
     void announce(HWND window);
     void take_offer();
     void clear_remote() noexcept;
@@ -57,6 +62,7 @@ struct ClipboardShare::Worker {
     wil::unique_event_nothrow offer_event;
     std::mutex mutex; ///< Guards everything down to arrived.
     std::condition_variable arrived;
+    std::mutex parts_mutex; ///< One large message is sent at a time.
     bool stopping = false;
     Channel channel;
     std::shared_ptr<Fetcher> fetcher;

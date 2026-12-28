@@ -67,6 +67,7 @@ viewport_add_test(
     SOURCES
         protocol/audio_packet_test.cpp
         protocol/bulk_messages_test.cpp
+        protocol/bulk_parts_test.cpp
         protocol/control_messages_test.cpp
         protocol/input_events_test.cpp
         protocol/input_packet_test.cpp

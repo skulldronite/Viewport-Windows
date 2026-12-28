@@ -39,7 +39,7 @@ void ClipboardShare::Worker::announce(HWND window) {
         const std::scoped_lock lock{mutex};
         link = channel;
     }
-    if (offer && link && !send_bulk(*link, *offer)) {
+    if (offer && link && !send_offer(*link, *offer)) {
         log::debug("clipboard offer not sent");
     }
 }

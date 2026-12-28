@@ -6,6 +6,7 @@
 
 #include <wil/resource.h>
 
+#include <algorithm>
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
@@ -16,11 +17,14 @@
 #include <thread>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "clipboard/share_worker.hpp"
 #include "common/log.hpp"
 #include "net/tcp.hpp"
 #include "protocol/bulk_messages.hpp"
+#include "protocol/bulk_parts.hpp"
+#include "protocol/constants.hpp"
 #include "session/control_channel.hpp"
 
 namespace viewport::clipboard {
@@ -131,7 +135,18 @@ void ClipboardShare::Worker::share(HWND window) {
     }
 }
 
+bool ClipboardShare::Worker::send_offer(
+    session::ControlChannel& link, const protocol::BulkMessage& offer
+) {
+    const auto frames = protocol::split_bulk_message(protocol::encode_bulk_message(offer));
+    const std::scoped_lock lock{parts_mutex};
+    return std::ranges::all_of(frames, [&link](const std::vector<std::byte>& frame) {
+        return link.send_bytes(frame).has_value();
+    });
+}
+
 void ClipboardShare::Worker::read() try {
+    protocol::BulkAssembler parts;
     while (true) {
         session::ControlChannel* link = nullptr;
         {
@@ -141,37 +156,27 @@ void ClipboardShare::Worker::read() try {
             }
             link = channel.get();
         }
-        auto frame = link->receive_bytes(net::k_poll_slice, protocol::k_max_bulk_message_size);
+        auto frame = link->receive_bytes(net::k_poll_slice, protocol::k_max_stream_message_size);
         if (!frame) {
             break;
         }
         if (!*frame) {
             continue;
         }
-        auto message = protocol::decode_bulk_message(**frame);
+        auto whole = parts.take(std::move(**frame));
+        if (!whole) {
+            log::warning("clipboard: {}", whole.error().describe());
+            break;
+        }
+        if (!*whole) {
+            continue; // more parts to come
+        }
+        auto message = protocol::decode_bulk_message(**whole);
         if (!message) {
             log::warning("clipboard: {}", message.error().describe());
             break;
         }
-        if (auto* const data = std::get_if<protocol::ClipboardData>(&*message)) {
-            fetcher->deliver(std::move(*data)); // set before this thread started
-            continue;
-        }
-        const std::scoped_lock lock{mutex};
-        if (auto* const dropped = std::get_if<protocol::DropOffer>(&*message)) {
-            if (may_share()) {
-                drops->receive(std::move(*dropped));
-            }
-        } else if (auto* const offer = std::get_if<protocol::ClipboardOffer>(&*message)) {
-            if (ahead) {
-                ahead->cancel(); // at once: what it fetches is no longer wanted
-            }
-            incoming = std::move(*offer);
-            offer_event.SetEvent();
-        } else if (requests.size() < k_max_waiting_requests) {
-            requests.push_back(std::get<protocol::ClipboardFetch>(*message));
-            arrived.notify_all();
-        } else {
+        if (!take(std::move(*message))) {
             break;
         }
     }
@@ -179,6 +184,31 @@ void ClipboardShare::Worker::read() try {
 } catch (const std::exception& failure) {
     log::warning("clipboard reader ended: {}", failure.what());
     disconnect();
+}
+
+bool ClipboardShare::Worker::take(protocol::BulkMessage message) {
+    if (auto* const data = std::get_if<protocol::ClipboardData>(&message)) {
+        fetcher->deliver(std::move(*data)); // set before the reading thread started
+        return true;
+    }
+    const std::scoped_lock lock{mutex};
+    if (auto* const dropped = std::get_if<protocol::DropOffer>(&message)) {
+        if (may_share()) {
+            drops->receive(std::move(*dropped));
+        }
+    } else if (auto* const offer = std::get_if<protocol::ClipboardOffer>(&message)) {
+        if (ahead) {
+            ahead->cancel(); // at once: what it fetches is no longer wanted
+        }
+        incoming = std::move(*offer);
+        offer_event.SetEvent();
+    } else if (requests.size() < k_max_waiting_requests) {
+        requests.push_back(std::get<protocol::ClipboardFetch>(message));
+        arrived.notify_all();
+    } else {
+        return false;
+    }
+    return true;
 }
 
 void ClipboardShare::Worker::serve() try {
@@ -226,7 +256,7 @@ void ClipboardShare::Worker::send_drop(std::unique_lock<std::mutex>& lock) {
     const Channel link = channel;
     lock.unlock(); // listing folders can take a while
     if (link && may_share()) {
-        if (auto offer = drops->offer(dropped); offer && !send_bulk(*link, std::move(*offer))) {
+        if (auto offer = drops->offer(dropped); offer && !send_offer(*link, std::move(*offer))) {
             log::debug("dropped files not offered");
         }
     }

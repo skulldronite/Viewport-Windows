@@ -7,6 +7,8 @@ target_sources(
         audio_packet.cpp
         bulk_messages.cpp
         bulk_messages.hpp
+        bulk_parts.cpp
+        bulk_parts.hpp
         offered_path.cpp
         offered_path.hpp
         clipboard_chunk.cpp
