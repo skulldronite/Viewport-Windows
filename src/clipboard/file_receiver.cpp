@@ -12,6 +12,7 @@
 #include <numeric>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -68,6 +69,9 @@ public:
     [[nodiscard]] SaveResult save(std::uint32_t index, const protocol::OfferedFile& file);
     /// Removes everything created so far.
     void remove_created();
+    /// After a cancel: removes the file that was being written, and those folders made for
+    /// `unfinished` (that file and all after it) that are still empty.
+    void remove_unfinished(std::span<const protocol::OfferedFile> unfinished);
 
 private:
     /// Creates the file or folder under a free name; empty on failure.
@@ -140,8 +144,8 @@ SaveResult Saver::fill(std::uint32_t index, const protocol::OfferedFile& file, H
     const std::wstring name = to_wide(file.path).value_or(L"");
     std::uint64_t offset = 0;
     while (offset < file.size) {
-        if (!m_progress(m_done, m_total, name)) {
-            return SaveResult::Cancelled;
+        if (const SaveStep step = m_progress(m_done, m_total, name); step != SaveStep::Continue) {
+            return step == SaveStep::Cancel ? SaveResult::Cancelled : SaveResult::Failed;
         }
         const auto length = static_cast<std::uint32_t>(
             std::min<std::uint64_t>(file.size - offset, protocol::k_max_bulk_read)
@@ -197,6 +201,26 @@ void Saver::remove_created() {
     }
 }
 
+void Saver::remove_unfinished(std::span<const protocol::OfferedFile> unfinished) {
+    // Only a file's content is fetched, so only a file can have been cancelled half way.
+    if (!m_created.empty() && !m_created.back().second) {
+        DeleteFileW(long_path(m_created.back().first).c_str());
+    }
+    std::set<std::wstring> awaited; // offered paths of the folders something was still to reach
+    for (const auto& file : unfinished) {
+        const std::filesystem::path offered{to_wide(file.path).value_or(L"")};
+        for (auto folder = offered.parent_path(); !folder.empty(); folder = folder.parent_path()) {
+            awaited.insert(folder.native());
+        }
+    }
+    // Backwards, so that a folder is seen after those inside it.
+    for (const auto& [offered, made] : std::views::reverse(m_folders)) {
+        if (awaited.contains(offered)) {
+            RemoveDirectoryW(long_path(made).c_str()); // only if empty
+        }
+    }
+}
+
 } // namespace
 
 SaveResult save_files(
@@ -221,8 +245,12 @@ SaveResult save_files(
     std::uint32_t index = 0;
     for (const auto& file : files) {
         result = saver.save(index, file);
-        if (result != SaveResult::Saved) {
-            saver.remove_created(); // the failed file's handle is closed by now
+        if (result == SaveResult::Cancelled) { // the file's handle is closed by now
+            saver.remove_unfinished(files.subspan(index));
+            break;
+        }
+        if (result == SaveResult::Failed) {
+            saver.remove_created();
             break;
         }
         ++index;

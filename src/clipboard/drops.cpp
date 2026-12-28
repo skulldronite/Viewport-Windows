@@ -214,8 +214,12 @@ void Drops::save(const protocol::DropOffer& drop) {
              &window,
              &cancelled](std::uint64_t done, std::uint64_t total, std::wstring_view name) {
                 const std::scoped_lock lock{m_mutex};
-                cancelled = m_stopping || !window.update(done, total, name);
-                return !cancelled;
+                if (m_stopping) {
+                    cancelled = true;
+                    return SaveStep::Abandon;
+                }
+                cancelled = !window.update(done, total, name);
+                return cancelled ? SaveStep::Cancel : SaveStep::Continue;
             }
         );
     }

@@ -58,7 +58,9 @@ protected:
     }
 
     [[nodiscard]] SaveResult save() const {
-        return save_files(m_files, m_folder, source(), [](auto, auto, auto) { return true; });
+        return save_files(m_files, m_folder, source(), [](auto, auto, auto) {
+            return SaveStep::Continue;
+        });
     }
 
     [[nodiscard]] std::string read(const std::filesystem::path& relative) const {
@@ -141,24 +143,82 @@ TEST_F(FileReceiverTest, AFailedTransferLeavesNothing) {
         [&good](std::uint32_t index, std::uint64_t offset, std::uint32_t length) {
             return index == 2 ? std::nullopt : good(index, offset, length);
         },
-        [](auto, auto, auto) { return true; }
+        [](auto, auto, auto) { return SaveStep::Continue; }
     );
 
     EXPECT_EQ(result, SaveResult::Failed);
     EXPECT_TRUE(empty());
 }
 
-TEST_F(FileReceiverTest, CancelLeavesNothingButKeepsWhatWasThere) {
+TEST_F(FileReceiverTest, CancelKeepsWhatIsCompleteAndRemovesThePartialFile) {
     std::ofstream{m_folder / "mine.txt"} << "mine";
-    add_file("a.bin", std::string(std::size_t{protocol::k_max_bulk_read} * 3, 'a'));
+    add_folder("top");
+    add_folder(R"(top\empty)");
+    add_folder(R"(top\later)");
+    add_file(R"(top\done.txt)", "done");
+    add_file(R"(top\later\part.bin)", std::string(std::size_t{protocol::k_max_bulk_read} * 3, 'a'));
+    add_file(R"(top\later\never.txt)", "never");
+    add_folder("other");
+    add_file(R"(other\never.txt)", "never");
     int calls = 0;
 
-    const auto result =
-        save_files(m_files, m_folder, source(), [&calls](auto, auto, auto) { return ++calls < 3; });
+    const auto result = save_files(m_files, m_folder, source(), [&calls](auto, auto, auto) {
+        return ++calls < 3 ? SaveStep::Continue : SaveStep::Cancel;
+    });
 
     EXPECT_EQ(result, SaveResult::Cancelled);
-    EXPECT_FALSE(std::filesystem::exists(m_folder / "a.bin"));
+    EXPECT_EQ(read(R"(top\done.txt)"), "done");
+    EXPECT_TRUE(std::filesystem::is_directory(m_folder / "top" / "empty"));
+    EXPECT_FALSE(std::filesystem::exists(m_folder / "top" / "later"));
+    EXPECT_FALSE(std::filesystem::exists(m_folder / "other"));
     EXPECT_EQ(read("mine.txt"), "mine");
+}
+
+TEST_F(FileReceiverTest, CancelInTheOnlyFileLeavesNothingOfIt) {
+    add_folder("top");
+    add_file(R"(top\a.bin)", std::string(std::size_t{protocol::k_max_bulk_read} * 2, 'a'));
+
+    const auto result =
+        save_files(m_files, m_folder, source(), [](auto, auto, auto) { return SaveStep::Cancel; });
+
+    EXPECT_EQ(result, SaveResult::Cancelled);
+    EXPECT_TRUE(empty());
+}
+
+TEST_F(FileReceiverTest, ACancelFromTheSenderKeepsWhatIsComplete) {
+    add_file("done.txt", "done");
+    add_file("part.txt", "part");
+    const FetchPiece good = source();
+
+    const auto result = save_files(
+        m_files,
+        m_folder,
+        [&good](std::uint32_t index, std::uint64_t offset, std::uint32_t length) {
+            auto piece = good(index, offset, length);
+            if (index == 1) {
+                piece->status = protocol::FetchStatus::Cancelled;
+            }
+            return piece;
+        },
+        [](auto, auto, auto) { return SaveStep::Continue; }
+    );
+
+    EXPECT_EQ(result, SaveResult::Cancelled);
+    EXPECT_EQ(read("done.txt"), "done");
+    EXPECT_FALSE(std::filesystem::exists(m_folder / "part.txt"));
+}
+
+TEST_F(FileReceiverTest, AnAbandonedTransferLeavesNothing) {
+    add_file("done.txt", "done");
+    add_file("part.txt", "part");
+    int calls = 0;
+
+    const auto result = save_files(m_files, m_folder, source(), [&calls](auto, auto, auto) {
+        return ++calls < 2 ? SaveStep::Continue : SaveStep::Abandon;
+    });
+
+    EXPECT_EQ(result, SaveResult::Failed);
+    EXPECT_TRUE(empty());
 }
 
 TEST_F(FileReceiverTest, RefusesWhatWouldLandElsewhere) {
