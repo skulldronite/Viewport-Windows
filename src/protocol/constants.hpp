@@ -59,9 +59,9 @@ inline constexpr std::uint16_t k_max_audio_frame_size = 600;
 // in pieces small enough not to hold up the other control messages.
 inline constexpr std::size_t k_max_clipboard_chunk_size = std::size_t{32} * 1024U;
 inline constexpr std::uint32_t k_max_clipboard_text_size = 8U * 1024U * 1024U; ///< UTF-8 bytes.
-inline constexpr std::uint16_t k_max_clipboard_image_dimension = 8192;
-/// 64 MiB of pixels: a 5120 x 2880 screenshot fits.
-inline constexpr std::uint32_t k_max_clipboard_image_pixels = 16U * 1024U * 1024U;
+inline constexpr std::uint16_t k_max_clipboard_image_dimension = 16'384;
+/// 64 million (2^26) pixels, such as 8192 x 8192 or 16384 x 4096.
+inline constexpr std::uint32_t k_max_clipboard_image_pixels = 64U * 1024U * 1024U;
 inline constexpr std::uint32_t k_clipboard_bytes_per_pixel = 4;
 /// Compressing something incompressible can make it slightly larger.
 inline constexpr std::uint32_t k_max_clipboard_packed_size =

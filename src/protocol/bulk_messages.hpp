@@ -30,8 +30,9 @@ inline constexpr std::size_t k_max_bulk_message_size = std::size_t{40} * 1024U *
 inline constexpr std::uint32_t k_max_bulk_read = 256U * 1024U;
 /// Most files and folders in one offer.
 inline constexpr std::size_t k_max_offered_files = 200'000;
-/// Largest clipboard format (not file) that can be pasted: it is held in memory.
-inline constexpr std::uint64_t k_max_offered_format_size = std::uint64_t{128} * 1024U * 1024U;
+/// Largest clipboard format (not file) that can be pasted: it is held in memory. Room for a
+/// bitmap of k_max_clipboard_image_pixels with its header.
+inline constexpr std::uint64_t k_max_offered_format_size = std::uint64_t{257} * 1024U * 1024U;
 
 enum class ClipboardFormat : std::uint8_t {
     Text = 0, ///< CF_UNICODETEXT: UTF-16, without the terminating zero.

@@ -29,6 +29,8 @@ using UniqueDecompressor =
 
 /// Fast enough for a screenshot between two heartbeats, and shrinks screen content well.
 constexpr DWORD k_algorithm = COMPRESS_ALGORITHM_XPRESS_HUFF;
+/// What compressing something incompressible may add.
+constexpr std::size_t k_packing_room = std::size_t{1024} * 1024U;
 
 [[nodiscard]] bool valid_shape(
     protocol::ClipboardKind kind, std::uint16_t width, std::uint16_t height, std::size_t size
@@ -55,7 +57,12 @@ std::optional<PackedItem> pack(const ClipboardItem& item) {
     if (!is_sendable(item) || CreateCompressor(k_algorithm, nullptr, compressor.put()) == FALSE) {
         return std::nullopt;
     }
-    std::vector<std::byte> packed(protocol::k_max_clipboard_packed_size);
+    // Room for something incompressible, not for the largest item there could be.
+    std::vector<std::byte> packed(
+        std::min<std::size_t>(
+            item.bytes.size() + k_packing_room, protocol::k_max_clipboard_packed_size
+        )
+    );
     SIZE_T used = 0;
     if (Compress(
             compressor.get(),

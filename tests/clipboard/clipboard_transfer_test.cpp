@@ -162,5 +162,24 @@ TEST(ClipboardTransferTest, PiecesWithImpossibleSizesAreRejected) {
     }));
 }
 
+TEST(ClipboardTransferTest, PicturesOfSixtyFourMillionPixelsAndSixteenThousandASideAreSent) {
+    const auto picture = [](std::uint16_t width, std::uint16_t height) {
+        return ClipboardItem{
+            .kind = protocol::ClipboardKind::Image,
+            .width = width,
+            .height = height,
+            .bytes = std::vector<std::byte>(std::size_t{width} * height * 4),
+        };
+    };
+    const auto wide = picture(16'384, 4096);
+    const auto packed = pack(wide);
+    ASSERT_TRUE(packed.has_value());
+    const auto back = unpack(*packed);
+    ASSERT_TRUE(back.has_value());
+    EXPECT_EQ(back->bytes.size(), wide.bytes.size());
+    EXPECT_FALSE(is_sendable(picture(16'385, 1)));
+    EXPECT_FALSE(is_sendable(picture(8193, 8192)));
+}
+
 } // namespace
 } // namespace viewport::clipboard
