@@ -41,6 +41,7 @@ viewport_add_test(
     SOURCES
         clipboard/clipboard_share_test.cpp
         clipboard/clipboard_transfer_test.cpp
+        clipboard/copy_ahead_test.cpp
         clipboard/drop_target_test.cpp
         clipboard/file_receiver_test.cpp
         clipboard/offer_test.cpp

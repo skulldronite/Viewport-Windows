@@ -8,6 +8,7 @@
 
 #include <wil/resource.h>
 
+#include <filesystem>
 #include <memory>
 
 namespace viewport::host::drop {
@@ -17,5 +18,8 @@ namespace viewport::host::drop {
 
 /// Makes this thread act as that user until the result is released; null if it cannot.
 [[nodiscard]] std::shared_ptr<void> act_as_shell_user();
+
+/// That user's folder for temporary files of this program; empty if it cannot be found.
+[[nodiscard]] std::filesystem::path shell_user_cache();
 
 } // namespace viewport::host::drop

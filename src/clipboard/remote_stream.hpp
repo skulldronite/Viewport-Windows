@@ -11,7 +11,10 @@
 #include <memory>
 #include <string>
 
-#include "clipboard/fetcher.hpp"
+#include <functional>
+#include <optional>
+
+#include "protocol/bulk_messages.hpp"
 
 namespace viewport::clipboard {
 
@@ -22,8 +25,11 @@ struct RemoteFile {
     std::wstring name; ///< Without folders.
 };
 
+/// Gives a piece of a file; std::nullopt if it cannot be had.
+using PieceSource =
+    std::function<std::optional<protocol::ClipboardData>(const protocol::ClipboardFetch&)>;
+
 /// nullptr if out of memory.
-[[nodiscard]] wil::com_ptr_nothrow<IStream>
-make_remote_stream(RemoteFile file, std::shared_ptr<Fetcher> fetcher);
+[[nodiscard]] wil::com_ptr_nothrow<IStream> make_remote_stream(RemoteFile file, PieceSource source);
 
 } // namespace viewport::clipboard

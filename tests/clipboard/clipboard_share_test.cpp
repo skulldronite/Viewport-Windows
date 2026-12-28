@@ -17,6 +17,8 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <system_error>
+#include <thread>
 #include <utility>
 #include <variant>
 
@@ -62,17 +64,22 @@ protected:
             .connect = [link = std::move(near_end)] mutable
                 -> Result<std::unique_ptr<session::ControlChannel>> { return std::move(link); },
             .allowed = {},
-            .drops = {
-                .destination = [this](std::uint16_t, std::uint16_t) { return received(); },
-                .as_user = {},
-                .show_progress = false,
-            },
+            .drops =
+                {
+                    .destination = [this](std::uint16_t, std::uint16_t) { return received(); },
+                    .as_user = {},
+                    .show_progress = false,
+                },
+            .copy_ahead_root = [this] { return cache(); },
         });
         std::filesystem::create_directories(received());
     }
 
     /// Where the share saves what is dropped.
     [[nodiscard]] std::filesystem::path received() const { return m_folder / "received"; }
+
+    /// Where the share fetches copied files to.
+    [[nodiscard]] std::filesystem::path cache() const { return m_folder / "cache"; }
 
     void TearDown() override {
         m_share.stop();
@@ -262,6 +269,40 @@ TEST_F(ShareTest, TheOtherSidesCopyIsFetchedWhenPastedAndRemovedAtTheEnd) {
 
     m_share.stop();
     EXPECT_EQ(IsClipboardFormatAvailable(CF_UNICODETEXT), FALSE);
+}
+
+TEST_F(ShareTest, FilesCopiedThereAreFetchedBeforeAnyPasteAndDroppedWhenReplaced) {
+    send(protocol::ClipboardOffer{.id = 4, .files = {{.path = "early.txt", .size = 3}}});
+
+    const auto fetch = next<protocol::ClipboardFetch>(); // nothing has pasted
+    ASSERT_TRUE(fetch.has_value());
+    EXPECT_EQ(fetch->offer, 4U);
+    send(
+        protocol::ClipboardData{
+            .request = fetch->request,
+            .status = protocol::FetchStatus::Ok,
+            .total = 3,
+            .bytes = {std::byte{'a'}, std::byte{'b'}, std::byte{'c'}},
+        }
+    );
+    const auto cached = [this] {
+        std::error_code error;
+        const std::filesystem::recursive_directory_iterator all{cache(), error};
+        return !error && std::ranges::any_of(all, [](const auto& entry) {
+            std::error_code size_error;
+            return entry.path().filename() == "0" && entry.file_size(size_error) == 3;
+        });
+    };
+    for (int waited = 0; waited < 100 && !cached(); ++waited) {
+        Sleep(50);
+    }
+    EXPECT_TRUE(cached());
+
+    send(protocol::ClipboardOffer{.id = 5}); // cleared over there
+    for (int waited = 0; waited < 100 && !std::filesystem::is_empty(cache()); ++waited) {
+        Sleep(50);
+    }
+    EXPECT_TRUE(std::filesystem::is_empty(cache()));
 }
 
 } // namespace

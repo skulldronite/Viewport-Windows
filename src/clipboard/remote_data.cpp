@@ -81,7 +81,11 @@ class RemoteData final : public Microsoft::WRL::RuntimeClass<
                              IDataObject,
                              IDataObjectAsyncCapability> {
 public:
-    RemoteData(protocol::ClipboardOffer offer, std::shared_ptr<Fetcher> fetcher);
+    RemoteData(
+        protocol::ClipboardOffer offer,
+        std::shared_ptr<Fetcher> fetcher,
+        std::shared_ptr<CopyAhead> ahead
+    );
 
     IFACEMETHODIMP GetData(FORMATETC* wanted, STGMEDIUM* medium) noexcept override;
     IFACEMETHODIMP QueryGetData(FORMATETC* wanted) noexcept override;
@@ -141,6 +145,7 @@ private:
 
     protocol::ClipboardOffer m_offer;
     std::shared_ptr<Fetcher> m_fetcher;
+    std::shared_ptr<CopyAhead> m_ahead;
     std::array<std::optional<std::vector<std::byte>>, protocol::k_clipboard_format_count> m_cache;
     CLIPFORMAT m_descriptor = registered(CFSTR_FILEDESCRIPTORW);
     CLIPFORMAT m_contents = registered(CFSTR_FILECONTENTS);
@@ -154,8 +159,12 @@ private:
     BOOL m_in_operation = FALSE;
 };
 
-RemoteData::RemoteData(protocol::ClipboardOffer offer, std::shared_ptr<Fetcher> fetcher)
-    : m_offer{std::move(offer)}, m_fetcher{std::move(fetcher)} {}
+RemoteData::RemoteData(
+    protocol::ClipboardOffer offer,
+    std::shared_ptr<Fetcher> fetcher,
+    std::shared_ptr<CopyAhead> ahead
+)
+    : m_offer{std::move(offer)}, m_fetcher{std::move(fetcher)}, m_ahead{std::move(ahead)} {}
 
 std::vector<FORMATETC> RemoteData::offered() const {
     std::vector<FORMATETC> formats;
@@ -262,6 +271,16 @@ HRESULT RemoteData::give_contents(LONG index, STGMEDIUM& medium) const {
     }
     const auto slash = file.path.rfind('\\');
     const auto name = file.path.substr(slash == std::string::npos ? 0 : slash + 1);
+    PieceSource source;
+    if (m_ahead) {
+        source = [ahead = m_ahead](const protocol::ClipboardFetch& fetch) {
+            return ahead->read(fetch.index, fetch.offset, fetch.length);
+        };
+    } else {
+        source = [fetcher = m_fetcher](const protocol::ClipboardFetch& fetch) {
+            return fetcher->fetch(fetch);
+        };
+    }
     auto stream = make_remote_stream(
         {
             .offer = m_offer.id,
@@ -269,7 +288,7 @@ HRESULT RemoteData::give_contents(LONG index, STGMEDIUM& medium) const {
             .size = file.size,
             .name = to_wide(name).value_or(std::wstring{}),
         },
-        m_fetcher
+        std::move(source)
     );
     if (!stream) {
         return E_OUTOFMEMORY;
@@ -314,12 +333,16 @@ HRESULT RemoteData::give_format(protocol::ClipboardFormat format, STGMEDIUM& med
 
 } // namespace
 
-wil::com_ptr_nothrow<IDataObject>
-make_remote_data(protocol::ClipboardOffer offer, std::shared_ptr<Fetcher> fetcher) {
+wil::com_ptr_nothrow<IDataObject> make_remote_data(
+    protocol::ClipboardOffer offer,
+    std::shared_ptr<Fetcher> fetcher,
+    std::shared_ptr<CopyAhead> ahead
+) {
     if (offer.formats == 0 && offer.files.empty()) {
         return nullptr;
     }
-    const auto data = Microsoft::WRL::Make<RemoteData>(std::move(offer), std::move(fetcher));
+    const auto data =
+        Microsoft::WRL::Make<RemoteData>(std::move(offer), std::move(fetcher), std::move(ahead));
     return wil::com_ptr_nothrow<IDataObject>{data.Get()};
 }
 

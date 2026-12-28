@@ -5,6 +5,8 @@ target_sources(
     viewport_clipboard
     PRIVATE
         clipboard_item.hpp
+        copy_ahead.cpp
+        copy_ahead.hpp
         clipboard_share.cpp
         clipboard_share.hpp
         drop_target.cpp
@@ -23,6 +25,8 @@ target_sources(
         remote_data.hpp
         remote_stream.cpp
         remote_stream.hpp
+        share_clipboard.cpp
+        share_worker.hpp
         win32_clipboard.cpp
         win32_clipboard.hpp
         clipboard_sync.cpp

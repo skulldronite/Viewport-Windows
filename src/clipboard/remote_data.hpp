@@ -13,13 +13,18 @@
 
 #include <memory>
 
+#include "clipboard/copy_ahead.hpp"
 #include "clipboard/fetcher.hpp"
 #include "protocol/bulk_messages.hpp"
 
 namespace viewport::clipboard {
 
-/// nullptr if the offer holds nothing. Hand it to OleSetClipboard on an OLE thread.
-[[nodiscard]] wil::com_ptr_nothrow<IDataObject>
-make_remote_data(protocol::ClipboardOffer offer, std::shared_ptr<Fetcher> fetcher);
+/// nullptr if the offer holds nothing. Hand it to OleSetClipboard on an OLE thread. With
+/// head, the files are read from what it has fetched.
+[[nodiscard]] wil::com_ptr_nothrow<IDataObject> make_remote_data(
+    protocol::ClipboardOffer offer,
+    std::shared_ptr<Fetcher> fetcher,
+    std::shared_ptr<CopyAhead> ahead = nullptr
+);
 
 } // namespace viewport::clipboard

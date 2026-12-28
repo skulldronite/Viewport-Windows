@@ -15,7 +15,6 @@
 #include <utility>
 #include <vector>
 
-#include "clipboard/fetcher.hpp"
 #include "protocol/bulk_messages.hpp"
 
 namespace viewport::clipboard {
@@ -27,8 +26,8 @@ class RemoteStream final : public Microsoft::WRL::RuntimeClass<
                                IStream,
                                ISequentialStream> {
 public:
-    RemoteStream(RemoteFile file, std::shared_ptr<Fetcher> fetcher) noexcept
-        : m_file{std::move(file)}, m_fetcher{std::move(fetcher)} {}
+    RemoteStream(RemoteFile file, PieceSource source) noexcept
+        : m_file{std::move(file)}, m_source{std::move(source)} {}
 
     IFACEMETHODIMP Read(void* buffer, ULONG wanted, ULONG* read) noexcept override;
     IFACEMETHODIMP Seek(LARGE_INTEGER move, DWORD origin, ULARGE_INTEGER* now) noexcept override;
@@ -59,7 +58,7 @@ private:
     [[nodiscard]] bool fill();
 
     RemoteFile m_file;
-    std::shared_ptr<Fetcher> m_fetcher;
+    PieceSource m_source;
     std::vector<std::byte> m_piece; ///< Read ahead, so small reads do not each cross the network.
     std::uint64_t m_piece_at = 0;
     std::uint64_t m_position = 0;
@@ -69,7 +68,7 @@ bool RemoteStream::fill() {
     if (m_position >= m_piece_at && m_position - m_piece_at < m_piece.size()) {
         return true;
     }
-    auto data = m_fetcher->fetch({
+    auto data = m_source({
         .request = 0,
         .offer = m_file.offer,
         .kind = protocol::FetchKind::File,
@@ -190,9 +189,8 @@ IFACEMETHODIMP RemoteStream::CopyTo(
 
 } // namespace
 
-wil::com_ptr_nothrow<IStream>
-make_remote_stream(RemoteFile file, std::shared_ptr<Fetcher> fetcher) {
-    const auto stream = Microsoft::WRL::Make<RemoteStream>(std::move(file), std::move(fetcher));
+wil::com_ptr_nothrow<IStream> make_remote_stream(RemoteFile file, PieceSource source) {
+    const auto stream = Microsoft::WRL::Make<RemoteStream>(std::move(file), std::move(source));
     return wil::com_ptr_nothrow<IStream>{stream.Get()};
 }
 

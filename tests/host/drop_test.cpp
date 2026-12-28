@@ -59,10 +59,20 @@ TEST(DropDestinationTest, GoesIntoAFolderItemAndNothingElse) {
     std::filesystem::remove_all(folder);
 }
 
-[[nodiscard]] bool tile_appears(bool wanted) {
+/// Tile windows on screen: a running host may be showing one of its own.
+[[nodiscard]] int tiles() {
+    int count = 0;
+    for (HWND window = nullptr;
+         (window = FindWindowExW(nullptr, window, L"Viewport.DropTile", nullptr)) != nullptr;) {
+        ++count;
+    }
+    return count;
+}
+
+[[nodiscard]] bool tiles_become(int wanted) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
     while (std::chrono::steady_clock::now() < deadline) {
-        if ((FindWindowW(L"Viewport.DropTile", nullptr) != nullptr) == wanted) {
+        if (tiles() == wanted) {
             return true;
         }
         Sleep(50);
@@ -75,12 +85,13 @@ TEST(DropTileTest, RunsWhileShown) {
         GTEST_SKIP() << "no Explorer shell in this session";
     }
     DropTile tile{VIEWPORT_DROP_TILE_PROGRAM, [](const Paths&) {}};
+    const int others = tiles();
 
     const auto shown = tile.show();
     ASSERT_TRUE(shown.has_value()) << shown.error().describe();
-    EXPECT_TRUE(tile_appears(true));
+    EXPECT_TRUE(tiles_become(others + 1));
     tile.hide();
-    EXPECT_TRUE(tile_appears(false));
+    EXPECT_TRUE(tiles_become(others));
 }
 
 } // namespace

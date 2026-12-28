@@ -47,6 +47,8 @@ void SharedClipboard::connected(std::unique_ptr<session::ControlChannel> channel
                 .destination = &drop::drop_destination,
                 .as_user = &drop::act_as_shell_user,
             },
+        // What is copied on the laptop is fetched at once. Without this line: when pasted.
+        .copy_ahead_root = &drop::shell_user_cache,
     });
 }
 

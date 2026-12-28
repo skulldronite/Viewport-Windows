@@ -1,5 +1,6 @@
 // The "Everything" clipboard: what is copied on one computer can be pasted on the other, with
-// its formats and files, and crosses the network only when pasted.
+// its formats and files. It crosses the network when pasted; a side with a copy-ahead folder
+// (ShareOptions) fetches copied files at once.
 //
 // Each side runs one of these over the session's bulk connection, with three threads: the
 // clipboard thread (OLE: watches local copies, puts the other side's offer on the clipboard and
@@ -30,6 +31,9 @@ struct ShareOptions {
     /// false: only drag and drop; neither computer's clipboard is watched or touched.
     bool clipboard = true;
     DropHooks drops{};
+    /// Where files copied on the other computer are fetched to before they are pasted; empty:
+    /// they cross only when pasted. Its files are touched under drops.as_user.
+    std::function<std::filesystem::path()> copy_ahead_root;
 };
 
 /// Thread-safe.

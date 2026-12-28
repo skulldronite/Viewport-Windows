@@ -2,8 +2,11 @@
 
 #include <windows.h>
 
+#include <shlobj.h>
+
 #include <wil/resource.h>
 
+#include <filesystem>
 #include <memory>
 
 namespace viewport::host::drop {
@@ -38,6 +41,18 @@ std::shared_ptr<void> act_as_shell_user() {
     // Only its release matters; the pointer it holds is never used.
     static char acting = 0;
     return {&acting, [](char*) { RevertToSelf(); }};
+}
+
+std::filesystem::path shell_user_cache() {
+    const auto token = shell_user_token();
+    wil::unique_cotaskmem_string local;
+    if (!token
+        || FAILED(
+            SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, token.get(), &local)
+        )) {
+        return {};
+    }
+    return std::filesystem::path{local.get()} / L"Temp" / L"ViewportCopies";
 }
 
 } // namespace viewport::host::drop
