@@ -1,4 +1,5 @@
-// The About window: version, the video this PC can decode and encode, copyright and license.
+// The About window: version, the video this PC can decode and encode, copyright and license,
+// and a button for the third-party licenses.
 
 #pragma once
 
@@ -29,6 +30,7 @@ private:
     HWND m_title = nullptr;
     HWND m_video = nullptr;
     HWND m_legal = nullptr;
+    HWND m_licenses = nullptr;
     HWND m_close = nullptr;
     wil::unique_hfont m_title_font;
     wil::unique_hfont m_body_font;

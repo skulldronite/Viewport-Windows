@@ -50,6 +50,7 @@ viewport_add_test(
 )
 
 viewport_add_test(viewport_about_tests SOURCES about/about_test.cpp LIBRARIES viewport::about)
+viewport_add_licenses(viewport_about_tests)
 
 viewport_add_test(viewport_ui_tests SOURCES ui/theme_palette_test.cpp LIBRARIES viewport::ui)
 

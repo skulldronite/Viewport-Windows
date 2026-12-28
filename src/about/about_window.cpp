@@ -7,6 +7,7 @@
 #include <string>
 
 #include "about/capabilities.hpp"
+#include "about/licenses_window.hpp"
 #include "common/log.hpp"
 #include "common/version.hpp"
 #include "ui/controls.hpp"
@@ -16,6 +17,8 @@
 namespace viewport::about {
 
 namespace {
+
+constexpr int k_licenses_id = 101;
 
 // Sizes in device-independent pixels; fonts in points.
 constexpr int k_width = 380;
@@ -86,6 +89,9 @@ void AboutWindow::create_controls() {
         SS_LEFT | SS_NOPREFIX,
         0
     );
+    m_licenses = ui::create_control(
+        parent, L"BUTTON", "Licenses", BS_PUSHBUTTON | WS_TABSTOP, k_licenses_id
+    );
     m_close =
         ui::create_control(parent, L"BUTTON", "Close", BS_DEFPUSHBUTTON | WS_TABSTOP, IDCANCEL);
     SetFocus(m_close);
@@ -95,7 +101,7 @@ void AboutWindow::lay_out() {
     m_title_font = ui::create_font(dpi(), k_title_points, true);
     m_body_font = ui::create_font(dpi(), k_body_points);
     ui::set_font(m_title, m_title_font.get());
-    for (HWND control : {m_video, m_legal, m_close}) {
+    for (HWND control : {m_video, m_legal, m_licenses, m_close}) {
         ui::set_font(control, m_body_font.get());
     }
     const int left = scale(k_left);
@@ -105,6 +111,7 @@ void AboutWindow::lay_out() {
     ui::move(m_title, left, scale(k_title_top), wide, scale(k_title_height));
     ui::move(m_video, left, scale(k_video_top), wide, scale(k_text_height));
     ui::move(m_legal, left, scale(k_legal_top), wide, scale(k_text_height));
+    ui::move(m_licenses, left, scale(k_buttons_top), button, tall);
     ui::move(m_close, left + wide - button, scale(k_buttons_top), button, tall);
 }
 std::optional<LRESULT> AboutWindow::on_message(UINT message, WPARAM wparam, LPARAM lparam) {
@@ -113,6 +120,10 @@ std::optional<LRESULT> AboutWindow::on_message(UINT message, WPARAM wparam, LPAR
     }
     switch (message) {
         case WM_COMMAND:
+            if (LOWORD(wparam) == k_licenses_id) {
+                LicensesWindow::show(handle());
+                return 0;
+            }
             if (LOWORD(wparam) == IDCANCEL) { // Close, and the Escape key
                 SendMessageW(handle(), WM_CLOSE, 0, 0);
                 return 0;
