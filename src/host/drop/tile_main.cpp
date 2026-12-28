@@ -32,6 +32,8 @@ namespace theme = viewport::ui::theme;
 constexpr int k_width = 250; ///< Of the client area, in DIPs, as are the two below.
 constexpr int k_height = 80;
 constexpr int k_margin = 16;
+/// Thickness of the frame shown while something is dragged over the window.
+constexpr int k_frame = 3;
 /// The purple icon in the tile's own resources; 1 is the Viewport icon every window has.
 constexpr int k_own_icon_resource = 2;
 
@@ -105,6 +107,14 @@ public:
         return {};
     }
 
+    /// Shows or hides the frame that says a drop will be taken here.
+    void set_hovering(bool hovering) noexcept {
+        if (m_hovering != hovering) {
+            m_hovering = hovering;
+            InvalidateRect(handle(), nullptr, TRUE);
+        }
+    }
+
 protected:
     std::optional<LRESULT> on_message(UINT message, WPARAM wparam, LPARAM lparam) override {
         if (const auto themed = theme::on_message(handle(), message, wparam, lparam)) {
@@ -113,6 +123,9 @@ protected:
         switch (message) {
             case WM_SIZE:
                 lay_out();
+                return 0;
+            case WM_PAINT:
+                paint();
                 return 0;
             case WM_DESTROY:
                 RevokeDragDrop(handle()); // while the window still exists
@@ -126,6 +139,20 @@ protected:
     void on_scale_changed() override { lay_out(); }
 
 private:
+    void paint() noexcept {
+        const auto painting = wil::BeginPaint(handle());
+        if (!m_hovering) {
+            return;
+        }
+        RECT area{};
+        GetClientRect(handle(), &area);
+        const wil::unique_hbrush brush{CreateSolidBrush(theme::accent())};
+        for (int ring = 0; ring < scale(k_frame); ++ring) {
+            FrameRect(painting.get(), &area, brush.get());
+            InflateRect(&area, -1, -1);
+        }
+    }
+
     void lay_out() noexcept {
         if (m_label == nullptr) {
             return;
@@ -170,6 +197,7 @@ private:
 
     HWND m_label = nullptr;
     wil::unique_hfont m_font;
+    bool m_hovering = false;
 };
 
 } // namespace
@@ -214,7 +242,8 @@ int WINAPI wWinMain(
     }
     viewport::clipboard::DropRegistration registration;
     const auto accepting = registration.accept(
-        tile.handle(), [&pipe](const std::vector<std::filesystem::path>& files, POINT /*screen*/) {
+        tile.handle(),
+        [&pipe](const std::vector<std::filesystem::path>& files, POINT /*screen*/) {
             const std::wstring message = viewport::host::drop::write_dropped(files);
             DWORD written = 0;
             if (!message.empty()) {
@@ -226,7 +255,8 @@ int WINAPI wWinMain(
                     nullptr
                 );
             }
-        }
+        },
+        [&tile](bool hovering) { tile.set_hovering(hovering); }
     );
     if (!accepting) {
         return 1;

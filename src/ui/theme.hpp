@@ -32,6 +32,9 @@ on_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam) noexcept;
 /// Follows a theme change announced to `window` (also done by on_message).
 void follow_changes(HWND window, UINT message, LPARAM lparam) noexcept;
 
+/// The colour that marks something out, in the current theme.
+[[nodiscard]] COLORREF accent() noexcept;
+
 /// Draws a label in the secondary text colour.
 void set_muted(HWND label) noexcept;
 

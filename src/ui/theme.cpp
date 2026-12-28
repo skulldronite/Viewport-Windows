@@ -191,6 +191,10 @@ on_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam) noexcept {
     }
 }
 
+COLORREF accent() noexcept {
+    return dark() ? k_accent : GetSysColor(COLOR_HIGHLIGHT);
+}
+
 void set_muted(HWND label) noexcept {
     SetWindowLongPtrW(label, GWLP_USERDATA, 1);
 }

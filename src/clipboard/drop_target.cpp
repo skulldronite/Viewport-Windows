@@ -68,7 +68,8 @@ class FileDropTarget final
     : public Microsoft::WRL::
           RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDropTarget> {
 public:
-    explicit FileDropTarget(Dropped dropped) noexcept : m_dropped{std::move(dropped)} {}
+    FileDropTarget(Dropped dropped, Hovering hovering) noexcept
+        : m_dropped{std::move(dropped)}, m_hovering{std::move(hovering)} {}
 
     HRESULT STDMETHODCALLTYPE DragEnter(
         IDataObject* data, DWORD /*keys*/, POINTL /*point*/, DWORD* effect
@@ -79,6 +80,7 @@ public:
         FORMATETC format = dropped_files_format();
         m_has_files = data->QueryGetData(&format) == S_OK;
         choose(*effect);
+        hover(*effect != DROPEFFECT_NONE);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE
@@ -91,6 +93,7 @@ public:
     }
     HRESULT STDMETHODCALLTYPE DragLeave() noexcept override {
         m_has_files = false;
+        hover(false);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE
@@ -98,6 +101,7 @@ public:
         if (data == nullptr || effect == nullptr) {
             return E_INVALIDARG;
         }
+        hover(false);
         try {
             auto files = paths_of(*data);
             m_has_files = !files.empty();
@@ -117,22 +121,29 @@ private: /// Only ever a copy: the source must not delete what it dragged.
         effect = possible ? DWORD{DROPEFFECT_COPY} : DWORD{DROPEFFECT_NONE};
     }
 
+    void hover(bool over) const noexcept {
+        if (m_hovering) {
+            m_hovering(over);
+        }
+    }
+
     Dropped m_dropped;
+    Hovering m_hovering;
     bool m_has_files = false;
 };
 
 } // namespace
 
-wil::com_ptr_nothrow<IDropTarget> make_drop_target(Dropped dropped) {
-    auto target = Microsoft::WRL::Make<FileDropTarget>(std::move(dropped));
+wil::com_ptr_nothrow<IDropTarget> make_drop_target(Dropped dropped, Hovering hovering) {
+    auto target = Microsoft::WRL::Make<FileDropTarget>(std::move(dropped), std::move(hovering));
     wil::com_ptr_nothrow<IDropTarget> result;
     result.attach(target.Detach()); // the reference passes to the caller
     return result;
 }
 
-Status DropRegistration::accept(HWND window, Dropped dropped) {
+Status DropRegistration::accept(HWND window, Dropped dropped, Hovering hovering) {
     revoke();
-    const auto target = make_drop_target(std::move(dropped));
+    const auto target = make_drop_target(std::move(dropped), std::move(hovering));
     const HRESULT registered = RegisterDragDrop(window, target.get());
     if (FAILED(registered)) {
         return make_unexpected(ErrorKind::HResult, "the window cannot accept dropped files");
