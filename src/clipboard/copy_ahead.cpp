@@ -27,10 +27,12 @@ namespace viewport::clipboard {
 namespace {
 
 constexpr const wchar_t* k_lock_name = L"lock";
-/// Room left free beyond the cache and the pasted copy.
+/// Room left free beyond one copy of the files.
 constexpr std::uint64_t k_spare_space = std::uint64_t{256} * 1024U * 1024U;
 /// Longest pause between two pieces.
 constexpr std::chrono::milliseconds k_longest_pause{100};
+/// The unit in which a sparse file gives disk space back.
+constexpr std::uint64_t k_sparse_unit = std::uint64_t{64} * 1024U;
 
 [[nodiscard]] wil::unique_hfile open_lock(const std::filesystem::path& folder, DWORD how) {
     return wil::unique_hfile{CreateFileW(
@@ -47,7 +49,7 @@ constexpr std::chrono::milliseconds k_longest_pause{100};
 [[nodiscard]] bool has_room(const std::filesystem::path& root, std::uint64_t size) noexcept {
     ULARGE_INTEGER free{};
     return GetDiskFreeSpaceExW(root.c_str(), &free, nullptr, nullptr) != FALSE
-           && free.QuadPart > k_spare_space && (free.QuadPart - k_spare_space) / 2 >= size;
+           && free.QuadPart > k_spare_space && free.QuadPart - k_spare_space >= size;
 }
 
 } // namespace
@@ -194,7 +196,8 @@ bool CopyAhead::take(std::uint32_t index) {
     const wil::unique_hfile file{CreateFileW(
         file_of(index).c_str(),
         GENERIC_WRITE,
-        FILE_SHARE_READ,
+        // Pastes read it, free what they read and remove it, all while it is written.
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr,
         CREATE_NEW,
         FILE_ATTRIBUTE_TEMPORARY,
@@ -202,6 +205,9 @@ bool CopyAhead::take(std::uint32_t index) {
     )};
     if (!file) {
         return false;
+    }
+    if (!make_sparse(file.get())) {
+        m_sparse = false;
     }
     std::uint64_t offset = 0;
     while (offset < size) {
@@ -242,9 +248,30 @@ bool CopyAhead::take(std::uint32_t index) {
 }
 
 std::optional<protocol::ClipboardData>
+CopyAhead::from_source(std::uint32_t index, std::uint64_t offset, std::uint32_t length) const {
+    return m_source.fetch({
+        .request = 0,
+        .offer = m_offer.id,
+        .kind = protocol::FetchKind::File,
+        .index = index,
+        .offset = offset,
+        .length = length,
+    });
+}
+
+bool CopyAhead::released(std::uint32_t index, std::uint64_t offset) {
+    const std::scoped_lock lock{m_release_mutex};
+    const auto found = m_released.find(index);
+    return found != m_released.end() && found->second.contains(offset);
+}
+
+std::optional<protocol::ClipboardData>
 CopyAhead::read(std::uint32_t index, std::uint64_t offset, std::uint32_t length) {
     if (index >= m_offer.files.size() || offset >= m_offer.files.at(index).size) {
         return std::nullopt;
+    }
+    if (released(index, offset)) {
+        return from_source(index, offset, length);
     }
     std::uint64_t ready = 0;
     bool cancelled = false;
@@ -264,22 +291,29 @@ CopyAhead::read(std::uint32_t index, std::uint64_t offset, std::uint32_t length)
             return std::nullopt;
         }
         // The copy ahead gave up (a full disk, say): straight from the other computer.
-        return m_source.fetch({
-            .request = 0,
-            .offer = m_offer.id,
-            .kind = protocol::FetchKind::File,
-            .index = index,
-            .offset = offset,
-            .length = length,
-        });
+        return from_source(index, offset, length);
     }
+    if (auto data = take_cached(index, offset, std::min<std::uint64_t>(ready - offset, length))) {
+        return data;
+    }
+    // Another paste may have taken it while this one waited.
+    return released(index, offset) ? from_source(index, offset, length) : std::nullopt;
+}
+
+std::optional<protocol::ClipboardData>
+CopyAhead::take_cached(std::uint32_t index, std::uint64_t offset, std::uint64_t length) {
     const auto user = act_as_user();
     if (!user) {
         return std::nullopt;
     }
-    const wil::unique_hfile file{CreateFileW(
+    const std::scoped_lock lock{m_release_mutex};
+    RangeSet& given = m_released[index];
+    if (given.contains(offset)) {
+        return std::nullopt;
+    }
+    wil::unique_hfile file{CreateFileW(
         file_of(index).c_str(),
-        GENERIC_READ,
+        GENERIC_READ | GENERIC_WRITE,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr,
         OPEN_EXISTING,
@@ -288,12 +322,13 @@ CopyAhead::read(std::uint32_t index, std::uint64_t offset, std::uint32_t length)
     )};
     LARGE_INTEGER at{};
     at.QuadPart = static_cast<LONGLONG>(offset);
+    const std::uint64_t size = m_offer.files.at(index).size;
     protocol::ClipboardData data{
         .request = 0,
         .status = protocol::FetchStatus::Ok,
-        .total = m_offer.files.at(index).size,
+        .total = size,
         .bytes = std::vector<std::byte>(
-            static_cast<std::size_t>(std::min<std::uint64_t>(ready - offset, length))
+            static_cast<std::size_t>(std::min(length, given.next_after(offset) - offset))
         ),
     };
     DWORD got = 0;
@@ -303,6 +338,16 @@ CopyAhead::read(std::uint32_t index, std::uint64_t offset, std::uint32_t length)
            ) == FALSE
         || got != data.bytes.size()) {
         return std::nullopt;
+    }
+    // The unit before may have been freed only in part by the last read.
+    const std::uint64_t from =
+        std::max(given.start_with(offset), offset - std::min(offset, k_sparse_unit));
+    if (m_sparse && free_range(file.get(), from, offset + got)) {
+        given.add(offset, offset + got);
+        if (given.start_with(size) == 0) {
+            file.reset();
+            DeleteFileW(file_of(index).c_str()); // all of it has been taken
+        }
     }
     return data;
 }

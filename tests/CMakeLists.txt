@@ -45,6 +45,7 @@ viewport_add_test(
         clipboard/drop_target_test.cpp
         clipboard/file_receiver_test.cpp
         clipboard/offer_test.cpp
+        clipboard/sparse_file_test.cpp
         clipboard/system_clipboard_test.cpp
     LIBRARIES viewport::clipboard viewport::crypto viewport::net ole32 shell32
 )

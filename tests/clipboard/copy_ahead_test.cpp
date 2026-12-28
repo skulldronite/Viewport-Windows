@@ -101,6 +101,41 @@ TEST_F(CopyAheadTest, FetchesAtOnceAndServesFromItsFolder) {
     EXPECT_FALSE(std::filesystem::exists(folder));
 }
 
+TEST_F(CopyAheadTest, WhatWasPastedGivesItsSpaceBackAndIsFetchedAgain) {
+    std::atomic<int> fetched = 0;
+    const auto ahead = CopyAhead::start(
+        m_root,
+        two_files(),
+        {
+            .fetch = [&fetched](const auto& fetch) {
+                ++fetched;
+                return std::optional{piece(fetch, size_of(fetch.index))};
+            },
+        }
+    );
+    ASSERT_NE(ahead, nullptr);
+    ASSERT_TRUE(ahead->read(2, 0, 3).has_value()); // the last file: everything has arrived
+    EXPECT_TRUE(gone(ahead->folder() / "2"));      // read to its end
+
+    const auto big = ahead->folder() / "1";
+    const auto on_disk = [&big] {
+        return GetCompressedFileSizeW(big.c_str(), nullptr);
+    };
+    const DWORD before = on_disk();
+    ASSERT_TRUE(ahead->read(1, 0, protocol::k_max_bulk_read).has_value());
+    EXPECT_GE(before, protocol::k_max_bulk_read);
+    EXPECT_LE(on_disk(), 64U * 1024U); // the unit with the 100 bytes not yet read
+    EXPECT_EQ(fetched, 3);
+
+    const auto again = ahead->read(1, 10, 100);
+    ASSERT_TRUE(again.has_value());
+    EXPECT_EQ(again->bytes, std::vector<std::byte>(100, std::byte{1}));
+    EXPECT_EQ(fetched, 4);
+
+    ASSERT_TRUE(ahead->read(1, protocol::k_max_bulk_read, 1000).has_value());
+    EXPECT_TRUE(gone(big));
+}
+
 TEST_F(CopyAheadTest, AReaderThatIsQuickerWaitsForTheRest) {
     std::binary_semaphore release{0};
     const auto ahead = CopyAhead::start(

@@ -27,6 +27,8 @@ target_sources(
         remote_stream.hpp
         share_clipboard.cpp
         share_worker.hpp
+        sparse_file.cpp
+        sparse_file.hpp
         win32_clipboard.cpp
         win32_clipboard.hpp
         clipboard_sync.cpp
