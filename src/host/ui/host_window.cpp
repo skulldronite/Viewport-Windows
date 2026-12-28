@@ -78,11 +78,11 @@ HostWindow::create(Actions actions, const std::vector<net::LocalAddress>& addres
     const Creation creation{
         .class_name = L"Viewport.HostWindow",
         .title = title,
-        .style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+        .style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
         .ex_style = 0,
         .width_dips = k_width,
         .height_dips = k_height,
-        .keeps_size = true,
+        .resizable = true,
     };
     if (auto created = window->create_window(creation); !created) {
         return std::unexpected{std::move(created.error())};
@@ -157,6 +157,9 @@ std::optional<LRESULT> HostWindow::on_message(UINT message, WPARAM wparam, LPARA
             ui::theme::attach(handle());
             refresh();
             return 0;
+        case WM_SIZE:
+            layout();
+            return 0;
         case k_refresh_message:
             refresh();
             return 0;
@@ -225,13 +228,16 @@ void HostWindow::apply_fonts() {
 }
 
 // The positions below are layout coordinates in DIPs, top to bottom; naming each would add
-// noise without meaning.
+// noise without meaning. Text takes the window's width, the message below the buttons the
+// height that is left.
 // NOLINTBEGIN(readability-magic-numbers)
 void HostWindow::layout() const {
-    const int width = scale(k_width - (2 * k_margin));
+    RECT area{};
+    GetClientRect(handle(), &area);
     const int left = scale(k_margin);
+    const int width = area.right - (2 * left);
     ui::move(m_headline, left, scale(20), width - scale(36), scale(28));
-    ui::move(m_about, scale(k_width - k_margin - 28), scale(20), scale(28), scale(28));
+    ui::move(m_about, left + width - scale(28), scale(20), scale(28), scale(28));
     ui::move(m_pin_label, left, scale(66), width, scale(20));
     ui::move(m_pin, left, scale(86), width, scale(62));
     ui::move(m_address_label, left, scale(160), width, scale(20));
@@ -244,10 +250,11 @@ void HostWindow::layout() const {
         scale(k_button_width),
         scale(k_button_height)
     );
-    ui::move(m_event, left, scale(306), width, scale(76)); // up to 4 lines
+    ui::move(m_event, left, scale(306), width, area.bottom - scale(306 + 18)); // wraps
+    // A label repaints only what is newly uncovered, which leaves text wrapped the old way.
+    RedrawWindow(handle(), nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 // NOLINTEND(readability-magic-numbers)
-
 void HostWindow::refresh() {
     Status status;
     {

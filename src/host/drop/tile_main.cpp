@@ -9,6 +9,7 @@
 
 #include <wil/resource.h>
 
+#include <array>
 #include <bit>
 #include <filesystem>
 #include <optional>
@@ -63,7 +64,7 @@ public:
             .style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
             .width_dips = k_width,
             .height_dips = k_height,
-            .keeps_size = true,
+            .resizable = true,
         });
         if (!created) {
             return created;
@@ -138,6 +139,7 @@ private:
         RECT area{};
         GetClientRect(handle(), &area);
         InflateRect(&area, -scale(k_margin), -scale(k_margin));
+        centre_vertically(area);
         SetWindowPos(
             m_label,
             nullptr,
@@ -147,6 +149,23 @@ private:
             area.bottom - area.top,
             SWP_NOZORDER | SWP_NOACTIVATE
         );
+        // A label repaints only what is newly uncovered, leaving text laid out the old way.
+        RedrawWindow(handle(), nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    }
+
+    /// Shrinks rea to the height the text wraps to, in the middle of it.
+    void centre_vertically(RECT& area) const noexcept {
+        std::array<wchar_t, 128> text{};
+        GetWindowTextW(m_label, text.data(), static_cast<int>(text.size()));
+        const auto device = wil::GetDC(m_label);
+        const auto selected = wil::SelectObject(device.get(), m_font.get());
+        RECT needed{.left = 0, .top = 0, .right = area.right - area.left, .bottom = 0};
+        DrawTextW(device.get(), text.data(), -1, &needed, DT_CALCRECT | DT_CENTER | DT_WORDBREAK);
+        const LONG spare = (area.bottom - area.top) - needed.bottom;
+        if (spare > 0) {
+            area.top += spare / 2;
+            area.bottom = area.top + needed.bottom;
+        }
     }
 
     HWND m_label = nullptr;
