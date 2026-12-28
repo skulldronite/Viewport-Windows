@@ -28,6 +28,9 @@ public:
     /// A WM_COMMAND for one of these controls. True if it removed an entry from `pcs`.
     bool on_command(int id, int code, std::vector<SavedPc>& pcs);
 
+    /// Nothing selected, so a name too long for the field is cut at its end, not its start.
+    void show_from_start() const noexcept;
+
 private:
     /// The Remove button works while the address shown is a saved one.
     void update_remove(const std::string& shown) const;

@@ -26,6 +26,7 @@ namespace viewport::client {
 namespace {
 
 constexpr UINT k_wake = WM_APP + 1;
+constexpr UINT k_settled = WM_APP + 2; // the controls have their sizes and theme
 constexpr int k_connect_id = 101;
 constexpr int k_address_id = 108;
 constexpr int k_remove_id = 109;
@@ -33,7 +34,7 @@ constexpr int k_about_id = 110;
 constexpr int k_first_box_id = 200;
 
 // Layout in device-independent pixels (100% scaling).
-constexpr int k_width = 420;
+constexpr int k_width = 560; // room for a computer's name and address
 constexpr int k_height = 678;
 constexpr int k_field_left = 164;
 constexpr int k_title_points = 13;
@@ -106,6 +107,7 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             ui::order_tabs_by_position(handle());
             ui::theme::attach(handle());
             show_stage(SessionController::Stage::Idle);
+            PostMessageW(handle(), k_settled, 0, 0);
             set_status("Enter the address and PIN shown on your PC.");
             if (m_settings.pcs.empty()) {
                 m_address.focus();
@@ -143,6 +145,9 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             return std::nullopt;
         case WM_HSCROLL:
             m_quality.on_scroll();
+            return 0;
+        case k_settled: // sizing and theming have made the drop-down select its text
+            m_address.show_from_start();
             return 0;
         case k_wake:
             if (m_controller) {
@@ -192,6 +197,7 @@ void ConnectWindow::create_controls() {
 void ConnectWindow::on_scale_changed() {
     apply_fonts();
     layout();
+    PostMessageW(handle(), k_settled, 0, 0);
 }
 
 void ConnectWindow::apply_fonts() {

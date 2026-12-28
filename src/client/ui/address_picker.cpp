@@ -54,6 +54,11 @@ void AddressPicker::show(const std::vector<SavedPc>& pcs) {
         SendMessageW(m_list, CB_SETCURSEL, 0, 0);
     }
     update_remove(pcs.empty() ? std::string{} : pcs.front().address);
+    show_from_start();
+}
+
+void AddressPicker::show_from_start() const noexcept {
+    SendMessageW(m_list, CB_SETEDITSEL, 0, MAKELPARAM(0, 0));
 }
 
 void AddressPicker::set_font(HFONT font) const noexcept {
@@ -78,7 +83,9 @@ void AddressPicker::layout(
     RECT field{};
     GetWindowRect(m_list, &field);
     ui::move(m_remove, button_left, top + 1, button_width, field.bottom - field.top);
+    show_from_start(); // a drop-down selects all of its text when it is sized
 }
+
 void AddressPicker::enable(bool enabled) {
     m_enabled = enabled;
     EnableWindow(m_list, enabled ? TRUE : FALSE);
