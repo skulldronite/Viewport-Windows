@@ -11,6 +11,7 @@
 
 #include <wil/resource.h>
 
+#include <array>
 #include <atomic>
 #include <memory>
 #include <optional>
@@ -61,6 +62,7 @@ private:
     std::unique_ptr<SessionController> m_controller; ///< Created with the window.
 
     HWND m_title = nullptr;
+    std::array<HWND, 3> m_headings{}; ///< Picture, video, sound and sharing.
     AddressPicker m_address;
     HWND m_pin_label = nullptr;
     HWND m_pin = nullptr;
@@ -71,6 +73,7 @@ private:
 
     wil::unique_hfont m_title_font;
     wil::unique_hfont m_body_font;
+    wil::unique_hfont m_heading_font;
 };
 
 } // namespace viewport::client

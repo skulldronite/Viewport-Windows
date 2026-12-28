@@ -19,7 +19,23 @@ struct Box {
     bool only_when_idle; ///< Takes effect when connecting.
 };
 
+/// The picture's boxes first, then the sound and sharing ones.
 constexpr std::array k_boxes{
+    Box{
+        .text = "Match the PC's screen to this one",
+        .value = [](ClientSettings& s) noexcept -> bool& { return s.quality.match_display; },
+        .only_when_idle = true,
+    },
+    Box{
+        .text = "Never stretch a smaller PC screen",
+        .value = [](ClientSettings& s) noexcept -> bool& { return s.never_enlarge; },
+        .only_when_idle = false,
+    },
+    Box{
+        .text = "Full colour (sharper coloured text)",
+        .value = [](ClientSettings& s) noexcept -> bool& { return s.quality.full_colour; },
+        .only_when_idle = true,
+    },
     Box{
         .text = "Play the PC's sound on this laptop",
         .value = [](ClientSettings& s) noexcept -> bool& { return s.audio; },
@@ -30,33 +46,19 @@ constexpr std::array k_boxes{
         .value = [](ClientSettings& s) noexcept -> bool& { return s.keep_awake; },
         .only_when_idle = false,
     },
-    Box{
-        .text = "Never stretch a smaller PC screen",
-        .value = [](ClientSettings& s) noexcept -> bool& { return s.never_enlarge; },
-        .only_when_idle = false,
-    },
-    Box{
-        .text = "Match the PC's screen to this one",
-        .value = [](ClientSettings& s) noexcept -> bool& { return s.quality.match_display; },
-        .only_when_idle = true,
-    },
-    Box{
-        .text = "Full colour (sharper coloured text)",
-        .value = [](ClientSettings& s) noexcept -> bool& { return s.quality.full_colour; },
-        .only_when_idle = true,
-    },
 };
 static_assert(k_boxes.size() == OptionBoxes::k_count);
 
 // Sizes in device-independent pixels.
 constexpr int k_row_height = 24;
-constexpr int k_row_step = 28;
-constexpr int k_label_width = 130;
+constexpr int k_row_step = 26;
 /// The combo box's height with its list open.
 constexpr int k_drop_height = 110;
-/// The clipboard list is the second row, after the sound.
-constexpr int k_clipboard_row = 1;
-
+/// How many of the boxes are about the picture.
+constexpr int k_picture_boxes = 3;
+/// Rows below the sound and sharing heading: the sound, the clipboard list, keeping awake.
+constexpr int k_clipboard_top = k_row_step;
+constexpr int k_after_clipboard = k_clipboard_top + 34;
 } // namespace
 
 void OptionBoxes::create(HWND parent, int first_id, const ClientSettings& settings) {
@@ -93,27 +95,37 @@ void OptionBoxes::set_font(HFONT font) const noexcept {
     ui::set_font(m_clipboard, font);
 }
 
-void OptionBoxes::layout(int left, int width, int top, UINT dpi) const noexcept {
+void OptionBoxes::layout(
+    const Columns& columns, int picture_top, int sound_top, UINT dpi
+) const noexcept {
     const auto scale = [dpi](int dips) {
         return MulDiv(dips, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI);
     };
+    const int width = columns.field_left + columns.field_width - columns.label_left;
+    const auto place = [&](HWND box, int top) {
+        ui::move(box, columns.label_left, top, width, scale(k_row_height));
+    };
     int row = 0;
     for (HWND control : m_boxes) {
-        row += row == k_clipboard_row ? 1 : 0;
-        ui::move(control, left, top + scale(row * k_row_step), width, scale(k_row_height));
+        if (row < k_picture_boxes) {
+            place(control, picture_top + scale(row * k_row_step));
+        } else if (row == k_picture_boxes) {
+            place(control, sound_top);
+        } else {
+            place(control, sound_top + scale(k_after_clipboard));
+        }
         ++row;
     }
-    const int line = top + scale(k_clipboard_row * k_row_step);
-    ui::move(m_clipboard_label, left, line + scale(3), scale(k_label_width), scale(k_row_height));
+    const int line = sound_top + scale(k_clipboard_top);
     ui::move(
-        m_clipboard,
-        left + scale(k_label_width),
-        line,
-        width - scale(k_label_width),
-        scale(k_drop_height)
+        m_clipboard_label,
+        columns.label_left,
+        line + scale(4),
+        columns.field_left - columns.label_left,
+        scale(k_row_height)
     );
+    ui::move(m_clipboard, columns.field_left, line, columns.field_width, scale(k_drop_height));
 }
-
 void OptionBoxes::enable(bool idle) const noexcept {
     auto box = k_boxes.begin();
     for (HWND control : m_boxes) {

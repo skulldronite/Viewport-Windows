@@ -9,14 +9,22 @@
 
 namespace viewport::client {
 
+/// Where a row's label and field go, in the window's physical pixels.
+struct Columns {
+    int label_left = 0;
+    int field_left = 0;
+    int field_width = 0;
+};
+
 class QualityOptions {
 public:
     /// Creates the labels, lists and slider as children of `parent`, showing `quality`. Without
     /// `views_hevc` (this computer cannot properly show H.265) the format list is greyed out.
     void create(HWND parent, const StreamQuality& quality, bool views_hevc);
     void set_font(HFONT font) const noexcept;
-    /// Four rows starting at `top`; all values in the window's physical pixels.
-    void layout(int label_left, int field_left, int field_width, int top, UINT dpi) const noexcept;
+    /// The picture size in one row at `picture_top`; video format, bitrate and quality in
+    /// three rows from `video_top`.
+    void layout(const Columns& columns, int picture_top, int video_top, UINT dpi) const noexcept;
     /// What the lists and the slider show now.
     [[nodiscard]] StreamQuality selected() const noexcept;
     void enable(bool enabled) const noexcept;

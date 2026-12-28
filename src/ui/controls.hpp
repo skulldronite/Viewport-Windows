@@ -23,6 +23,10 @@ namespace viewport::ui {
 
 void move(HWND control, int x, int y, int width, int height) noexcept;
 
+/// Makes Tab go through the children of `parent` as they are laid out: top to bottom, then
+/// left to right. Call once they are positioned.
+void order_tabs_by_position(HWND parent);
+
 void set_text(HWND control, std::string_view text);
 [[nodiscard]] std::string get_text(HWND control);
 

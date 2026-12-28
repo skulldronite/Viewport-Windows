@@ -122,30 +122,34 @@ void QualityOptions::set_font(HFONT font) const noexcept {
 // Layout coordinates in DIPs; naming each would add noise without meaning.
 // NOLINTBEGIN(readability-magic-numbers)
 void QualityOptions::layout(
-    int label_left, int field_left, int field_width, int top, UINT dpi
+    const Columns& columns, int picture_top, int video_top, UINT dpi
 ) const noexcept {
     const auto scale = [dpi](int dips) {
         return MulDiv(dips, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI);
     };
     // A drop-down list's height includes the list it opens.
     const int open_height = scale(220);
-    const int label_width = field_left - label_left;
-    ui::move(m_size_label, label_left, top + scale(4), label_width, scale(22));
-    ui::move(m_size, field_left, top, field_width, open_height);
-    ui::move(m_bitrate_label, label_left, top + scale(40), label_width, scale(22));
-    ui::move(m_bitrate, field_left, top + scale(36), field_width, open_height);
+    const int label_width = columns.field_left - columns.label_left;
+    const auto row = [&](HWND label, HWND field, int top) {
+        ui::move(label, columns.label_left, top + scale(4), label_width, scale(22));
+        ui::move(field, columns.field_left, top, columns.field_width, open_height);
+    };
+    row(m_size_label, m_size, picture_top);
+    row(m_format_label, m_format, video_top);
+    row(m_bitrate_label, m_bitrate, video_top + scale(34));
     const int value_width = scale(24);
-    ui::move(m_effort_label, label_left, top + scale(76), label_width, scale(22));
-    ui::move(m_effort, field_left, top + scale(72), field_width - value_width, scale(30));
+    const int slider_top = video_top + scale(68);
+    ui::move(m_effort_label, columns.label_left, slider_top + scale(4), label_width, scale(22));
+    ui::move(
+        m_effort, columns.field_left, slider_top, columns.field_width - value_width, scale(30)
+    );
     ui::move(
         m_effort_value,
-        field_left + field_width - value_width,
-        top + scale(76),
+        columns.field_left + columns.field_width - value_width,
+        slider_top + scale(4),
         value_width,
         scale(22)
     );
-    ui::move(m_format_label, label_left, top + scale(112), label_width, scale(22));
-    ui::move(m_format, field_left, top + scale(108), field_width, open_height);
 }
 // NOLINTEND(readability-magic-numbers)
 

@@ -31,7 +31,8 @@ constexpr int k_first_box_id = 200;
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 420;
-constexpr int k_height = 590;
+constexpr int k_height = 610;
+constexpr int k_field_left = 164;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
 
@@ -98,6 +99,7 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             create_controls();
             apply_fonts();
             layout();
+            ui::order_tabs_by_position(handle());
             ui::theme::attach(handle());
             show_stage(SessionController::Stage::Idle);
             set_status("Enter the address and PIN shown on your PC.");
@@ -179,6 +181,10 @@ void ConnectWindow::create_controls() {
         WS_EX_CLIENTEDGE
     );
     const auto device = create_video_device();
+    auto heading = m_headings.begin();
+    for (const char* text : {"Picture", "Video", "Sound and sharing"}) {
+        *heading++ = ui::create_control(parent, L"STATIC", text, SS_LEFT, 0);
+    }
     m_quality.create(parent, m_settings.quality, device && device->decoders.hevc_main);
     m_boxes.create(parent, k_first_box_id, m_settings);
     m_connect = ui::create_control(
@@ -193,6 +199,10 @@ void ConnectWindow::apply_fonts() {
     m_title_font = ui::create_font(dpi(), k_title_points, true);
     m_body_font = ui::create_font(dpi(), k_body_points);
     ui::set_font(m_title, m_title_font.get());
+    m_heading_font = ui::create_font(dpi(), k_body_points, true);
+    for (HWND heading : m_headings) {
+        ui::set_font(heading, m_heading_font.get());
+    }
     for (HWND control : {
              m_pin_label,
              m_pin,
@@ -209,20 +219,27 @@ void ConnectWindow::apply_fonts() {
 // Layout coordinates in DIPs, top to bottom; naming each would add noise without meaning.
 // NOLINTBEGIN(readability-magic-numbers)
 void ConnectWindow::layout() const {
-    const int left = scale(24);
-    const int field_left = scale(130);
-    const int field_width = scale(k_width - 130 - 24);
-    ui::move(m_title, left, scale(20), scale(k_width - 48), scale(28));
-    m_address.layout(left, field_left, field_width, scale(68), dpi());
-    ui::move(m_pin_label, left, scale(112), scale(100), scale(22));
-    ui::move(m_pin, field_left, scale(108), field_width, scale(28));
-    m_quality.layout(left, field_left, field_width, scale(148), dpi());
-    m_boxes.layout(field_left, field_width, scale(294), dpi());
-    ui::move(m_connect, field_left, scale(472), scale(128), scale(34));
-    ui::move(m_status, left, scale(522), scale(k_width - 48), scale(48));
+    const Columns columns{
+        .label_left = scale(24),
+        .field_left = scale(k_field_left),
+        .field_width = scale(k_width - k_field_left - 24),
+    };
+    const int left = columns.label_left;
+    const int wide = scale(k_width - 48);
+    ui::move(m_title, left, scale(16), wide, scale(28));
+    m_address.layout(left, columns.field_left, columns.field_width, scale(58), dpi());
+    ui::move(m_pin_label, left, scale(98), scale(100), scale(22));
+    ui::move(m_pin, columns.field_left, scale(94), columns.field_width, scale(28));
+    auto heading = m_headings.begin();
+    for (const int top : {134, 274, 408}) {
+        ui::move(*heading++, left, scale(top), wide, scale(20));
+    }
+    m_quality.layout(columns, scale(158), scale(298), dpi());
+    m_boxes.layout(columns, scale(190), scale(432), dpi());
+    ui::move(m_connect, columns.field_left, scale(524), scale(128), scale(34));
+    ui::move(m_status, left, scale(566), wide, scale(40));
 }
 // NOLINTEND(readability-magic-numbers)
-
 void ConnectWindow::on_connect_clicked() {
     const auto stage = m_controller->stage();
     if (stage == SessionController::Stage::Connected

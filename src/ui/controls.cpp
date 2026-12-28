@@ -4,10 +4,12 @@
 
 #include <wil/resource.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common/text.hpp"
@@ -54,6 +56,30 @@ HWND create_control(
 
 void move(HWND control, int x, int y, int width, int height) noexcept {
     MoveWindow(control, x, y, width, height, TRUE);
+}
+
+void order_tabs_by_position(HWND parent) {
+    struct Child {
+        LONG top;
+        LONG left;
+        HWND window;
+    };
+    std::vector<Child> children;
+    for (HWND child = GetWindow(parent, GW_CHILD); child != nullptr;
+         child = GetWindow(child, GW_HWNDNEXT)) {
+        RECT area{};
+        GetWindowRect(child, &area);
+        children.push_back({.top = area.top, .left = area.left, .window = child});
+    }
+    std::ranges::stable_sort(children, {}, [](const Child& child) {
+        return std::pair{child.top, child.left};
+    });
+    // Tab follows the order of the children; each goes behind the ones before it.
+    for (const Child& child : children) {
+        SetWindowPos(
+            child.window, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+        );
+    }
 }
 
 void set_text(HWND control, std::string_view text) {
