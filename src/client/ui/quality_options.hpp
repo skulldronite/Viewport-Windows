@@ -1,5 +1,5 @@
-// The connect window's picture size and bitrate lists and its encoder slider (1 = fastest, 7 =
-// best picture).
+// The connect window's picture size, bitrate and video format lists and its encoder slider (1 =
+// fastest, 7 = best picture).
 
 #pragma once
 
@@ -11,10 +11,11 @@ namespace viewport::client {
 
 class QualityOptions {
 public:
-    /// Creates the labels, lists and slider as children of `parent`, showing `quality`.
-    void create(HWND parent, const StreamQuality& quality);
+    /// Creates the labels, lists and slider as children of `parent`, showing `quality`. Without
+    /// `views_hevc` (this computer cannot properly show H.265) the format list is greyed out.
+    void create(HWND parent, const StreamQuality& quality, bool views_hevc);
     void set_font(HFONT font) const noexcept;
-    /// Three rows starting at `top`; all values in the window's physical pixels.
+    /// Four rows starting at `top`; all values in the window's physical pixels.
     void layout(int label_left, int field_left, int field_width, int top, UINT dpi) const noexcept;
     /// What the lists and the slider show now.
     [[nodiscard]] StreamQuality selected() const noexcept;
@@ -30,6 +31,10 @@ private:
     HWND m_effort_label = nullptr;
     HWND m_effort = nullptr;
     HWND m_effort_value = nullptr;
+    HWND m_format_label = nullptr;
+    HWND m_format = nullptr;
+    bool m_views_hevc = false;
+    bool m_h264_only = false; ///< The saved choice.
 };
 
 } // namespace viewport::client

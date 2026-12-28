@@ -52,12 +52,22 @@ void select(HWND list, const Range& values, const Value& value) noexcept {
 
 } // namespace
 
-void QualityOptions::create(HWND parent, const StreamQuality& quality) {
+void QualityOptions::create(HWND parent, const StreamQuality& quality, bool views_hevc) {
+    m_views_hevc = views_hevc;
+    m_h264_only = quality.h264_only;
     constexpr DWORD k_list_style = CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP;
     m_size_label = ui::create_control(parent, L"STATIC", "Picture size", SS_LEFT, 0);
     m_size = ui::create_control(parent, L"COMBOBOX", "", k_list_style, 0);
     m_bitrate_label = ui::create_control(parent, L"STATIC", "Bitrate", SS_LEFT, 0);
     m_bitrate = ui::create_control(parent, L"COMBOBOX", "", k_list_style, 0);
+
+    m_format_label = ui::create_control(parent, L"STATIC", "Video format", SS_LEFT, 0);
+    m_format = ui::create_control(parent, L"COMBOBOX", "", k_list_style, 0);
+    ui::add_list_item(m_format, L"Automatic");
+    ui::add_list_item(m_format, L"H.264");
+    // A computer that cannot show H.265 gets H.264 whatever was chosen elsewhere.
+    SendMessageW(m_format, CB_SETCURSEL, quality.h264_only || !views_hevc ? 1 : 0, 0);
+    EnableWindow(m_format, views_hevc ? TRUE : FALSE);
 
     for (const wchar_t* const text : k_size_texts) {
         ui::add_list_item(m_size, text);
@@ -102,6 +112,8 @@ void QualityOptions::set_font(HFONT font) const noexcept {
              m_effort_label,
              m_effort,
              m_effort_value,
+             m_format_label,
+             m_format,
          }) {
         ui::set_font(control, font);
     }
@@ -132,6 +144,8 @@ void QualityOptions::layout(
         value_width,
         scale(22)
     );
+    ui::move(m_format_label, label_left, top + scale(112), label_width, scale(22));
+    ui::move(m_format, field_left, top + scale(108), field_width, open_height);
 }
 // NOLINTEND(readability-magic-numbers)
 
@@ -141,6 +155,8 @@ StreamQuality QualityOptions::selected() const noexcept {
         .bitrate_mbps =
             k_bitrate_choices_mbps.at(selection(m_bitrate, k_bitrate_choices_mbps.size())),
         .encoder_effort = position(m_effort),
+        // The greyed list does not show the user's own choice, which is kept.
+        .h264_only = m_views_hevc ? selection(m_format, 2) == 1 : m_h264_only,
     };
 }
 
@@ -148,6 +164,7 @@ void QualityOptions::enable(bool enabled) const noexcept {
     EnableWindow(m_size, enabled ? TRUE : FALSE);
     EnableWindow(m_bitrate, enabled ? TRUE : FALSE);
     EnableWindow(m_effort, enabled ? TRUE : FALSE);
+    EnableWindow(m_format, enabled && m_views_hevc ? TRUE : FALSE);
 }
 
 } // namespace viewport::client

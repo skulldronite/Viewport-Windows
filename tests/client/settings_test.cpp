@@ -41,6 +41,14 @@ TEST(SettingsTest, PictureSizeAndBitrateAreRemembered) {
     EXPECT_EQ(parse_settings("picture_size=?\nbitrate_mbps=7\n"), ClientSettings{});
 }
 
+TEST(SettingsTest, TheVideoFormatIsAutomaticUnlessH264IsChosen) {
+    EXPECT_FALSE(ClientSettings{}.quality.h264_only);
+    const ClientSettings chosen{.quality = {.h264_only = true}};
+    EXPECT_EQ(parse_settings(format_settings(chosen)), chosen);
+    EXPECT_FALSE(parse_settings("video_format=auto\n").quality.h264_only);
+    EXPECT_FALSE(parse_settings("video_format=vp9\n").quality.h264_only);
+}
+
 TEST(SettingsTest, PicturesStretchUnlessAskedNotTo) {
     EXPECT_FALSE(ClientSettings{}.never_enlarge);
     EXPECT_FALSE(parse_settings("keep_awake=1\naudio=1\n").never_enlarge);

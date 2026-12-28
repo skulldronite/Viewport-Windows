@@ -112,7 +112,7 @@ Result<VideoDevice> create_video_device() {
     }
     describe_adapter(result);
     result.decoder = choose_decoder(result.vendor_id, result.device_id);
-    if (result.decoders.hevc_main && has_hybrid_hevc(result.vendor_id, result.device_id)) {
+    if (result.decoders.hevc_main && lacks_hevc_engine(result.vendor_id, result.device_id)) {
         result.decoders.hevc_main = false;
         log::info("HEVC skipped: this GPU only emulates it");
     }

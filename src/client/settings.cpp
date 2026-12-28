@@ -34,6 +34,7 @@ constexpr std::string_view k_bitrate = "bitrate_mbps";
 constexpr std::string_view k_match_display = "match_display";
 constexpr std::string_view k_full_colour = "full_colour";
 constexpr std::string_view k_encoder_effort = "encoder_effort";
+constexpr std::string_view k_video_format = "video_format";
 constexpr std::string_view k_pc = "pc"; // address, a space, the name; one line each
 /// A settings file is a few lines; anything far larger is not ours.
 constexpr std::uintmax_t k_max_file_size = std::uintmax_t{64} * 1024;
@@ -134,6 +135,8 @@ ClientSettings parse_settings(std::string_view text) {
         } else if (name == k_encoder_effort) {
             settings.quality.encoder_effort =
                 parse_encoder_effort(value).value_or(settings.quality.encoder_effort);
+        } else if (name == k_video_format) {
+            settings.quality.h264_only = value == "h264";
         }
     }
     return settings;
@@ -160,6 +163,12 @@ std::string format_settings(const ClientSettings& settings) {
         settings.quality.full_colour ? 1 : 0,
         k_encoder_effort,
         settings.quality.encoder_effort
+    );
+    std::format_to(
+        std::back_inserter(text),
+        "{}={}\n",
+        k_video_format,
+        settings.quality.h264_only ? "h264" : "auto"
     );
     for (const SavedPc& pc : settings.pcs) {
         std::format_to(std::back_inserter(text), "{}={} {}\n", k_pc, pc.address, pc.name);

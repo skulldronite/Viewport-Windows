@@ -92,6 +92,9 @@ void apply_quality(
 ) noexcept {
     constexpr std::uint32_t k_kbps_per_mbps = 1000;
     const PixelSize box = quality.match_display ? screen : box_for(quality.picture_size, screen);
+    request.preference = quality.h264_only && request.decodes_h264
+                             ? protocol::CodecPreference::H264
+                             : protocol::CodecPreference::Automatic;
     request.width = box.width;
     request.height = box.height;
     request.full_colour = quality.full_colour;

@@ -34,6 +34,8 @@ struct StreamQuality {
     bool full_colour = false;
     /// The PC's encoder: 1 = fastest, 7 = best picture.
     std::uint8_t encoder_effort = protocol::k_default_encoder_effort;
+    /// Ask for H.264 even where both ends can do H.265.
+    bool h264_only = false;
 
     bool operator==(const StreamQuality&) const = default;
 };
@@ -53,8 +55,8 @@ struct PixelSize {
 /// `text` as an encoder effort in range.
 [[nodiscard]] std::optional<std::uint8_t> parse_encoder_effort(std::string_view text) noexcept;
 
-/// Sets the request's size, bitrate and screen matching from the user's choice. `screen` and
-/// `scale_percent` (its zoom) are this computer's.
+/// Sets the request's codec preference, size, bitrate and screen matching from the user's choice.
+/// `screen` and `scale_percent` (its zoom) are this computer's.
 void apply_quality(
     protocol::StreamRequest& request,
     const StreamQuality& quality,

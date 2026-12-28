@@ -29,7 +29,6 @@ protocol::StreamRequest make_request(
     const DecoderSupport& decoders, const StreamQuality& quality, const SessionExtras& extras
 ) noexcept {
     protocol::StreamRequest request{
-        .preference = protocol::CodecPreference::Automatic,
         .decodes_h264 = decoders.h264,
         .decodes_hevc = decoders.hevc_main,
         .frame_rate = k_default_frame_rate,

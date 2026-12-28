@@ -33,9 +33,9 @@ struct DecoderChoice {
 [[nodiscard]] DecoderChoice
 choose_decoder(std::uint32_t vendor_id, std::uint32_t device_id) noexcept;
 
-/// True if the driver offers HEVC decoding but the GPU has no HEVC video engine, so it is
-/// emulated on shaders and the processor: Intel Haswell and Broadwell. Too slow for a live
-/// stream; the client should ask for H.264 there.
-[[nodiscard]] bool has_hybrid_hevc(std::uint32_t vendor_id, std::uint32_t device_id) noexcept;
-
+/// True if the GPU has no whole HEVC video engine, so that a driver offering HEVC decoding
+/// emulates it, or part of it, on shaders and the processor: Intel 5th generation and older,
+/// NVIDIA before GM206 as well as GM204 and GM200, AMD before Carrizo and Fiji. Too slow for a
+/// live stream; the client should ask for H.264 there.
+[[nodiscard]] bool lacks_hevc_engine(std::uint32_t vendor_id, std::uint32_t device_id) noexcept;
 } // namespace viewport::client

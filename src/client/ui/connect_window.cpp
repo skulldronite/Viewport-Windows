@@ -9,6 +9,7 @@
 
 #include "client/session_controller.hpp"
 #include "client/settings.hpp"
+#include "client/video/video_device.hpp"
 #include "common/error.hpp"
 #include "common/version.hpp"
 #include "crypto/pin.hpp"
@@ -30,7 +31,7 @@ constexpr int k_first_box_id = 200;
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 420;
-constexpr int k_height = 554;
+constexpr int k_height = 590;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
 
@@ -177,7 +178,8 @@ void ConnectWindow::create_controls() {
         0,
         WS_EX_CLIENTEDGE
     );
-    m_quality.create(parent, m_settings.quality);
+    const auto device = create_video_device();
+    m_quality.create(parent, m_settings.quality, device && device->decoders.hevc_main);
     m_boxes.create(parent, k_first_box_id, m_settings);
     m_connect = ui::create_control(
         parent, L"BUTTON", "Connect", BS_DEFPUSHBUTTON | WS_TABSTOP, k_connect_id
@@ -215,9 +217,9 @@ void ConnectWindow::layout() const {
     ui::move(m_pin_label, left, scale(112), scale(100), scale(22));
     ui::move(m_pin, field_left, scale(108), field_width, scale(28));
     m_quality.layout(left, field_left, field_width, scale(148), dpi());
-    m_boxes.layout(field_left, field_width, scale(258), dpi());
-    ui::move(m_connect, field_left, scale(436), scale(128), scale(34));
-    ui::move(m_status, left, scale(486), scale(k_width - 48), scale(48));
+    m_boxes.layout(field_left, field_width, scale(294), dpi());
+    ui::move(m_connect, field_left, scale(472), scale(128), scale(34));
+    ui::move(m_status, left, scale(522), scale(k_width - 48), scale(48));
 }
 // NOLINTEND(readability-magic-numbers)
 
