@@ -118,9 +118,10 @@ std::optional<LRESULT> LogWindow::on_message(UINT message, WPARAM wparam, LPARAM
             return TRUE;
         case WM_VKEYTOITEM: {
             const std::size_t index = m_list.selected();
-            const bool open = index < m_tree.shown().size() && m_tree.shown().at(index).open;
+            const bool is_open = index < m_tree.shown().size() && m_tree.shown().at(index).open;
             if (LOWORD(wparam) == VK_RETURN || LOWORD(wparam) == VK_SPACE
-                || (LOWORD(wparam) == VK_RIGHT && !open) || (LOWORD(wparam) == VK_LEFT && open)) {
+                || (LOWORD(wparam) == VK_RIGHT && !is_open)
+                || (LOWORD(wparam) == VK_LEFT && is_open)) {
                 toggle(index);
                 return -2; // handled
             }

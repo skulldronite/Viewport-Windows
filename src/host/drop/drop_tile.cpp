@@ -232,7 +232,7 @@ void DropTile::listed(std::uint32_t ticket, std::span<const protocol::OfferedFil
 }
 
 void DropTile::report(const TileStatus& status) noexcept {
-    m_log.state(status.ticket, status.state);
+    m_log.set_state(status.ticket, status.state);
     write(write_status(status), k_report_wait_ms);
 }
 

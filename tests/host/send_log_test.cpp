@@ -80,11 +80,11 @@ TEST(SendLogTest, ListsAFoldersContentByNameFoldersFirst) {
 TEST(SendLogTest, PutsTheLatestFirstAndKeepsHowEachEnded) {
     SendLog log;
     log.begin(1, sent(), 100);
-    log.state(1, TileState::Saved);
+    log.set_state(1, TileState::Saved);
     // A tile started again numbers its sendings from 1 once more.
     log.begin(1, std::vector<std::filesystem::path>{LR"(C:\y\later)"}, 200);
-    log.state(1, TileState::Cancelled);
-    log.state(1, TileState::Failed); // an end is not changed
+    log.set_state(1, TileState::Cancelled);
+    log.set_state(1, TileState::Failed); // an end is not changed
 
     const auto rows = log.top();
     ASSERT_EQ(rows.size(), 3U);

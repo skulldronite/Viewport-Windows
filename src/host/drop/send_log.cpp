@@ -69,7 +69,7 @@ void SendLog::listed(std::uint32_t ticket, std::span<const protocol::OfferedFile
     }
 }
 
-void SendLog::state(std::uint32_t ticket, TileState state) {
+void SendLog::set_state(std::uint32_t ticket, TileState state) {
     const std::scoped_lock lock{m_mutex};
     if (Sending* const sending = latest(ticket);
         sending != nullptr && sending->state == TileState::Sending) {
@@ -78,12 +78,9 @@ void SendLog::state(std::uint32_t ticket, TileState state) {
 }
 
 SendLog::Sending* SendLog::latest(std::uint32_t ticket) noexcept {
-    for (Sending& sending : m_sendings | std::views::reverse) {
-        if (sending.ticket == ticket) {
-            return &sending;
-        }
-    }
-    return nullptr;
+    auto backwards = m_sendings | std::views::reverse;
+    const auto found = std::ranges::find(backwards, ticket, &Sending::ticket);
+    return found == backwards.end() ? nullptr : &*found;
 }
 
 LogRow SendLog::row(const Sending& sending, std::uint32_t number, std::uint32_t node) {

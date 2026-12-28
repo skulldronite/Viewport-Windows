@@ -26,7 +26,7 @@ public:
     /// What the latest sending of this ticket consists of.
     void listed(std::uint32_t ticket, std::span<const protocol::OfferedFile> files);
     /// How it fares, or ended.
-    void state(std::uint32_t ticket, TileState state);
+    void set_state(std::uint32_t ticket, TileState state);
 
     /// A row for each item sent, the latest sending first.
     [[nodiscard]] std::vector<LogRow> top() const;
