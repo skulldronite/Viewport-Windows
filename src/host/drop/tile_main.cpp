@@ -63,6 +63,7 @@ public:
             .style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
             .width_dips = k_width,
             .height_dips = k_height,
+            .keeps_size = true,
         });
         if (!created) {
             return created;
@@ -112,19 +113,6 @@ protected:
             case WM_SIZE:
                 lay_out();
                 return 0;
-            case WM_DPICHANGED: {
-                const RECT& to = *std::bit_cast<const RECT*>(lparam);
-                SetWindowPos(
-                    handle(),
-                    nullptr,
-                    to.left,
-                    to.top,
-                    to.right - to.left,
-                    to.bottom - to.top,
-                    SWP_NOZORDER | SWP_NOACTIVATE
-                );
-                return 0;
-            }
             case WM_DESTROY:
                 RevokeDragDrop(handle()); // while the window still exists
                 PostQuitMessage(0);
@@ -133,6 +121,8 @@ protected:
                 return std::nullopt;
         }
     }
+
+    void on_scale_changed() override { lay_out(); }
 
 private:
     void lay_out() noexcept {

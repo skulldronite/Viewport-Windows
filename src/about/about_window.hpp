@@ -21,6 +21,7 @@ public:
 
 protected:
     std::optional<LRESULT> on_message(UINT message, WPARAM wparam, LPARAM lparam) override;
+    void on_scale_changed() override { lay_out(); }
 
 private:
     [[nodiscard]] bool create(HWND owner);

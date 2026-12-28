@@ -39,6 +39,7 @@ bool LicensesWindow::create(HWND owner) {
         .width_dips = k_width,
         .height_dips = k_height,
         .owner = owner,
+        .keeps_size = true,
     });
     if (!created) {
         log::warning("no Licenses window: {}", created.error().describe());

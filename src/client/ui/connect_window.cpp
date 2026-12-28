@@ -54,6 +54,7 @@ Result<std::unique_ptr<ConnectWindow>> ConnectWindow::create() {
         .ex_style = 0,
         .width_dips = k_width,
         .height_dips = k_height,
+        .keeps_size = true,
     };
     if (auto created = window->create_window(creation); !created) {
         return std::unexpected{std::move(created.error())};
@@ -112,22 +113,6 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
                 SetFocus(m_pin); // the last PC is already filled in
             }
             return 0;
-        case WM_DPICHANGED: {
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
-            const auto* suggested = reinterpret_cast<const RECT*>(lparam);
-            SetWindowPos(
-                handle(),
-                nullptr,
-                suggested->left,
-                suggested->top,
-                suggested->right - suggested->left,
-                suggested->bottom - suggested->top,
-                SWP_NOZORDER | SWP_NOACTIVATE
-            );
-            apply_fonts();
-            layout();
-            return 0;
-        }
         case WM_COMMAND:
             if (m_address.on_command(LOWORD(wparam), HIWORD(wparam), m_settings.pcs)) {
                 save_settings(m_settings);
@@ -201,6 +186,11 @@ void ConnectWindow::create_controls() {
     m_status = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX, 0);
 
     SendMessageW(m_pin, EM_SETLIMITTEXT, crypto::k_pin_digits, 0);
+}
+
+void ConnectWindow::on_scale_changed() {
+    apply_fonts();
+    layout();
 }
 
 void ConnectWindow::apply_fonts() {

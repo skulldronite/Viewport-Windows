@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "common/error.hpp"
+#include "ui/size_keeper.hpp"
 
 namespace viewport::ui {
 
@@ -42,6 +43,10 @@ protected:
         int width_dips = CW_USEDEFAULT;  ///< Client-area width at 100% scaling.
         int height_dips = CW_USEDEFAULT; ///< Client-area height at 100% scaling.
         HWND owner = nullptr;            ///< For a pop-up: the window it stays above.
+        /// Resize it to suit its DPI whenever the display changes (see SizeKeeper).
+        bool keeps_size = false;
+        /// With a sizing border, and no smaller than the size given. Implies keeps_size.
+        bool resizable = false;
     };
 
     /// Registers the class (once) and creates the window; on_message starts receiving messages
@@ -51,6 +56,9 @@ protected:
     /// Handles a message; std::nullopt passes it to DefWindowProcW.
     virtual std::optional<LRESULT> on_message(UINT message, WPARAM wparam, LPARAM lparam) = 0;
 
+    /// For a window that keeps its size: the DPI changed, so fonts and layout need redoing.
+    virtual void on_scale_changed() {}
+
     [[nodiscard]] UINT dpi() const noexcept;
     [[nodiscard]] int scale(int dips) const noexcept { return ui::scale(dips, dpi()); }
 
@@ -58,6 +66,7 @@ private:
     static LRESULT CALLBACK procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam);
 
     HWND m_window = nullptr;
+    SizeKeeper m_sizing;
 };
 
 } // namespace viewport::ui

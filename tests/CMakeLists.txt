@@ -54,7 +54,11 @@ viewport_add_licenses(viewport_about_tests)
 
 viewport_add_test(
     viewport_ui_tests
-    SOURCES ui/info_button_test.cpp ui/modal_test.cpp ui/theme_palette_test.cpp
+    SOURCES
+        ui/info_button_test.cpp
+        ui/modal_test.cpp
+        ui/size_keeper_test.cpp
+        ui/theme_palette_test.cpp
     LIBRARIES viewport::ui
 )
 

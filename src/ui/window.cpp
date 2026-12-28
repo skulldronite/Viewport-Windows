@@ -69,8 +69,13 @@ Status Window::create_window(const Creation& creation) {
         .bottom = ui::scale(creation.height_dips, system_dpi),
     };
     const bool sized = creation.width_dips != CW_USEDEFAULT;
+    const DWORD style =
+        creation.resizable ? creation.style | WS_THICKFRAME | WS_MAXIMIZEBOX : creation.style;
     if (sized) {
-        AdjustWindowRectExForDpi(&frame, creation.style, FALSE, creation.ex_style, system_dpi);
+        AdjustWindowRectExForDpi(&frame, style, FALSE, creation.ex_style, system_dpi);
+    }
+    if (sized && (creation.keeps_size || creation.resizable)) {
+        m_sizing.start({.cx = creation.width_dips, .cy = creation.height_dips}, creation.resizable);
     }
 
     // m_window is set from WM_NCCREATE, during this call.
@@ -79,7 +84,7 @@ Status Window::create_window(const Creation& creation) {
                              creation.ex_style,
                              class_name.c_str(),
                              title.c_str(),
-                             creation.style,
+                             style,
                              CW_USEDEFAULT,
                              CW_USEDEFAULT,
                              sized ? frame.right - frame.left : CW_USEDEFAULT,
@@ -92,6 +97,10 @@ Status Window::create_window(const Creation& creation) {
                          != nullptr;
     if (!created) {
         return std::unexpected{last_win32_error("CreateWindowExW")};
+    }
+    // The window may be on a screen scaled differently from the one the process started on.
+    if (m_sizing.active()) {
+        m_sizing.place(m_window, GetDpiForWindow(m_window));
     }
     return {};
 }
@@ -115,6 +124,15 @@ LRESULT CALLBACK Window::procedure(HWND window, UINT message, WPARAM wparam, LPA
     std::optional<LRESULT> handled;
     try {
         handled = self->on_message(message, wparam, lparam);
+        if (self->m_sizing.active()) {
+            const auto sizing = self->m_sizing.follow(window, message, wparam, lparam);
+            if (sizing.rescaled) {
+                self->on_scale_changed();
+            }
+            if (sizing.handled) {
+                handled = 0;
+            }
+        }
     } catch (const std::exception& failure) {
         log::error("window message 0x{:04X} failed: {}", message, failure.what());
     }

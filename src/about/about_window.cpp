@@ -53,6 +53,7 @@ bool AboutWindow::create(HWND owner) {
         .width_dips = k_width,
         .height_dips = k_height,
         .owner = owner,
+        .keeps_size = true,
     });
     if (!created) {
         log::warning("no About window: {}", created.error().describe());

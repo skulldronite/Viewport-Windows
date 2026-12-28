@@ -82,6 +82,7 @@ HostWindow::create(Actions actions, const std::vector<net::LocalAddress>& addres
         .ex_style = 0,
         .width_dips = k_width,
         .height_dips = k_height,
+        .keeps_size = true,
     };
     if (auto created = window->create_window(creation); !created) {
         return std::unexpected{std::move(created.error())};
@@ -159,22 +160,6 @@ std::optional<LRESULT> HostWindow::on_message(UINT message, WPARAM wparam, LPARA
         case k_refresh_message:
             refresh();
             return 0;
-        case WM_DPICHANGED: {
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
-            const auto* suggested = reinterpret_cast<const RECT*>(lparam);
-            SetWindowPos(
-                handle(),
-                nullptr,
-                suggested->left,
-                suggested->top,
-                suggested->right - suggested->left,
-                suggested->bottom - suggested->top,
-                SWP_NOZORDER | SWP_NOACTIVATE
-            );
-            apply_fonts();
-            layout();
-            return 0;
-        }
         case WM_COMMAND:
             if (HIWORD(wparam) == BN_CLICKED) {
                 const int id = LOWORD(wparam);
@@ -215,6 +200,11 @@ void HostWindow::create_controls() {
     );
     m_event = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX, 0); // wraps
     m_about = ui::create_info_button(parent, k_about_id);
+}
+
+void HostWindow::on_scale_changed() {
+    apply_fonts();
+    layout();
 }
 
 void HostWindow::apply_fonts() {

@@ -64,6 +64,7 @@ private:
 
 protected:
     std::optional<LRESULT> on_message(UINT message, WPARAM wparam, LPARAM lparam) override;
+    void on_scale_changed() override;
 
 private:
     void create_controls();

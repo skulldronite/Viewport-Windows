@@ -10,6 +10,8 @@ target_sources(
         info_button.hpp
         modal.cpp
         modal.hpp
+        size_keeper.cpp
+        size_keeper.hpp
         theme.cpp
         theme.hpp
         theme_controls.cpp
