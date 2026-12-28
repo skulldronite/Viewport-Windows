@@ -68,6 +68,15 @@ StreamWindow::create(std::string_view title, int stream_width, int stream_height
         return std::unexpected{std::move(created.error())};
     }
     ui::theme::apply_title_bar(window->handle());
+    if (auto accepting = window->m_drop_target.accept(
+            window->handle(),
+            [target = window.get()](std::vector<std::filesystem::path> files, POINT screen) {
+                target->on_dropped(std::move(files), screen);
+            }
+        );
+        !accepting) {
+        log::warning("files cannot be dropped here: {}", accepting.error().describe());
+    }
     window->fit_to_work_area(stream_width, stream_height);
     if (auto banner = StatusBanner::create(window->handle())) {
         window->m_banner = std::move(*banner);
@@ -284,6 +293,15 @@ void StreamWindow::add_button(OverlayButton::Look look, std::function<void()> Ev
         m_buttons.push_back(std::move(*button));
     } else {
         log::warning("a button over the picture is missing: {}", button.error().describe());
+    }
+}
+
+void StreamWindow::on_dropped(std::vector<std::filesystem::path> files, POINT screen) {
+    if (ScreenToClient(handle(), &screen) == FALSE) {
+        return;
+    }
+    if (const auto position = m_input.position_at(screen); position && m_events.dropped) {
+        m_events.dropped(std::move(files), *position);
     }
 }
 

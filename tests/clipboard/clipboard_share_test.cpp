@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
@@ -60,8 +62,17 @@ protected:
             .connect = [link = std::move(near_end)] mutable
                 -> Result<std::unique_ptr<session::ControlChannel>> { return std::move(link); },
             .allowed = {},
+            .drops = {
+                .destination = [this](std::uint16_t, std::uint16_t) { return received(); },
+                .as_user = {},
+                .show_progress = false,
+            },
         });
+        std::filesystem::create_directories(received());
     }
+
+    /// Where the share saves what is dropped.
+    [[nodiscard]] std::filesystem::path received() const { return m_folder / "received"; }
 
     void TearDown() override {
         m_share.stop();
@@ -151,6 +162,64 @@ TEST_F(ShareTest, AFullPieceOfAFileTravels) {
     EXPECT_EQ(answer->status, protocol::FetchStatus::Ok);
     EXPECT_EQ(answer->total, content.size());
     EXPECT_EQ(answer->bytes.size(), protocol::k_max_bulk_read);
+}
+TEST_F(ShareTest, WhatIsDraggedHereIsOfferedAndServed) {
+    Sleep(300); // the share is connected
+    m_share.drop({write_file(L"dragged.txt", "content")}, 11, 22);
+
+    const auto drop = next<protocol::DropOffer>();
+    ASSERT_TRUE(drop.has_value());
+    EXPECT_EQ(drop->x, 11);
+    EXPECT_EQ(drop->y, 22);
+    ASSERT_EQ(drop->offer.files.size(), 1U);
+    EXPECT_EQ(drop->offer.files.front().path, "dragged.txt");
+
+    send(
+        protocol::ClipboardFetch{
+            .request = 2,
+            .offer = drop->offer.id,
+            .kind = protocol::FetchKind::File,
+            .index = 0,
+            .offset = 0,
+            .length = 100,
+        }
+    );
+
+    const auto answer = next<protocol::ClipboardData>();
+    ASSERT_TRUE(answer.has_value());
+    EXPECT_EQ(answer->status, protocol::FetchStatus::Ok);
+    EXPECT_EQ(answer->bytes.size(), 7U);
+}
+
+TEST_F(ShareTest, WhatTheOtherSideDropsIsSaved) {
+    const std::uint32_t id = protocol::k_drop_offer_bit | 1U;
+    send(
+        protocol::DropOffer{
+            .offer = {.id = id, .files = {{.path = "from-there.txt", .size = 3}}},
+        }
+    );
+
+    const auto fetch = next<protocol::ClipboardFetch>();
+    ASSERT_TRUE(fetch.has_value());
+    EXPECT_EQ(fetch->offer, id);
+    send(
+        protocol::ClipboardData{
+            .request = fetch->request,
+            .status = protocol::FetchStatus::Ok,
+            .total = 3,
+            .bytes = {std::byte{'a'}, std::byte{'b'}, std::byte{'c'}},
+        }
+    );
+
+    const auto saved = received() / "from-there.txt";
+    for (int waited = 0; waited < 100; ++waited) {
+        std::error_code error;
+        if (std::filesystem::file_size(saved, error) == 3 && !error) {
+            break;
+        }
+        Sleep(50);
+    }
+    EXPECT_EQ(std::filesystem::file_size(saved), 3U);
 }
 TEST_F(ShareTest, TheOtherSidesCopyIsFetchedWhenPastedAndRemovedAtTheEnd) {
     send(

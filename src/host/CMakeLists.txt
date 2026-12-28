@@ -260,6 +260,39 @@ target_link_libraries(
     PRIVATE viewport::host_broker viewport::host_ipc viewport::ui advapi32 ole32 shell32
 )
 
+# Drag and drop: where dropped files go on this PC, and the tile they are dragged onto.
+add_library(viewport_host_drop STATIC)
+add_library(viewport::host_drop ALIAS viewport_host_drop)
+
+target_sources(
+    viewport_host_drop
+    PRIVATE
+        drop/drop_destination.cpp
+        drop/drop_destination.hpp
+        drop/drop_tile.cpp
+        drop/drop_tile.hpp
+        drop/dropped_paths.cpp
+        drop/dropped_paths.hpp
+        drop/shell_user.cpp
+        drop/shell_user.hpp
+)
+target_link_libraries(
+    viewport_host_drop
+    PUBLIC viewport::common
+    PRIVATE viewport::host_ipc advapi32 ole32 oleaut32 shell32 user32 uuid
+)
+
+# Runs as the ordinary user: Windows lets nothing be dragged onto the elevated host window.
+add_executable(ViewportDropTile WIN32)
+
+target_sources(ViewportDropTile PRIVATE drop/tile_main.cpp)
+target_link_libraries(
+    ViewportDropTile
+    PRIVATE viewport::options viewport::clipboard viewport::host_drop gdi32 ole32 user32
+)
+viewport_add_manifest(ViewportDropTile DESCRIPTION "Viewport drop tile" LEVEL asInvoker)
+viewport_add_version_resource(ViewportDropTile DESCRIPTION "Viewport drop tile")
+
 add_executable(ViewportHost WIN32)
 
 target_sources(
@@ -283,6 +316,7 @@ target_link_libraries(
         viewport::clipboard
         viewport::host_broker
         viewport::host_display
+        viewport::host_drop
         viewport::host_engine
         viewport::host_agent
         viewport::host_service
@@ -303,3 +337,5 @@ else()
 endif()
 viewport_add_manifest(ViewportHost DESCRIPTION "Viewport host" LEVEL ${host_execution_level})
 viewport_add_version_resource(ViewportHost DESCRIPTION "Viewport host")
+# The host starts the tile from its own folder.
+add_dependencies(ViewportHost ViewportDropTile)

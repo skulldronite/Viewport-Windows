@@ -96,7 +96,21 @@ struct ClipboardData {
     bool operator==(const ClipboardData&) const = default;
 };
 
-using BulkMessage = std::variant<ClipboardOffer, ClipboardFetch, ClipboardData>;
+/// Offer ids of drops have this bit, so they never name a clipboard offer.
+inline constexpr std::uint32_t k_drop_offer_bit = 0x8000'0000U;
+
+/// Files and folders dragged and dropped: the receiver saves them at once, fetching their
+/// content as for any offer. `offer.formats` is 0 and `offer.id` has k_drop_offer_bit.
+struct DropOffer {
+    /// Where on the host's screen they were dropped, as in MouseMove; 0 towards the client.
+    std::uint16_t x = 0;
+    std::uint16_t y = 0;
+    ClipboardOffer offer;
+
+    bool operator==(const DropOffer&) const = default;
+};
+
+using BulkMessage = std::variant<ClipboardOffer, ClipboardFetch, ClipboardData, DropOffer>;
 
 /// The message must be valid (as decode_bulk_message would accept).
 [[nodiscard]] std::vector<std::byte> encode_bulk_message(const BulkMessage& message);

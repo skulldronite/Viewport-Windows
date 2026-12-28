@@ -4,8 +4,11 @@
 
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "common/error.hpp"
+#include "host/drop/drop_destination.hpp"
+#include "host/drop/shell_user.hpp"
 #include "protocol/control_messages.hpp"
 #include "session/control_channel.hpp"
 
@@ -23,9 +26,7 @@ namespace {
 
 void SharedClipboard::configure(protocol::ClipboardMode mode) {
     m_mode.store(mode);
-    if (mode != protocol::ClipboardMode::Everything) {
-        m_share.stop();
-    }
+    m_share.stop(); // the laptop opens a new bulk connection for each stream
     if (mode != protocol::ClipboardMode::TextAndImages) {
         m_sync.stop();
         return;
@@ -36,14 +37,21 @@ void SharedClipboard::configure(protocol::ClipboardMode mode) {
 }
 
 void SharedClipboard::connected(std::unique_ptr<session::ControlChannel> channel) {
-    if (m_mode.load() != protocol::ClipboardMode::Everything) {
-        return; // closing it tells the laptop
-    }
     m_share.start({
         .connect = [link = std::move(channel)] mutable
             -> Result<std::unique_ptr<session::ControlChannel>> { return std::move(link); },
         .allowed = [] { return at_the_console(); },
+        .clipboard = m_mode.load() == protocol::ClipboardMode::Everything,
+        .drops =
+            {
+                .destination = &drop::drop_destination,
+                .as_user = &drop::act_as_shell_user,
+            },
     });
+}
+
+void SharedClipboard::drop(std::vector<std::filesystem::path> files) {
+    m_share.drop(std::move(files), 0, 0);
 }
 
 void SharedClipboard::receive(const protocol::ClipboardChunk& chunk) {

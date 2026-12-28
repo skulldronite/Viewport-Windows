@@ -41,6 +41,10 @@ public:
     /// True while the PC's sound plays on this laptop: the volume keys then stay here.
     void set_local_volume_keys(bool local) noexcept { m_local_volume_keys = local; }
 
+    /// Where on the host's screen this point of the window's client area is; the nearest edge
+    /// for a point beside the picture. std::nullopt while there is no picture.
+    [[nodiscard]] std::optional<protocol::MouseMove> position_at(POINT client) const;
+
     /// The window's client area changed size (physical pixels).
     void set_window_size(UINT width, UINT height) noexcept;
 

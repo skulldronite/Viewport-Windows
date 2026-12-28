@@ -2,6 +2,10 @@
 
 #include <windows.h>
 
+#include <ole2.h>
+
+#include <wil/resource.h>
+
 #include <string_view>
 
 #include "client/ui/connect_window.hpp"
@@ -41,6 +45,13 @@ void start_logging() {
 } // namespace
 
 int run_client(int show_command) {
+    // For drag and drop onto the stream window.
+    const bool ole = SUCCEEDED(OleInitialize(nullptr));
+    const auto uninitialize = wil::scope_exit([ole] {
+        if (ole) {
+            OleUninitialize();
+        }
+    });
     ui::harden_process();
     start_logging();
     log::info("Viewport client {} starting", k_version);

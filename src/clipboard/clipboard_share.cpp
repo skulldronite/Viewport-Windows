@@ -20,6 +20,7 @@
 #include <utility>
 #include <variant>
 
+#include "clipboard/drops.hpp"
 #include "clipboard/fetcher.hpp"
 #include "clipboard/local_offer.hpp"
 #include "clipboard/remote_data.hpp"
@@ -54,6 +55,8 @@ struct ClipboardShare::Worker {
     void announce(HWND window);
     void take_offer();
     void clear_remote() noexcept;
+    /// Offers what waits in outgoing. The caller holds lock.
+    void send_drop(std::unique_lock<std::mutex>& lock);
     /// Ends the connection and fails every paste that waits for it. Any thread.
     void disconnect() noexcept;
     [[nodiscard]] bool may_share() const { return !options.allowed || options.allowed(); }
@@ -69,6 +72,8 @@ struct ClipboardShare::Worker {
     std::optional<protocol::ClipboardOffer> incoming;
     std::deque<protocol::ClipboardFetch> requests;
     LocalOffer local;
+    std::unique_ptr<Drops> drops;
+    std::deque<OutgoingDrop> outgoing;        ///< Guarded by mutex.
     wil::com_ptr_nothrow<IDataObject> remote; ///< Clipboard thread only.
     std::thread thread;
 };
@@ -103,7 +108,7 @@ void ClipboardShare::Worker::run() try {
     const wil::unique_hwnd window{CreateWindowExW(
         0, L"STATIC", nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr
     )};
-    if (!window || AddClipboardFormatListener(window.get()) == FALSE) {
+    if (!window || (options.clipboard && AddClipboardFormatListener(window.get()) == FALSE)) {
         log::warning("the clipboard cannot be watched; it is not shared");
         return;
     }
@@ -118,6 +123,7 @@ void ClipboardShare::Worker::run() try {
                 return send(*link, fetch);
             });
     }
+    drops->start(fetcher);
     std::thread reader{&Worker::read, this};
     std::thread server{&Worker::serve, this};
     const auto join = wil::scope_exit([this, &reader, &server] {
@@ -128,6 +134,7 @@ void ClipboardShare::Worker::run() try {
         disconnect();
         reader.join();
         server.join();
+        drops->stop();
         clear_remote();
     });
     share(window.get());
@@ -193,7 +200,7 @@ void ClipboardShare::Worker::take_offer() {
         offer = std::exchange(incoming, std::nullopt);
         source = fetcher;
     }
-    if (!offer || !may_share()) {
+    if (!offer || !options.clipboard || !may_share()) {
         return;
     }
     auto data = make_remote_data(std::move(*offer), std::move(source));
@@ -239,7 +246,11 @@ void ClipboardShare::Worker::read() try {
             continue;
         }
         const std::scoped_lock lock{mutex};
-        if (auto* const offer = std::get_if<protocol::ClipboardOffer>(&*message)) {
+        if (auto* const dropped = std::get_if<protocol::DropOffer>(&*message)) {
+            if (may_share()) {
+                drops->receive(std::move(*dropped));
+            }
+        } else if (auto* const offer = std::get_if<protocol::ClipboardOffer>(&*message)) {
             incoming = std::move(*offer);
             offer_event.SetEvent();
         } else if (requests.size() < k_max_waiting_requests) {
@@ -261,9 +272,15 @@ void ClipboardShare::Worker::serve() try {
         Channel link;
         {
             std::unique_lock lock{mutex};
-            arrived.wait(lock, [this] { return stopping || !requests.empty(); });
+            arrived.wait(lock, [this] {
+                return stopping || !requests.empty() || !outgoing.empty();
+            });
             if (stopping) {
                 return;
+            }
+            if (requests.empty()) {
+                send_drop(lock);
+                continue;
             }
             fetch = requests.front();
             requests.pop_front();
@@ -276,7 +293,8 @@ void ClipboardShare::Worker::serve() try {
             .bytes = {},
         };
         if (may_share()) {
-            answer = local.answer(fetch);
+            answer = (fetch.offer & protocol::k_drop_offer_bit) != 0 ? drops->answer(fetch)
+                                                                     : local.answer(fetch);
         }
         if (!send(*link, std::move(answer))) {
             log::debug("clipboard data not sent");
@@ -285,6 +303,18 @@ void ClipboardShare::Worker::serve() try {
 } catch (const std::exception& failure) {
     log::warning("clipboard server ended: {}", failure.what());
     disconnect();
+}
+
+void ClipboardShare::Worker::send_drop(std::unique_lock<std::mutex>& lock) {
+    const OutgoingDrop dropped = std::move(outgoing.front());
+    outgoing.pop_front();
+    const Channel link = channel;
+    lock.unlock(); // listing folders can take a while
+    if (link && may_share()) {
+        if (auto offer = drops->offer(dropped); offer && !send(*link, std::move(*offer))) {
+            log::debug("dropped files not offered");
+        }
+    }
 }
 
 ClipboardShare::ClipboardShare() = default;
@@ -297,6 +327,7 @@ void ClipboardShare::start(ShareOptions options) {
     stop();
     auto worker = std::make_unique<Worker>();
     worker->options = std::move(options);
+    worker->drops = std::make_unique<Drops>(worker->options.drops);
     if (FAILED(worker->stop_event.create()) || FAILED(worker->offer_event.create())) {
         log::warning("clipboard sharing could not start");
         return;
@@ -304,6 +335,20 @@ void ClipboardShare::start(ShareOptions options) {
     worker->thread = std::thread{&Worker::run, worker.get()};
     const std::scoped_lock lock{m_mutex};
     m_worker = std::move(worker);
+}
+
+void ClipboardShare::drop(
+    std::vector<std::filesystem::path> files, std::uint16_t x, std::uint16_t y
+) {
+    const std::scoped_lock lock{m_mutex};
+    if (!m_worker || files.empty()) {
+        return;
+    }
+    {
+        const std::scoped_lock inner{m_worker->mutex};
+        m_worker->outgoing.push_back({.files = std::move(files), .x = x, .y = y});
+    }
+    m_worker->arrived.notify_all();
 }
 
 void ClipboardShare::stop() noexcept {

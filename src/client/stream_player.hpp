@@ -40,12 +40,14 @@ class StreamPlayer {
 public:
     /// Opens the stream window for `stream` from `host` (not yet fed by any session; see
     /// attach). `device` must outlive the player. `close_requested` runs on the UI thread when
-    /// the user closes the window; it must not destroy the player synchronously.
+    /// the user closes the window; it must not destroy the player synchronously. `dropped` is
+    /// told about files dropped on the picture.
     [[nodiscard]] static Result<std::unique_ptr<StreamPlayer>> start(
         const VideoDevice& device,
         const net::Endpoint& host,
         const protocol::StreamStarted& stream,
-        std::function<void()> close_requested
+        std::function<void()> close_requested,
+        decltype(StreamWindow::Events::dropped) dropped
     );
 
     StreamPlayer(const StreamPlayer&) = delete;

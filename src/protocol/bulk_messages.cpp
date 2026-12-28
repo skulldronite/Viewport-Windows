@@ -20,10 +20,10 @@ namespace {
 constexpr std::uint8_t k_offer_type = 1;
 constexpr std::uint8_t k_fetch_type = 2;
 constexpr std::uint8_t k_data_type = 3;
+constexpr std::uint8_t k_drop_type = 4;
 constexpr std::uint8_t k_all_formats = (1U << k_clipboard_format_count) - 1U;
 
-void write(ByteWriter& writer, const ClipboardOffer& offer) {
-    writer.write(k_offer_type);
+void write_offer(ByteWriter& writer, const ClipboardOffer& offer) {
     writer.write(offer.id);
     writer.write(offer.formats);
     writer.write(static_cast<std::uint32_t>(offer.files.size()));
@@ -34,6 +34,18 @@ void write(ByteWriter& writer, const ClipboardOffer& offer) {
         writer.write(file.modified);
         writer.write_bool(file.directory);
     }
+}
+
+void write(ByteWriter& writer, const ClipboardOffer& offer) {
+    writer.write(k_offer_type);
+    write_offer(writer, offer);
+}
+
+void write(ByteWriter& writer, const DropOffer& drop) {
+    writer.write(k_drop_type);
+    writer.write(drop.x);
+    writer.write(drop.y);
+    write_offer(writer, drop.offer);
 }
 
 void write(ByteWriter& writer, const ClipboardFetch& fetch) {
@@ -78,7 +90,7 @@ void write(ByteWriter& writer, const ClipboardData& data) {
     return file;
 }
 
-[[nodiscard]] std::optional<BulkMessage> read_offer(ByteReader& reader) {
+[[nodiscard]] std::optional<ClipboardOffer> read_offer(ByteReader& reader) {
     const auto id = reader.read<std::uint32_t>();
     const auto formats = reader.read<std::uint8_t>();
     const auto count = reader.read<std::uint32_t>();
@@ -95,6 +107,17 @@ void write(ByteWriter& writer, const ClipboardData& data) {
         offer.files.push_back(std::move(*file));
     }
     return offer;
+}
+
+[[nodiscard]] std::optional<BulkMessage> read_drop(ByteReader& reader) {
+    const auto x = reader.read<std::uint16_t>();
+    const auto y = reader.read<std::uint16_t>();
+    auto offer = read_offer(reader);
+    if (!x || !y || !offer || offer->formats != 0 || (offer->id & k_drop_offer_bit) == 0
+        || offer->files.empty()) {
+        return std::nullopt;
+    }
+    return DropOffer{.x = *x, .y = *y, .offer = std::move(*offer)};
 }
 
 [[nodiscard]] std::optional<BulkMessage> read_fetch(ByteReader& reader) {
@@ -173,11 +196,15 @@ Result<BulkMessage> decode_bulk_message(std::span<const std::byte> bytes) {
     std::optional<BulkMessage> message;
     if (bytes.size() <= k_max_bulk_message_size && type) {
         if (*type == k_offer_type) {
-            message = read_offer(reader);
+            if (auto offer = read_offer(reader)) {
+                message = std::move(*offer);
+            }
         } else if (*type == k_fetch_type) {
             message = read_fetch(reader);
         } else if (*type == k_data_type) {
             message = read_data(reader);
+        } else if (*type == k_drop_type) {
+            message = read_drop(reader);
         }
     }
     if (!message || !reader.empty()) {

@@ -41,6 +41,8 @@ viewport_add_test(
     SOURCES
         clipboard/clipboard_share_test.cpp
         clipboard/clipboard_transfer_test.cpp
+        clipboard/drop_target_test.cpp
+        clipboard/file_receiver_test.cpp
         clipboard/offer_test.cpp
         clipboard/system_clipboard_test.cpp
     LIBRARIES viewport::clipboard viewport::crypto viewport::net ole32 shell32
@@ -130,6 +132,7 @@ viewport_add_test(
         host/audio_capture_test.cpp
         host/desktop_capture_test.cpp
         host/display_match_test.cpp
+        host/drop_test.cpp
         host/encoder_choice_test.cpp
         host/firewall_test.cpp
         host/frame_bridge_test.cpp
@@ -150,9 +153,15 @@ viewport_add_test(
     LIBRARIES
         viewport::host_broker
         viewport::host_display
+        viewport::host_drop
         viewport::host_engine
         viewport::host_agent
         viewport::host_service
         viewport::host_system
         ole32
 )
+target_compile_definitions(
+    viewport_host_tests
+    PRIVATE VIEWPORT_DROP_TILE_PROGRAM=L"$<TARGET_FILE:ViewportDropTile>"
+)
+add_dependencies(viewport_host_tests ViewportDropTile)

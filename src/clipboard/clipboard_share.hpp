@@ -8,9 +8,14 @@
 
 #pragma once
 
+#include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <vector>
+
+#include "clipboard/drops.hpp"
 
 #include "common/error.hpp"
 #include "session/control_channel.hpp"
@@ -22,6 +27,9 @@ struct ShareOptions {
     std::move_only_function<Result<std::unique_ptr<session::ControlChannel>>()> connect;
     /// Whether this computer may share right now; empty means always. Any thread.
     std::function<bool()> allowed;
+    /// false: only drag and drop; neither computer's clipboard is watched or touched.
+    bool clipboard = true;
+    DropHooks drops{};
 };
 
 /// Thread-safe.
@@ -36,6 +44,10 @@ public:
 
     /// Starts sharing, replacing an earlier start(). Returns at once.
     void start(ShareOptions options);
+
+    /// Sends what was dragged to the other computer; dropped there at (x, y), in MouseMove
+    /// coordinates. Ignored before start().
+    void drop(std::vector<std::filesystem::path> files, std::uint16_t x, std::uint16_t y);
 
     /// Stops: pastes in progress fail, the other computer's content leaves the clipboard.
     void stop() noexcept;

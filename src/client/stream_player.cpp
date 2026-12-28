@@ -55,7 +55,8 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
     const VideoDevice& device,
     const net::Endpoint& host,
     const protocol::StreamStarted& stream,
-    std::function<void()> close_requested
+    std::function<void()> close_requested,
+    decltype(StreamWindow::Events::dropped) dropped
 ) {
     // Private constructor, so std::make_unique cannot be used.
     std::unique_ptr<StreamPlayer> player{new StreamPlayer{device}};
@@ -89,6 +90,7 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
                     target->send(protocol::SecureAttention{}, "Ctrl+Alt+Del");
                 },
             .lock = [target = player.get()] { target->send(protocol::LockWorkstation{}, "Lock"); },
+            .dropped = std::move(dropped),
         }
     );
     log_decoder(device);

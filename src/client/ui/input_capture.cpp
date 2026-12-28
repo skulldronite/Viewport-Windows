@@ -199,6 +199,10 @@ void InputCapture::forward_key(const protocol::KeyEvent& key) {
     send(key);
 }
 
+std::optional<protocol::MouseMove> InputCapture::position_at(POINT client) const {
+    return pointer_position(client, m_picture, true);
+}
+
 void InputCapture::on_mouse_move(POINT point) {
     const auto position = pointer_position(point, m_picture, !m_buttons_down.empty());
     if (!position || position == m_last_position) {

@@ -1,5 +1,14 @@
 #include "client/session_controller.hpp"
 
+#include <windows.h>
+
+#include <shlobj.h>
+
+#include <wil/resource.h>
+
+#include <filesystem>
+#include <vector>
+
 #include <chrono>
 #include <cstdint>
 #include <format>
@@ -37,6 +46,18 @@ constexpr std::uint32_t k_kbps_per_tenth_mbps = 100;
 
 [[nodiscard]] std::string_view codec_name(protocol::Codec codec) noexcept {
     return codec == protocol::Codec::Hevc ? "H.265" : "H.264";
+}
+
+} // namespace
+
+namespace {
+
+[[nodiscard]] std::filesystem::path downloads_folder() {
+    wil::unique_cotaskmem_string path;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_Downloads, KF_FLAG_DEFAULT, nullptr, &path))) {
+        return {};
+    }
+    return path.get();
 }
 
 } // namespace
@@ -185,7 +206,7 @@ void SessionController::on_mail(SessionMailbox::Mail mail) {
         return;
     }
     if (mail.stream_started && m_stage == Stage::Connected) {
-        share_everything();
+        share_bulk();
         if (m_player) {
             attach_stream(*mail.stream_started);
         } else {
@@ -214,10 +235,18 @@ void SessionController::on_mail(SessionMailbox::Mail mail) {
 }
 
 void SessionController::start_stream(const protocol::StreamStarted& stream) {
-    auto player = StreamPlayer::start(m_device, m_session->host(), stream, [this] {
-        m_stream_closed = true; // acted on from on_wake, never inside the window's handler
-        m_wake();
-    });
+    auto player = StreamPlayer::start(
+        m_device,
+        m_session->host(),
+        stream,
+        [this] {
+            m_stream_closed = true; // acted on from on_wake, never inside the window's handler
+            m_wake();
+        },
+        [this](std::vector<std::filesystem::path> files, protocol::MouseMove at) {
+            m_share.drop(std::move(files), at.x, at.y);
+        }
+    );
     if (!player) {
         log::error("cannot play the stream: {}", player.error().describe());
         end_session("The video stream could not be shown: " + player.error().message());
@@ -325,14 +354,20 @@ void SessionController::share_clipboard() {
     });
 }
 
-void SessionController::share_everything() {
-    if (m_extras.clipboard != protocol::ClipboardMode::Everything || !m_session) {
+void SessionController::share_bulk() {
+    if (!m_session) {
         return;
     }
     // Stopped before the session is destroyed, so the pointer stays valid.
     m_share.start({
         .connect = [session = m_session.get()] { return session->open_bulk(); },
         .allowed = {},
+        .clipboard = m_extras.clipboard == protocol::ClipboardMode::Everything,
+        // What is dropped on the PC's tile arrives in this laptop's Downloads folder.
+        .drops = {
+            .destination = [](std::uint16_t, std::uint16_t) { return downloads_folder(); },
+            .as_user = {},
+        },
     });
 }
 

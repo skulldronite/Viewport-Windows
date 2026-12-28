@@ -1,0 +1,238 @@
+#include "host/drop/drop_tile.hpp"
+
+#include <windows.h>
+
+#include <sddl.h>
+
+#include <wil/resource.h>
+#include <wil/token_helpers.h>
+
+#include <array>
+#include <cstddef>
+#include <filesystem>
+#include <format>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "common/error.hpp"
+#include "common/log.hpp"
+#include "host/drop/dropped_paths.hpp"
+#include "host/drop/shell_user.hpp"
+#include "host/ipc/identity.hpp"
+#include "host/ipc/process_job.hpp"
+
+namespace viewport::host::drop {
+
+namespace {
+
+[[nodiscard]] bool elevated() noexcept {
+    TOKEN_ELEVATION elevation{};
+    DWORD size = 0;
+    return GetTokenInformation(
+               GetCurrentProcessToken(), TokenElevation, &elevation, sizeof(elevation), &size
+           ) != FALSE
+           && elevation.TokenIsElevated != 0;
+}
+
+/// The SID, as text, of the account in `token`; empty if it cannot be read.
+[[nodiscard]] std::wstring sid_of(HANDLE token) {
+    wil::unique_tokeninfo_ptr<TOKEN_USER> user;
+    wil::unique_hlocal_string text;
+    if (FAILED(wil::get_token_information_nothrow(user, token))
+        || ConvertSidToStringSidW(user->User.Sid, &text) == FALSE) {
+        return {};
+    }
+    return text.get();
+}
+
+/// A one-instance inbound pipe the user `sid` may write to.
+[[nodiscard]] Result<wil::unique_hfile>
+create_pipe(const std::wstring& name, const std::wstring& sid) {
+    const std::wstring allowed = std::format(L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;{})", sid);
+    wil::unique_hlocal_security_descriptor descriptor;
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            allowed.c_str(), SDDL_REVISION_1, &descriptor, nullptr
+        )
+        == FALSE) {
+        return std::unexpected{last_win32_error("drop tile pipe security")};
+    }
+    SECURITY_ATTRIBUTES attributes{
+        .nLength = sizeof(SECURITY_ATTRIBUTES),
+        .lpSecurityDescriptor = descriptor.get(),
+        .bInheritHandle = FALSE,
+    };
+    constexpr DWORD k_buffer = 64U * 1024U;
+    wil::unique_hfile pipe{CreateNamedPipeW(
+        name.c_str(),
+        PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+        PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS,
+        1,
+        0,
+        k_buffer,
+        0,
+        &attributes
+    )};
+    if (!pipe) {
+        return std::unexpected{last_win32_error("drop tile pipe")};
+    }
+    return pipe;
+}
+
+/// Starts the program suspended, as `user` if this process is elevated.
+[[nodiscard]] Result<wil::unique_process_information>
+start(const std::filesystem::path& program, const std::wstring& pipe_name, HANDLE user) {
+    std::wstring command = std::format(L"\"{}\" {}", program.native(), pipe_name);
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    wil::unique_process_information process;
+    const BOOL started = elevated() ? CreateProcessWithTokenW(
+                                          user,
+                                          0,
+                                          program.c_str(),
+                                          command.data(),
+                                          CREATE_SUSPENDED,
+                                          nullptr,
+                                          nullptr,
+                                          &startup,
+                                          &process
+                                      )
+                                    : CreateProcessW(
+                                          program.c_str(),
+                                          command.data(),
+                                          nullptr,
+                                          nullptr,
+                                          FALSE,
+                                          CREATE_SUSPENDED,
+                                          nullptr,
+                                          nullptr,
+                                          &startup,
+                                          &process
+                                      );
+    if (started == FALSE) {
+        return std::unexpected{last_win32_error("starting the drop tile")};
+    }
+    return process;
+}
+
+/// Waits for an overlapped operation; false if stopped or it failed (other than "more data").
+[[nodiscard]] bool finish(
+    HANDLE pipe, OVERLAPPED& operation, HANDLE stop, BOOL done_at_once, DWORD& size, bool& more
+) {
+    DWORD error = done_at_once != FALSE ? ERROR_SUCCESS : GetLastError();
+    if (error == ERROR_PIPE_CONNECTED) {
+        return true;
+    }
+    if (error == ERROR_IO_PENDING) {
+        const std::array events{stop, operation.hEvent};
+        if (WaitForMultipleObjects(2, events.data(), FALSE, INFINITE) != WAIT_OBJECT_0 + 1) {
+            CancelIoEx(pipe, &operation);
+            GetOverlappedResult(pipe, &operation, &size, TRUE);
+            return false;
+        }
+    }
+    error = GetOverlappedResult(pipe, &operation, &size, TRUE) != FALSE ? ERROR_SUCCESS
+                                                                        : GetLastError();
+    more = error == ERROR_MORE_DATA;
+    return error == ERROR_SUCCESS || more;
+}
+
+} // namespace
+
+void DropTile::listen(HANDLE pipe, DWORD tile) const {
+    const wil::unique_event_nothrow done{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+    if (!done) {
+        return;
+    }
+    OVERLAPPED operation{};
+    operation.hEvent = done.get();
+    DWORD size = 0;
+    bool more = false;
+    const BOOL connected = ConnectNamedPipe(pipe, &operation);
+    if (!finish(pipe, operation, m_stop.get(), connected, size, more)) {
+        return;
+    }
+    // The paths are only believed from the program started here.
+    ULONG client = 0;
+    if (GetNamedPipeClientProcessId(pipe, &client) == FALSE || client != tile) {
+        return;
+    }
+    std::vector<wchar_t> part(std::size_t{32} * 1024U);
+    std::wstring message;
+    while (true) {
+        operation = {};
+        operation.hEvent = done.get();
+        const BOOL read = ReadFile(
+            pipe,
+            part.data(),
+            static_cast<DWORD>(part.size() * sizeof(wchar_t)),
+            nullptr,
+            &operation
+        );
+        if (!finish(pipe, operation, m_stop.get(), read, size, more)) {
+            return;
+        }
+        message.append(part.data(), size / sizeof(wchar_t));
+        if (message.size() > k_max_dropped_characters) {
+            return;
+        }
+        if (!more) {
+            if (auto paths = read_dropped(message); !paths.empty()) {
+                m_dropped(std::move(paths));
+            }
+            message.clear();
+        }
+    }
+}
+
+Status DropTile::show() {
+    const std::scoped_lock lock{m_mutex};
+    if (m_thread.joinable()) {
+        return {};
+    }
+    const auto user = shell_user_token();
+    const std::wstring sid = user ? sid_of(user.get()) : std::wstring{};
+    const auto random = ipc::random_hex(16);
+    if (sid.empty() || !random) {
+        return make_unexpected(ErrorKind::Unsupported, "there is no user's desktop for the tile");
+    }
+    const std::wstring name = LR"(\\.\pipe\Viewport.Drop.)" + *random;
+    auto pipe = create_pipe(name, sid);
+    if (!pipe) {
+        return std::unexpected{std::move(pipe.error())};
+    }
+    auto job = ipc::kill_on_close_job();
+    if (!job) {
+        return std::unexpected{std::move(job.error())};
+    }
+    auto process = start(m_program, name, user.get());
+    if (!process) {
+        return std::unexpected{std::move(process.error())};
+    }
+    if (AssignProcessToJobObject(job->get(), process->hProcess) == FALSE
+        || !m_stop.try_create(wil::EventOptions::ManualReset, nullptr)) {
+        const Error error = last_win32_error("holding the drop tile");
+        TerminateProcess(process->hProcess, 1);
+        return std::unexpected{error};
+    }
+    m_pipe = std::move(*pipe);
+    m_job = std::move(*job);
+    m_thread = std::thread{&DropTile::listen, this, m_pipe.get(), process->dwProcessId};
+    ResumeThread(process->hThread);
+    return {};
+}
+
+void DropTile::hide() noexcept {
+    const std::scoped_lock lock{m_mutex};
+    if (!m_thread.joinable()) {
+        return;
+    }
+    m_stop.SetEvent();
+    m_thread.join();
+    m_job.reset();
+    m_pipe.reset();
+}
+
+} // namespace viewport::host::drop

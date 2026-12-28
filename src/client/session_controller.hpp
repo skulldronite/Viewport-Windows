@@ -110,10 +110,11 @@ private:
     void set_stage(Stage next);
     /// The callbacks a session of generation reports through.
     [[nodiscard]] session::ClientSessionEvents session_events(std::uint64_t generation);
-    /// Stops whichever way the clipboard is shared.
+    /// Stops whichever way the clipboard is shared, and drag and drop.
     void stop_clipboard() noexcept;
-    /// The "Everything" clipboard, once the PC has answered the stream request.
-    void share_everything();
+    /// The bulk connection, once the PC has answered the stream request: drag and drop, and
+    /// the "Everything" clipboard if that is wanted.
+    void share_bulk();
     /// Shares the clipboard through the current session, if the user wants that.
     void share_clipboard();
     void update_keep_awake();

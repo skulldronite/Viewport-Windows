@@ -13,6 +13,7 @@
 #include <wil/resource.h>
 
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -25,6 +26,7 @@
 #include "client/ui/keyboard_hook.hpp"
 #include "client/ui/overlay_button.hpp"
 #include "client/ui/status_banner.hpp"
+#include "clipboard/drop_target.hpp"
 #include "common/error.hpp"
 #include "protocol/control_messages.hpp"
 #include "protocol/input_events.hpp"
@@ -45,6 +47,8 @@ public:
         std::function<void()> secure_attention;
         /// The Lock button was clicked.
         std::function<void()> lock;
+        /// Files or folders were dropped on the picture, at this point of the host's screen.
+        std::function<void(std::vector<std::filesystem::path>, protocol::MouseMove)> dropped;
     };
 
     /// Creates the window hidden, sized so its client area fits the stream on the work area.
@@ -108,10 +112,12 @@ private:
     /// Adds one of the buttons over the picture; a click lets go of everything held here first,
     /// so that nothing of it reaches the sign-in screen, and then runs `event`.
     void add_button(OverlayButton::Look look, std::function<void()> Events::* event);
+    void on_dropped(std::vector<std::filesystem::path> files, POINT screen);
     /// Keeps the banner and the buttons in place over the picture.
     void move_overlays();
 
     Events m_events;
+    clipboard::DropRegistration m_drop_target;
     InputCapture m_input;
     std::unique_ptr<StatusBanner> m_banner; ///< May be empty if it could not be created.
     std::vector<std::unique_ptr<OverlayButton>> m_buttons; ///< Likewise.

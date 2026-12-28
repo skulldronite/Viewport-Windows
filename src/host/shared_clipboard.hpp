@@ -7,8 +7,10 @@
 #pragma once
 
 #include <atomic>
+#include <filesystem>
 #include <functional>
 #include <memory>
+#include <vector>
 
 #include "clipboard/clipboard_share.hpp"
 #include "clipboard/clipboard_sync.hpp"
@@ -27,8 +29,11 @@ public:
 
     /// The laptop asked for a stream, and for the clipboard shared this way.
     void configure(protocol::ClipboardMode mode);
-    /// The laptop's connection for the "Everything" clipboard; dropped unless that was asked.
+    /// The laptop's bulk connection: drag and drop always, and the clipboard if "Everything"
+    /// was asked.
     void connected(std::unique_ptr<session::ControlChannel> channel);
+    /// Copies what was dragged onto the tile to the laptop.
+    void drop(std::vector<std::filesystem::path> files);
     /// A piece of the laptop's copy; ignored unless sharing text and images.
     void receive(const protocol::ClipboardChunk& chunk);
     /// The session ended or lost its laptop.

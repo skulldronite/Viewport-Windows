@@ -1,0 +1,87 @@
+// Drag and drop on the host: the tile's messages, where a drop lands, and the tile's process.
+
+#include <gtest/gtest.h>
+
+#include <windows.h>
+
+#include <chrono>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "host/drop/drop_destination.hpp"
+#include "host/drop/drop_tile.hpp"
+#include "host/drop/dropped_paths.hpp"
+#include "host/drop/shell_user.hpp"
+
+namespace viewport::host::drop {
+namespace {
+
+using Paths = std::vector<std::filesystem::path>;
+
+TEST(DroppedPathsTest, RoundTrip) {
+    const Paths paths{LR"(C:\a\file.txt)", LR"(\\server\share\folder)"};
+
+    EXPECT_EQ(read_dropped(write_dropped(paths)), paths);
+}
+
+TEST(DroppedPathsTest, RefusesAnythingElse) {
+    using std::literals::operator""sv;
+
+    EXPECT_TRUE(read_dropped(L""sv).empty());
+    EXPECT_TRUE(read_dropped(L"C:\\unterminated"sv).empty());
+    EXPECT_TRUE(read_dropped(L"relative\\path\0"sv).empty());
+    EXPECT_TRUE(read_dropped(L"C:\\fine\0\0"sv).empty());
+}
+
+TEST(DropDestinationTest, MapsPointerPositionsOntoTheMonitor) {
+    const RECT monitor{.left = 0, .top = 0, .right = 2560, .bottom = 1600};
+
+    const POINT first = pointed_pixel(monitor, 0, 0);
+    const POINT last = pointed_pixel(monitor, 65'535, 65'535);
+
+    EXPECT_EQ(first.x, 0);
+    EXPECT_EQ(first.y, 0);
+    EXPECT_EQ(last.x, 2559);
+    EXPECT_EQ(last.y, 1599);
+}
+
+TEST(DropDestinationTest, GoesIntoAFolderItemAndNothingElse) {
+    const auto folder = std::filesystem::temp_directory_path() / "viewport-drop-item";
+    std::filesystem::create_directories(folder / "inside");
+
+    EXPECT_EQ(into_item(folder, L"inside"), folder / "inside");
+    EXPECT_EQ(into_item(folder, L"missing"), folder);
+    EXPECT_EQ(into_item(folder, L".."), folder);
+    EXPECT_EQ(into_item(folder, LR"(inside\..)"), folder);
+    EXPECT_EQ(into_item(folder, L""), folder);
+
+    std::filesystem::remove_all(folder);
+}
+
+[[nodiscard]] bool tile_appears(bool wanted) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+    while (std::chrono::steady_clock::now() < deadline) {
+        if ((FindWindowW(L"Viewport.DropTile", nullptr) != nullptr) == wanted) {
+            return true;
+        }
+        Sleep(50);
+    }
+    return false;
+}
+
+TEST(DropTileTest, RunsWhileShown) {
+    if (!shell_user_token()) {
+        GTEST_SKIP() << "no Explorer shell in this session";
+    }
+    DropTile tile{VIEWPORT_DROP_TILE_PROGRAM, [](const Paths&) {}};
+
+    const auto shown = tile.show();
+    ASSERT_TRUE(shown.has_value()) << shown.error().describe();
+    EXPECT_TRUE(tile_appears(true));
+    tile.hide();
+    EXPECT_TRUE(tile_appears(false));
+}
+
+} // namespace
+} // namespace viewport::host::drop

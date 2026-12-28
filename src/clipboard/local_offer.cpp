@@ -93,6 +93,24 @@ void LocalOffer::forget() noexcept {
     m_file.reset();
 }
 
+bool LocalOffer::current() const noexcept {
+    return !m_from_clipboard || GetClipboardSequenceNumber() == m_sequence;
+}
+
+std::optional<protocol::ClipboardOffer>
+LocalOffer::offer_files(std::span<const std::filesystem::path> roots, std::uint32_t id) {
+    const std::scoped_lock lock{m_mutex};
+    forget();
+    m_id = id;
+    m_from_clipboard = false;
+    auto list = list_files(roots);
+    if (!list || list->files.empty()) {
+        return std::nullopt;
+    }
+    m_list = std::move(*list);
+    return protocol::ClipboardOffer{.id = m_id, .formats = 0, .files = m_list.files};
+}
+
 void LocalOffer::withdraw() noexcept {
     const std::scoped_lock lock{m_mutex};
     ++m_id;
@@ -192,7 +210,7 @@ LocalOffer::answer_file(const protocol::ClipboardFetch& fetch, protocol::Clipboa
     if (fetch.index >= m_list.files.size() || m_list.files.at(fetch.index).directory) {
         return protocol::FetchStatus::Failed;
     }
-    if (GetClipboardSequenceNumber() != m_sequence) {
+    if (!current()) {
         return protocol::FetchStatus::Gone;
     }
     const protocol::OfferedFile& offered = m_list.files.at(fetch.index);

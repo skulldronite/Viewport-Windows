@@ -7,6 +7,12 @@ target_sources(
         clipboard_item.hpp
         clipboard_share.cpp
         clipboard_share.hpp
+        drop_target.cpp
+        drop_target.hpp
+        drops.cpp
+        drops.hpp
+        file_receiver.cpp
+        file_receiver.hpp
         fetcher.cpp
         fetcher.hpp
         file_list.cpp

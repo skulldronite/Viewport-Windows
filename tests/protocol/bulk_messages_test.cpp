@@ -82,6 +82,22 @@ TEST(BulkMessagesTest, RequestsOutsideTheLimitsAreRefused) {
     expect_refused(fetch);
 }
 
+TEST(BulkMessagesTest, DropsSurviveTheRoundTripAndAreChecked) {
+    DropOffer drop{.x = 1, .y = 65'535, .offer = two_files()};
+    drop.offer.id = k_drop_offer_bit | 4U;
+    expect_round_trip(drop);
+
+    auto bad = drop;
+    bad.offer.id = 4; // could name a clipboard offer
+    expect_refused(bad);
+    bad = drop;
+    bad.offer.files.clear();
+    expect_refused(bad);
+    bad = std::move(drop);
+    bad.offer.files.at(1).path = R"(C:\evil.exe)";
+    expect_refused(bad);
+}
+
 TEST(BulkMessagesTest, CutShortOrPaddedMessagesAreRefused) {
     const auto whole = encode_bulk_message(two_files());
     for (std::size_t size = 0; size < whole.size(); ++size) {

@@ -13,8 +13,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "clipboard/file_list.hpp"
@@ -30,6 +32,11 @@ public:
     /// `window` belongs to this thread.
     [[nodiscard]] std::optional<protocol::ClipboardOffer> capture(HWND window);
 
+    /// Offers files that were dragged, whatever the clipboard does; `id` names the offer.
+    /// std::nullopt if there is nothing to offer or too much of it.
+    [[nodiscard]] std::optional<protocol::ClipboardOffer>
+    offer_files(std::span<const std::filesystem::path> roots, std::uint32_t id);
+
     /// Makes every later request fail, as after the clipboard was taken by the other computer.
     void withdraw() noexcept;
 
@@ -43,10 +50,13 @@ private:
     /// Reads a format from the clipboard into the cache.
     [[nodiscard]] protocol::FetchStatus render(std::size_t format);
     void forget() noexcept;
+    /// False once the clipboard changed, for an offer made from it.
+    [[nodiscard]] bool current() const noexcept;
 
     std::mutex m_mutex; ///< Guards everything below.
     std::uint32_t m_id = 0;
     DWORD m_sequence = 0; ///< The clipboard the offer was made from.
+    bool m_from_clipboard = true;
     std::uint8_t m_formats = 0;
     FileList m_list;
     std::array<std::optional<std::vector<std::byte>>, protocol::k_clipboard_format_count> m_cache;

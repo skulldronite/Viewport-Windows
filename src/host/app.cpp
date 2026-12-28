@@ -25,6 +25,7 @@
 #include "host/broker/stream_config.hpp"
 #include "host/desktop.hpp"
 #include "host/display/display_matcher.hpp"
+#include "host/drop/drop_tile.hpp"
 #include "host/shared_clipboard.hpp"
 #include "host/ui/host_window.hpp"
 #include "host/video/pointer_shape.hpp"
@@ -160,6 +161,14 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
     return to_utf8(std::wstring_view{name.data(), length}).value_or("");
 }
 
+/// The tile things are dragged onto, shown while a laptop is connected.
+void show_tile(drop::DropTile& tile, HostWindow& view) {
+    if (auto shown = tile.show(); !shown) {
+        log::warning("no drop tile: {}", shown.error().describe());
+        view.show_event("Files cannot be dragged to the laptop: " + shown.error().message());
+    }
+}
+
 void lock_pc(HostWindow& view) {
     if (LockWorkStation() == FALSE) {
         const Error error = last_win32_error("LockWorkStation");
@@ -291,15 +300,24 @@ int run_broker(int show_command, bool helper_requested) {
         return server != nullptr && server->send_to_client(chunk).has_value();
     }};
 
+    drop::DropTile tile{
+        executable_path().replace_filename(L"ViewportDropTile.exe"),
+        [&clipboard](std::vector<std::filesystem::path> files) {
+            clipboard.drop(std::move(files));
+        },
+    };
+
     session::HostServerEvents events{
         .pin_changed = [&view](const crypto::Pin& pin) { view.show_pin(pin); },
         .client_connected =
-            [&view, &media](const net::Endpoint& client, session::SessionDatagramKeys keys) {
+            [&view, &media, &tile](const net::Endpoint& client, session::SessionDatagramKeys keys) {
                 media.begin_session(client.address, std::move(keys.send), std::move(keys.receive));
                 view.show_connected(client);
+                show_tile(tile, view);
             },
         .client_disconnected =
-            [&view, &media, &matcher, &clipboard](const std::string& reason) {
+            [&view, &media, &matcher, &clipboard, &tile](const std::string& reason) {
+                tile.hide();
                 clipboard.stop();
                 media.end_session(); // no further input from this session after this
                 if (matcher) {
@@ -308,7 +326,8 @@ int run_broker(int show_command, bool helper_requested) {
                 view.show_disconnected(reason);
             },
         .client_lost =
-            [&view, &media, &clipboard](const net::Endpoint& client) {
+            [&view, &media, &clipboard, &tile](const net::Endpoint& client) {
+                tile.hide();
                 clipboard.stop();
                 media.end_session(); // nothing is captured or sent while the laptop is away
                 view.show_waiting(client);
@@ -357,6 +376,7 @@ int run_broker(int show_command, bool helper_requested) {
     const int exit_code = run_message_loop(view.handle());
 
     server_ref.store(nullptr);
+    tile.hide();
     clipboard.stop(); // its threads must not outlive the server they send through
     server->reset();  // stops the network thread before the window object goes away
     log::info("Viewport Host stopped");
