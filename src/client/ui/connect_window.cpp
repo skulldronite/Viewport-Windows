@@ -17,6 +17,7 @@
 #include "net/endpoint.hpp"
 #include "protocol/constants.hpp"
 #include "ui/controls.hpp"
+#include "ui/info_button.hpp"
 #include "ui/theme.hpp"
 #include "ui/window.hpp"
 
@@ -175,7 +176,7 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
 void ConnectWindow::create_controls() {
     auto* const parent = handle();
     m_title = ui::create_control(parent, L"STATIC", "Connect to your PC", SS_LEFT, 0);
-    m_about = ui::create_control(parent, L"BUTTON", "i", BS_PUSHBUTTON | WS_TABSTOP, k_about_id);
+    m_about = ui::create_info_button(parent, k_about_id);
     m_address.create(parent, k_address_id, k_remove_id);
     m_address.show(m_settings.pcs);
     m_pin_label = ui::create_control(parent, L"STATIC", "PIN", SS_LEFT, 0);

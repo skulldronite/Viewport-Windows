@@ -16,6 +16,7 @@
 #include "crypto/pin.hpp"
 #include "net/endpoint.hpp"
 #include "ui/controls.hpp"
+#include "ui/info_button.hpp"
 #include "ui/theme.hpp"
 #include "ui/window.hpp"
 
@@ -213,7 +214,7 @@ void HostWindow::create_controls() {
         parent, L"BUTTON", "Disconnect", BS_PUSHBUTTON | WS_TABSTOP, k_disconnect_id
     );
     m_event = ui::create_control(parent, L"STATIC", "", SS_LEFT | SS_NOPREFIX, 0); // wraps
-    m_about = ui::create_control(parent, L"BUTTON", "i", BS_PUSHBUTTON | WS_TABSTOP, k_about_id);
+    m_about = ui::create_info_button(parent, k_about_id);
 }
 
 void HostWindow::apply_fonts() {
@@ -231,7 +232,6 @@ void HostWindow::apply_fonts() {
     ui::set_font(m_new_pin_button, m_body_font.get());
     ui::set_font(m_disconnect_button, m_body_font.get());
     ui::set_font(m_event, m_small_font.get());
-    ui::set_font(m_about, m_body_font.get());
 }
 
 // The positions below are layout coordinates in DIPs, top to bottom; naming each would add

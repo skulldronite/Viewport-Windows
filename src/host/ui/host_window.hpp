@@ -90,7 +90,7 @@ private:
     HWND m_new_pin_button = nullptr;
     HWND m_disconnect_button = nullptr;
     HWND m_event = nullptr;
-    HWND m_about = nullptr; ///< The "i" button.
+    HWND m_about = nullptr; ///< The info button.
 
     wil::unique_hfont m_headline_font;
     wil::unique_hfont m_body_font;

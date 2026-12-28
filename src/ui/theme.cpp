@@ -16,6 +16,7 @@
 #include <optional>
 #include <string_view>
 
+#include "ui/info_button.hpp"
 #include "ui/theme_palette.hpp"
 
 namespace viewport::ui::theme {
@@ -173,6 +174,11 @@ on_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam) noexcept {
             return control_colours(
                 message, std::bit_cast<HDC>(wparam), std::bit_cast<HWND>(lparam)
             );
+        case WM_DRAWITEM:
+            if (draw_info_button(*std::bit_cast<const DRAWITEMSTRUCT*>(lparam), dark())) {
+                return TRUE;
+            }
+            return std::nullopt;
         case WM_NOTIFY: {
             const auto* header = std::bit_cast<const NMHDR*>(lparam);
             if (!dark() || header->code != NM_CUSTOMDRAW) {

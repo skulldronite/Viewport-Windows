@@ -62,7 +62,7 @@ private:
     std::unique_ptr<SessionController> m_controller; ///< Created with the window.
 
     HWND m_title = nullptr;
-    HWND m_about = nullptr;           ///< The "i" button.
+    HWND m_about = nullptr;           ///< The info button.
     std::array<HWND, 3> m_headings{}; ///< Picture, video, sound and sharing.
     AddressPicker m_address;
     HWND m_pin_label = nullptr;

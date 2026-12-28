@@ -6,6 +6,8 @@ target_sources(
     PRIVATE
         controls.cpp
         controls.hpp
+        info_button.cpp
+        info_button.hpp
         modal.cpp
         modal.hpp
         theme.cpp
@@ -20,5 +22,5 @@ target_sources(
 target_link_libraries(
     viewport_ui
     PUBLIC viewport::common user32 gdi32
-    PRIVATE comctl32 dwmapi uxtheme runtimeobject
+    PRIVATE comctl32 d2d1 dwmapi uxtheme runtimeobject
 )
