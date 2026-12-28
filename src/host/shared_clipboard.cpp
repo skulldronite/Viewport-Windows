@@ -24,8 +24,9 @@ namespace {
 
 } // namespace
 
-void SharedClipboard::configure(protocol::ClipboardMode mode) {
+void SharedClipboard::configure(protocol::ClipboardMode mode, bool at_once) {
     m_mode.store(mode);
+    m_at_once.store(at_once);
     m_share.stop(); // the laptop opens a new bulk connection for each stream
     if (mode != protocol::ClipboardMode::TextAndImages) {
         m_sync.stop();
@@ -37,7 +38,7 @@ void SharedClipboard::configure(protocol::ClipboardMode mode) {
 }
 
 void SharedClipboard::connected(std::unique_ptr<session::ControlChannel> channel) {
-    m_share.start({
+    clipboard::ShareOptions options{
         .connect = [link = std::move(channel)] mutable
             -> Result<std::unique_ptr<session::ControlChannel>> { return std::move(link); },
         .allowed = [] { return at_the_console(); },
@@ -47,9 +48,11 @@ void SharedClipboard::connected(std::unique_ptr<session::ControlChannel> channel
                 .destination = &drop::drop_destination,
                 .as_user = &drop::act_as_shell_user,
             },
-        // What is copied on the laptop is fetched at once. Without this line: when pasted.
-        .copy_ahead_root = &drop::shell_user_cache,
-    });
+    };
+    if (m_at_once.load()) { // else what the laptop copied crosses when it is pasted
+        options.copy_ahead_root = &drop::shell_user_cache;
+    }
+    m_share.start(std::move(options));
 }
 
 void SharedClipboard::drop(std::vector<std::filesystem::path> files) {

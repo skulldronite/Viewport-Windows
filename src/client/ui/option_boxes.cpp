@@ -61,9 +61,15 @@ constexpr int k_row_step = 26;
 constexpr int k_drop_height = 110;
 /// How many of the boxes are about the picture.
 constexpr int k_picture_boxes = 3;
-/// Rows below the sound and sharing heading: the sound, the clipboard list, then the rest.
+/// Rows below the sound and sharing heading: the sound, the clipboard list, the box under it
+/// with its note, then the rest.
 constexpr int k_clipboard_top = k_row_step;
-constexpr int k_after_clipboard = k_clipboard_top + 34;
+constexpr int k_at_once_top = k_clipboard_top + 32;
+constexpr int k_note_top = k_at_once_top + 24;
+constexpr int k_after_clipboard = k_note_top + 22;
+constexpr int k_note_height = 18;
+/// The note lines up with its box's text.
+constexpr int k_note_indent = 18;
 } // namespace
 
 void OptionBoxes::create(HWND parent, int first_id, const ClientSettings& settings) {
@@ -90,6 +96,19 @@ void OptionBoxes::create(HWND parent, int first_id, const ClientSettings& settin
         ui::add_list_item(m_clipboard, mode);
     }
     SendMessageW(m_clipboard, CB_SETCURSEL, std::to_underlying(settings.clipboard), 0);
+    m_at_once = ui::create_control(
+        parent,
+        L"BUTTON",
+        "Send copied files right away",
+        BS_AUTOCHECKBOX | WS_TABSTOP,
+        first_id + static_cast<int>(k_count) + 1
+    );
+    SendMessageW(
+        m_at_once, BM_SETCHECK, values.send_copies_at_once ? BST_CHECKED : BST_UNCHECKED, 0
+    );
+    m_at_once_note = ui::create_control(
+        parent, L"STATIC", "Large files use your network as soon as you copy them.", SS_LEFT, 0
+    );
 }
 
 void OptionBoxes::set_font(HFONT font) const noexcept {
@@ -98,6 +117,8 @@ void OptionBoxes::set_font(HFONT font) const noexcept {
     }
     ui::set_font(m_clipboard_label, font);
     ui::set_font(m_clipboard, font);
+    ui::set_font(m_at_once, font);
+    ui::set_font(m_at_once_note, font);
 }
 
 void OptionBoxes::layout(
@@ -131,14 +152,25 @@ void OptionBoxes::layout(
         scale(k_row_height)
     );
     ui::move(m_clipboard, columns.field_left, line, columns.field_width, scale(k_drop_height));
+    place(m_at_once, sound_top + scale(k_at_once_top));
+    ui::move(
+        m_at_once_note,
+        columns.label_left + scale(k_note_indent),
+        sound_top + scale(k_note_top),
+        width - scale(k_note_indent),
+        scale(k_note_height)
+    );
 }
-void OptionBoxes::enable(bool idle) const noexcept {
+void OptionBoxes::enable(bool idle, protocol::ClipboardMode clipboard) const noexcept {
     auto box = k_boxes.begin();
     for (HWND control : m_boxes) {
         EnableWindow(control, idle || !box->only_when_idle ? TRUE : FALSE);
         ++box;
     }
     EnableWindow(m_clipboard, idle ? TRUE : FALSE);
+    const bool files = idle && clipboard == protocol::ClipboardMode::Everything;
+    EnableWindow(m_at_once, files ? TRUE : FALSE);
+    EnableWindow(m_at_once_note, files ? TRUE : FALSE);
 }
 
 bool OptionBoxes::on_clipboard_chosen(int id, int code, ClientSettings& settings) const noexcept {
@@ -157,6 +189,10 @@ bool OptionBoxes::on_clipboard_chosen(int id, int code, ClientSettings& settings
 }
 
 bool OptionBoxes::on_clicked(int id, ClientSettings& settings) const noexcept {
+    if (id == m_first_id + static_cast<int>(k_count) + 1) {
+        settings.send_copies_at_once = SendMessageW(m_at_once, BM_GETCHECK, 0, 0) == BST_CHECKED;
+        return true;
+    }
     auto box = k_boxes.begin();
     int box_id = m_first_id;
     for (HWND control : m_boxes) {

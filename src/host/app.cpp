@@ -342,7 +342,7 @@ int run_broker(int show_command, bool helper_requested) {
             },
         .configure_stream =
             [&view, &media, &matcher, &clipboard, &tile](const protocol::StreamRequest& request) {
-                clipboard.configure(request.clipboard);
+                clipboard.configure(request.clipboard, request.send_copies_at_once);
                 // The laptop says here which taskbar icon the tile is to have.
                 show_tile(tile, view, request.separate_tile_icon);
                 match_display(matcher, view, request);

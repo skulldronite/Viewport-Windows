@@ -28,6 +28,7 @@ namespace {
 constexpr std::string_view k_keep_awake = "keep_awake";
 constexpr std::string_view k_audio = "audio";
 constexpr std::string_view k_clipboard = "clipboard";
+constexpr std::string_view k_send_at_once = "send_copies_at_once";
 constexpr std::string_view k_never_enlarge = "never_enlarge";
 constexpr std::string_view k_picture_size = "picture_size";
 constexpr std::string_view k_bitrate = "bitrate_mbps";
@@ -120,6 +121,8 @@ ClientSettings parse_settings(std::string_view text) {
             parse_pc(value, settings.pcs);
         } else if (name == k_clipboard) {
             settings.clipboard = parse_clipboard(value).value_or(settings.clipboard);
+        } else if (name == k_send_at_once) {
+            settings.send_copies_at_once = parse_flag(value).value_or(settings.send_copies_at_once);
         } else if (name == k_never_enlarge) {
             settings.never_enlarge = parse_flag(value).value_or(settings.never_enlarge);
         } else if (name == k_picture_size) {
@@ -169,7 +172,9 @@ std::string format_settings(const ClientSettings& settings) {
     );
     std::format_to(
         std::back_inserter(text),
-        "{}={}\n{}={}\n",
+        "{}={}\n{}={}\n{}={}\n",
+        k_send_at_once,
+        settings.send_copies_at_once ? 1 : 0,
         k_video_format,
         settings.quality.h264_only ? "h264" : "auto",
         k_tile_own_icon,

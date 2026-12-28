@@ -27,8 +27,9 @@ public:
 
     explicit SharedClipboard(Send send) : m_send{std::move(send)} {}
 
-    /// The laptop asked for a stream, and for the clipboard shared this way.
-    void configure(protocol::ClipboardMode mode);
+    /// The laptop asked for a stream, and for the clipboard shared this way; with `at_once` the
+    /// files it copies are fetched as soon as they are copied.
+    void configure(protocol::ClipboardMode mode, bool at_once);
     /// The laptop's bulk connection: drag and drop always, and the clipboard if "Everything"
     /// was asked.
     void connected(std::unique_ptr<session::ControlChannel> channel);
@@ -42,6 +43,7 @@ public:
 private:
     Send m_send;
     std::atomic<protocol::ClipboardMode> m_mode{protocol::ClipboardMode::Off};
+    std::atomic<bool> m_at_once = false;
     clipboard::ClipboardSync m_sync; ///< Destroyed before m_send, which its thread calls.
     clipboard::ClipboardShare m_share;
 };

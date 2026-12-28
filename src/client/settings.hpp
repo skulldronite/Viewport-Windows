@@ -21,6 +21,8 @@ struct ClientSettings {
     bool audio = true;
     /// Share the clipboard with the PC while connected.
     protocol::ClipboardMode clipboard = protocol::ClipboardMode::TextAndImages;
+    /// With the "Everything" clipboard: send copied files before they are pasted.
+    bool send_copies_at_once = false;
     /// Give the PC's "Send To PC" tile a taskbar icon of its own.
     bool separate_tile_icon = false;
     /// Show a PC screen smaller than the window pixel for pixel instead of stretched.

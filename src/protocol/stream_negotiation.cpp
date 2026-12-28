@@ -142,6 +142,7 @@ void write_stream_request(ByteWriter& writer, const StreamRequest& message) {
     writer.write(message.encoder_effort);
     writer.write(std::to_underlying(message.clipboard));
     writer.write_bool(message.separate_tile_icon);
+    writer.write_bool(message.send_copies_at_once);
 }
 
 void write_stream_started(ByteWriter& writer, const StreamStarted& message) {
@@ -169,8 +170,9 @@ std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
     const auto effort = reader.read<std::uint8_t>();
     const auto clipboard = reader.read<std::uint8_t>();
     const auto separate_tile_icon = reader.read_bool();
+    const auto at_once = reader.read_bool();
     if (!preference || !decoders || !width || !height || !frame_rate || !bitrate || !audio || !scale
-        || !full_colour || !effort || !clipboard || !separate_tile_icon
+        || !full_colour || !effort || !clipboard || !separate_tile_icon || !at_once
         || *clipboard > std::to_underlying(ClipboardMode::Everything)) {
         return std::nullopt;
     }
@@ -193,6 +195,7 @@ std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
         .encoder_effort = *effort,
         .clipboard = static_cast<ClipboardMode>(*clipboard),
         .separate_tile_icon = *separate_tile_icon,
+        .send_copies_at_once = *at_once,
     };
     const bool valid =
         valid_dimension(request.width) && valid_dimension(request.height)

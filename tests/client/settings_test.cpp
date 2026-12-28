@@ -55,6 +55,12 @@ TEST(SettingsTest, TheTileSharesTheTaskbarIconUnlessAskedNotTo) {
     EXPECT_EQ(parse_settings(format_settings(chosen)), chosen);
 }
 
+TEST(SettingsTest, CopiedFilesWaitForThePasteUnlessAskedNotTo) {
+    EXPECT_FALSE(ClientSettings{}.send_copies_at_once);
+    const ClientSettings chosen{.send_copies_at_once = true};
+    EXPECT_EQ(parse_settings(format_settings(chosen)), chosen);
+}
+
 TEST(SettingsTest, PicturesStretchUnlessAskedNotTo) {
     EXPECT_FALSE(ClientSettings{}.never_enlarge);
     EXPECT_FALSE(parse_settings("keep_awake=1\naudio=1\n").never_enlarge);

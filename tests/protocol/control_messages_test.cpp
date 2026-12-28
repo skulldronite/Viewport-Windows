@@ -40,6 +40,7 @@ namespace {
         .encoder_effort = 6,
         .clipboard = ClipboardMode::Everything,
         .separate_tile_icon = true,
+        .send_copies_at_once = true,
     };
 }
 
@@ -127,13 +128,14 @@ TEST(ControlMessagesTest, StreamRequestWireLayoutIsStable) {
         0x06, // encoder effort
         0x02, // shared clipboard: everything
         0x01, // the drop tile gets its own taskbar icon
+        0x01, // copied files are sent at once
     });
     EXPECT_EQ(encoded, expected);
 }
 
 TEST(ControlMessagesTest, AudioFlagMustBeZeroOrOne) {
     auto request = encode_control_message(valid_request());
-    request.at(request.size() - 7) = std::byte{2}; // audio, before the five fields after it
+    request.at(request.size() - 8) = std::byte{2}; // audio, before the six fields after it
     expect_rejected(request);
 
     auto started = encode_control_message(valid_started());

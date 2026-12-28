@@ -84,6 +84,9 @@ struct StreamRequest {
     ClipboardMode clipboard = ClipboardMode::Off;
     /// Show the PC's "Send To PC" tile under a taskbar icon of its own.
     bool separate_tile_icon = false;
+    /// With ClipboardMode::Everything: files copied on the client cross as soon as they are
+    /// copied, not when they are pasted.
+    bool send_copies_at_once = false;
 
     bool operator==(const StreamRequest&) const = default;
 };

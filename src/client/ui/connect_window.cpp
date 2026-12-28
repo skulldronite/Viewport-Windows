@@ -34,7 +34,7 @@ constexpr int k_first_box_id = 200;
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 420;
-constexpr int k_height = 636;
+constexpr int k_height = 678;
 constexpr int k_field_left = 164;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
@@ -121,6 +121,7 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
             if (m_boxes.on_clipboard_chosen(LOWORD(wparam), HIWORD(wparam), m_settings)) {
                 save_settings(m_settings);
                 apply_settings();
+                m_boxes.enable(true, m_settings.clipboard); // chosen only when idle
                 return 0;
             }
             if (HIWORD(wparam) != BN_CLICKED) {
@@ -236,8 +237,8 @@ void ConnectWindow::layout() const {
     }
     m_quality.layout(columns, scale(158), scale(298), dpi());
     m_boxes.layout(columns, scale(190), scale(432), dpi());
-    ui::move(m_connect, columns.field_left, scale(550), scale(128), scale(34));
-    ui::move(m_status, left, scale(592), wide, scale(40));
+    ui::move(m_connect, columns.field_left, scale(592), scale(128), scale(34));
+    ui::move(m_status, left, scale(634), wide, scale(40));
 }
 // NOLINTEND(readability-magic-numbers)
 void ConnectWindow::on_connect_clicked() {
@@ -278,6 +279,7 @@ void ConnectWindow::apply_settings() {
     m_controller->set_audio(m_settings.audio);
     m_controller->set_clipboard(m_settings.clipboard);
     m_controller->set_separate_tile_icon(m_settings.separate_tile_icon);
+    m_controller->set_send_copies_at_once(m_settings.send_copies_at_once);
     m_controller->set_enlarge(!m_settings.never_enlarge); // applies to a running stream too
 }
 void ConnectWindow::show_stage(SessionController::Stage stage) {
@@ -287,7 +289,7 @@ void ConnectWindow::show_stage(SessionController::Stage stage) {
     m_address.enable(idle);
     EnableWindow(m_pin, idle ? TRUE : FALSE);
     m_quality.enable(idle);
-    m_boxes.enable(idle);
+    m_boxes.enable(idle, m_settings.clipboard);
     EnableWindow(m_connect, stage == Stage::Connecting ? FALSE : TRUE);
     ui::set_text(m_connect, in_session ? "Disconnect" : "Connect");
 }

@@ -82,6 +82,9 @@ public:
     /// Whether to share the clipboard with the PC (from the next connection on).
     void set_clipboard(protocol::ClipboardMode mode) noexcept { m_extras.clipboard = mode; }
 
+    /// Whether copied files cross before they are pasted (from the next connection on).
+    void set_send_copies_at_once(bool at_once) noexcept { m_extras.send_copies_at_once = at_once; }
+
     /// The PC's drop tile under its own taskbar icon (from the next connection on).
     void set_separate_tile_icon(bool separate) noexcept { m_extras.separate_tile_icon = separate; }
 

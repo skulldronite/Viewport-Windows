@@ -35,6 +35,7 @@ protocol::StreamRequest make_request(
         .audio = extras.audio,
         .clipboard = extras.clipboard,
         .separate_tile_icon = extras.separate_tile_icon,
+        .send_copies_at_once = extras.send_copies_at_once,
     };
     // Physical pixels: the process is per-monitor DPI aware.
     const PixelSize screen{
