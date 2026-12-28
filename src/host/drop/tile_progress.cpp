@@ -28,12 +28,12 @@ void Sendings::add(std::uint32_t ticket, std::vector<std::filesystem::path> path
     m_ended.clear();
 }
 
-void Sendings::restore(std::uint32_t last_ticket, const std::vector<PendingSend>& pending) {
-    for (const PendingSend& sending : pending) {
+void Sendings::restore(std::uint32_t used_up_to, const std::vector<PendingSend>& under_way) {
+    for (const PendingSend& sending : under_way) {
         add(sending.ticket, sending.paths, sending.listed);
         update({.ticket = sending.ticket, .done = sending.done, .total = sending.total});
     }
-    m_last_ticket = std::max(m_last_ticket, last_ticket);
+    m_last_ticket = std::max(m_last_ticket, used_up_to);
 }
 
 std::vector<PendingSend> Sendings::pending() const {

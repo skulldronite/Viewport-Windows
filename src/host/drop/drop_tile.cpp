@@ -251,13 +251,15 @@ void DropTile::cancel_all() {
     if (!m_cancelled) {
         return;
     }
-    for (const PendingSend& pending : m_outbox.state().sendings) {
+    const Restore kept = m_outbox.state();
+    for (const PendingSend& pending : kept.sendings) {
         m_cancelled(pending.ticket);
     }
 }
 
 void DropTile::end_sendings() noexcept try {
-    for (const PendingSend& pending : m_outbox.state().sendings) {
+    const Restore kept = m_outbox.state();
+    for (const PendingSend& pending : kept.sendings) {
         report({.ticket = pending.ticket, .state = TileState::Failed});
     }
 } catch (const std::exception& failure) {

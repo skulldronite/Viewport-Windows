@@ -21,8 +21,8 @@ public:
     [[nodiscard]] std::uint32_t begin(std::vector<std::filesystem::path> paths, bool listed);
     /// The same for a ticket chosen elsewhere.
     void add(std::uint32_t ticket, std::vector<std::filesystem::path> paths, bool listed);
-    /// Takes up sendings that are under way already, and numbers on after `last_ticket`.
-    void restore(std::uint32_t last_ticket, const std::vector<PendingSend>& pending);
+    /// Takes up sendings that are under way already, and numbers on after `used_up_to`.
+    void restore(std::uint32_t used_up_to, const std::vector<PendingSend>& under_way);
     /// Takes in what the host said. The paths to take off the list, if it was saved.
     std::vector<std::filesystem::path> update(const TileStatus& status);
 
