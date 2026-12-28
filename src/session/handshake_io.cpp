@@ -126,6 +126,7 @@ Result<EstablishedSession> connect_to_host(
         .send_datagram_key = std::move(keys->client_to_host_datagram),
         .receive_datagram_key = std::move(keys->host_to_client_datagram),
         .resume_key = std::move(keys->resume),
+        .bulk_key = std::move(keys->bulk),
         .credential = kind,
     };
 }
@@ -172,6 +173,7 @@ accept_client(net::TcpConnection connection, const CredentialSource& choose) {
         .send_datagram_key = std::move(keys.host_to_client_datagram),
         .receive_datagram_key = std::move(keys.client_to_host_datagram),
         .resume_key = std::move(keys.resume),
+        .bulk_key = std::move(keys.bulk),
         .credential = credential->kind(),
     };
 }

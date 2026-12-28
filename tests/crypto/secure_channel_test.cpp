@@ -98,7 +98,7 @@ TEST_F(SecureChannelTest, StreamRejectsWrongKeyAndTruncation) {
 
 TEST_F(SecureChannelTest, StreamRejectsOversizedPlaintext) {
     StreamSealer sealer{shared_key().sender};
-    const auto too_large = message(protocol::k_max_control_message_size + 1, 0);
+    const auto too_large = message(protocol::k_max_stream_message_size + 1, 0);
     EXPECT_FALSE(sealer.seal(too_large).has_value());
 }
 

@@ -38,8 +38,12 @@ viewport_add_test(
 viewport_add_test(
     viewport_clipboard_tests
     SERIAL
-    SOURCES clipboard/clipboard_transfer_test.cpp clipboard/system_clipboard_test.cpp
-    LIBRARIES viewport::clipboard
+    SOURCES
+        clipboard/clipboard_share_test.cpp
+        clipboard/clipboard_transfer_test.cpp
+        clipboard/offer_test.cpp
+        clipboard/system_clipboard_test.cpp
+    LIBRARIES viewport::clipboard viewport::crypto viewport::net ole32 shell32
 )
 
 viewport_add_test(viewport_ui_tests SOURCES ui/theme_palette_test.cpp LIBRARIES viewport::ui)
@@ -48,10 +52,12 @@ viewport_add_test(
     viewport_protocol_tests
     SOURCES
         protocol/audio_packet_test.cpp
+        protocol/bulk_messages_test.cpp
         protocol/control_messages_test.cpp
         protocol/input_events_test.cpp
         protocol/input_packet_test.cpp
         protocol/input_sequencing_test.cpp
+        protocol/offered_path_test.cpp
         protocol/stream_stats_test.cpp
         protocol/video_framing_test.cpp
         protocol/video_packet_test.cpp

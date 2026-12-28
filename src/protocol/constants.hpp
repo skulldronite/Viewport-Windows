@@ -10,7 +10,7 @@
 namespace viewport::protocol {
 
 /// Host and client must report exactly the same version to talk to each other.
-inline constexpr std::uint16_t k_protocol_version = 12;
+inline constexpr std::uint16_t k_protocol_version = 13;
 
 /// The bytes 'V' 'P' 'R' 'T' read as a little-endian u32; opens every handshake.
 inline constexpr std::uint32_t k_magic = 0x5452'5056;
@@ -20,6 +20,10 @@ inline constexpr std::uint16_t k_default_port = 45710;
 
 /// Upper bound for one control message (type + payload), before encryption.
 inline constexpr std::size_t k_max_control_message_size = std::size_t{64} * 1024U;
+
+/// Upper bound for one message on any encrypted TCP stream. The control connection accepts only
+/// k_max_control_message_size; the bulk connection (bulk_messages.hpp) needs more.
+inline constexpr std::size_t k_max_stream_message_size = std::size_t{4} * 1024U * 1024U;
 
 /// Upper bound for one UDP datagram. Ethernet/IPv4 allows 1472 bytes of UDP payload; staying
 /// well below that means datagrams are never fragmented, even over VPNs or PPPoE.

@@ -1,0 +1,50 @@
+// The "Everything" clipboard: what is copied on one computer can be pasted on the other, with
+// its formats and files, and crosses the network only when pasted.
+//
+// Each side runs one of these over the session's bulk connection, with three threads: the
+// clipboard thread (OLE: watches local copies, puts the other side's offer on the clipboard and
+// serves pastes), a reader, and a server that answers the other side's requests. The reader
+// never sends or touches the clipboard, so neither side can block the other for good.
+
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <mutex>
+
+#include "common/error.hpp"
+#include "session/control_channel.hpp"
+
+namespace viewport::clipboard {
+
+struct ShareOptions {
+    /// Gives the bulk connection; runs on the clipboard thread and may block.
+    std::move_only_function<Result<std::unique_ptr<session::ControlChannel>>()> connect;
+    /// Whether this computer may share right now; empty means always. Any thread.
+    std::function<bool()> allowed;
+};
+
+/// Thread-safe.
+class ClipboardShare {
+public:
+    ClipboardShare();
+    ClipboardShare(const ClipboardShare&) = delete;
+    ClipboardShare& operator=(const ClipboardShare&) = delete;
+    ClipboardShare(ClipboardShare&&) = delete;
+    ClipboardShare& operator=(ClipboardShare&&) = delete;
+    ~ClipboardShare();
+
+    /// Starts sharing, replacing an earlier start(). Returns at once.
+    void start(ShareOptions options);
+
+    /// Stops: pastes in progress fail, the other computer's content leaves the clipboard.
+    void stop() noexcept;
+
+private:
+    struct Worker;
+
+    std::mutex m_mutex; ///< Guards m_worker.
+    std::unique_ptr<Worker> m_worker;
+};
+
+} // namespace viewport::clipboard

@@ -21,12 +21,14 @@ namespace viewport::crypto {
 enum class CredentialKind : std::uint8_t {
     Pin = 1,
     Resume = 2,
+    Bulk = 3, ///< A further connection of a running session (the clipboard).
 };
 
 class Credential {
 public:
     [[nodiscard]] static Credential from_pin(const Pin& pin);
     [[nodiscard]] static Credential from_resume_key(const Key& key);
+    [[nodiscard]] static Credential from_bulk_key(const Key& key);
 
     [[nodiscard]] CredentialKind kind() const noexcept { return m_kind; }
 

@@ -6,6 +6,8 @@
 #include <chrono>
 #include <mutex>
 #include <optional>
+#include <span>
+#include <vector>
 
 #include "common/error.hpp"
 #include "crypto/secure_channel.hpp"
@@ -26,6 +28,13 @@ public:
     /// thread. Any error (including a forged or reordered message) ends the session.
     [[nodiscard]] Result<std::optional<protocol::ControlMessage>>
     receive(std::chrono::milliseconds timeout);
+
+    /// The same as send() for a message encoded by the caller (the bulk connection).
+    [[nodiscard]] Status send_bytes(std::span<const std::byte> plaintext);
+
+    /// The same as receive() without decoding, for messages of up to max_size bytes.
+    [[nodiscard]] Result<std::optional<std::vector<std::byte>>>
+    receive_bytes(std::chrono::milliseconds timeout, std::size_t max_size);
 
     /// Unblocks receive() in another thread and closes the connection for both directions.
     void shutdown() const noexcept { m_connection.shutdown(); }

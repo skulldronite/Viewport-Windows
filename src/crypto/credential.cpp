@@ -21,4 +21,8 @@ Credential Credential::from_resume_key(const Key& key) {
     return Credential{CredentialKind::Resume, key.bytes()};
 }
 
+Credential Credential::from_bulk_key(const Key& key) {
+    return Credential{CredentialKind::Bulk, key.bytes()};
+}
+
 } // namespace viewport::crypto

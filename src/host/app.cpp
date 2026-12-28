@@ -16,7 +16,6 @@
 #include <utility>
 #include <vector>
 
-#include "clipboard/clipboard_sync.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
 #include "common/text.hpp"
@@ -26,6 +25,7 @@
 #include "host/broker/stream_config.hpp"
 #include "host/desktop.hpp"
 #include "host/display/display_matcher.hpp"
+#include "host/shared_clipboard.hpp"
 #include "host/ui/host_window.hpp"
 #include "host/video/pointer_shape.hpp"
 #include "net/endpoint.hpp"
@@ -160,31 +160,6 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
     return to_utf8(std::wstring_view{name.data(), length}).value_or("");
 }
 
-/// The clipboard is shared only while the user this program runs as is the one at the PC: after
-/// switching to another account, the laptop sees that account's screen but not this clipboard.
-[[nodiscard]] bool at_the_console() noexcept {
-    DWORD session = 0;
-    return ProcessIdToSessionId(GetCurrentProcessId(), &session) != FALSE
-           && session == WTSGetActiveConsoleSessionId();
-}
-
-/// Starts or stops sharing the clipboard, as the client asked. This program does it itself, as
-/// the user who started it: the SYSTEM helper never touches the clipboard.
-void share_clipboard(
-    clipboard::ClipboardSync& clipboard,
-    const std::atomic<session::HostServer*>& server_ref,
-    bool wanted
-) {
-    if (!wanted) {
-        clipboard.stop();
-        return;
-    }
-    clipboard.start([&server_ref](const protocol::ClipboardChunk& chunk) {
-        auto* const server = server_ref.load();
-        return server != nullptr && at_the_console() && server->send_to_client(chunk).has_value();
-    });
-}
-
 } // namespace
 
 int run_broker(int show_command, bool helper_requested) {
@@ -304,7 +279,10 @@ int run_broker(int show_command, bool helper_requested) {
     }
 
     // Declared before the server, whose callbacks use it.
-    clipboard::ClipboardSync clipboard;
+    SharedClipboard clipboard{[&server_ref](const protocol::ClipboardChunk& chunk) {
+        auto* const server = server_ref.load();
+        return server != nullptr && server->send_to_client(chunk).has_value();
+    }};
 
     session::HostServerEvents events{
         .pin_changed = [&view](const crypto::Pin& pin) { view.show_pin(pin); },
@@ -335,10 +313,8 @@ int run_broker(int show_command, bool helper_requested) {
                 );
             },
         .configure_stream =
-            [&view, &media, &matcher, &clipboard, &server_ref](
-                const protocol::StreamRequest& request
-            ) {
-                share_clipboard(clipboard, server_ref, request.clipboard);
+            [&view, &media, &matcher, &clipboard](const protocol::StreamRequest& request) {
+                clipboard.configure(request.clipboard);
                 match_display(matcher, view, request);
                 // Read now: the line above may just have changed it.
                 auto stream = start_video(media, view, request, primary_display_size());
@@ -354,11 +330,10 @@ int run_broker(int show_command, bool helper_requested) {
                 }
             },
         .clipboard_received =
-            [&clipboard](const protocol::ClipboardChunk& chunk) {
-                if (at_the_console()) {
-                    clipboard.receive(chunk); // ignored unless the client asked for sharing
-                }
-            },
+            [&clipboard](const protocol::ClipboardChunk& chunk) { clipboard.receive(chunk); },
+        .bulk_connected = [&clipboard](
+                              std::unique_ptr<session::ControlChannel> channel
+                          ) { clipboard.connected(std::move(channel)); },
     };
     session::HostServerOptions options;
     options.scope = scope;
@@ -374,7 +349,7 @@ int run_broker(int show_command, bool helper_requested) {
     const int exit_code = run_message_loop(view.handle());
 
     server_ref.store(nullptr);
-    clipboard.stop(); // its thread must not outlive the server it sends through
+    clipboard.stop(); // its threads must not outlive the server they send through
     server->reset();  // stops the network thread before the window object goes away
     log::info("Viewport Host stopped");
     log::stop_file_logging();

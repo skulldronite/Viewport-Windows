@@ -8,7 +8,7 @@ namespace {
 TEST(SettingsTest, DefaultsKeepTheLaptopAwakeAndPlaySound) {
     EXPECT_TRUE(ClientSettings{}.keep_awake);
     EXPECT_TRUE(ClientSettings{}.audio);
-    EXPECT_TRUE(ClientSettings{}.clipboard);
+    EXPECT_EQ(ClientSettings{}.clipboard, protocol::ClipboardMode::TextAndImages);
     EXPECT_EQ(parse_settings(""), ClientSettings{});
 }
 
@@ -61,12 +61,21 @@ TEST(SettingsTest, OlderFilesWithoutTheAudioLineKeepSoundOn) {
 }
 
 TEST(SettingsTest, TheSharedClipboardChoiceIsRemembered) {
-    const ClientSettings off{.clipboard = false};
-    EXPECT_EQ(parse_settings(format_settings(off)), off);
-    EXPECT_FALSE(parse_settings("clipboard=0\n").clipboard);
-    EXPECT_TRUE(parse_settings("audio=0\n").clipboard);
+    using protocol::ClipboardMode;
+    for (const auto mode :
+         {ClipboardMode::Off, ClipboardMode::TextAndImages, ClipboardMode::Everything}) {
+        const ClientSettings chosen{.clipboard = mode};
+        EXPECT_EQ(parse_settings(format_settings(chosen)), chosen);
+    }
+    EXPECT_EQ(parse_settings("audio=0\n").clipboard, ClipboardMode::TextAndImages);
+    EXPECT_EQ(parse_settings("clipboard=7\n").clipboard, ClipboardMode::TextAndImages);
 }
 
+TEST(SettingsTest, TheEarlierClipboardSwitchKeepsItsMeaning) {
+    using protocol::ClipboardMode;
+    EXPECT_EQ(parse_settings("clipboard=0\n").clipboard, ClipboardMode::Off);
+    EXPECT_EQ(parse_settings("clipboard=1\n").clipboard, ClipboardMode::TextAndImages);
+}
 TEST(SettingsTest, InvalidValuesKeepTheDefault) {
     EXPECT_TRUE(parse_settings("keep_awake=maybe\n").keep_awake);
     EXPECT_TRUE(parse_settings("keep_awake=\n").keep_awake);

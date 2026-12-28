@@ -18,6 +18,7 @@
 
 #include "clipboard/clipboard_item.hpp"
 #include "clipboard/clipboard_transfer.hpp"
+#include "clipboard/win32_clipboard.hpp"
 #include "common/text.hpp"
 #include "protocol/constants.hpp"
 #include "protocol/control_messages.hpp"
@@ -25,70 +26,6 @@
 namespace viewport::clipboard {
 
 namespace {
-
-using UniqueOpenClipboard = wil::unique_call<decltype(&::CloseClipboard), ::CloseClipboard>;
-
-/// Another program may hold the clipboard for a moment, usually the one that just copied.
-constexpr int k_open_attempts = 20;
-constexpr DWORD k_open_retry_ms = 10;
-
-/// A global memory block's address, for as long as this lives.
-class GlobalView {
-public:
-    explicit GlobalView(HGLOBAL memory) noexcept : m_memory{memory}, m_data{GlobalLock(memory)} {}
-    GlobalView(const GlobalView&) = delete;
-    GlobalView& operator=(const GlobalView&) = delete;
-    GlobalView(GlobalView&&) = delete;
-    GlobalView& operator=(GlobalView&&) = delete;
-    ~GlobalView() {
-        if (m_data != nullptr) {
-            GlobalUnlock(m_memory);
-        }
-    }
-    /// nullptr if the block could not be locked.
-    [[nodiscard]] void* data() const noexcept { return m_data; }
-
-private:
-    HGLOBAL m_memory;
-    void* m_data;
-};
-
-[[nodiscard]] std::optional<UniqueOpenClipboard> open(HWND window) noexcept {
-    for (int attempt = 0; attempt < k_open_attempts; ++attempt) {
-        if (OpenClipboard(window) != FALSE) {
-            return std::optional<UniqueOpenClipboard>{std::in_place};
-        }
-        Sleep(k_open_retry_ms);
-    }
-    return std::nullopt;
-}
-
-/// The formats a program sets to keep what it copied out of clipboard histories and tools.
-[[nodiscard]] bool marked_private() noexcept {
-    for (const auto* name :
-         {L"ExcludeClipboardContentFromMonitorProcessing", L"Clipboard Viewer Ignore"}) {
-        if (IsClipboardFormatAvailable(RegisterClipboardFormatW(name)) != FALSE) {
-            return true;
-        }
-    }
-    for (const auto* name : {L"CanIncludeInClipboardHistory", L"CanUploadToCloudClipboard"}) {
-        const UINT format = RegisterClipboardFormatW(name);
-        if (IsClipboardFormatAvailable(format) == FALSE) {
-            continue;
-        }
-        HANDLE data = GetClipboardData(format);
-        const GlobalView view{data};
-        DWORD allowed = 0;
-        if (view.data() == nullptr || GlobalSize(data) < sizeof(allowed)) {
-            return true; // unreadable: assume the program meant it
-        }
-        std::memcpy(&allowed, view.data(), sizeof(allowed));
-        if (allowed == 0) {
-            return true;
-        }
-    }
-    return false;
-}
 
 [[nodiscard]] std::optional<ClipboardItem> read_text() {
     HANDLE data = GetClipboardData(CF_UNICODETEXT);
@@ -206,8 +143,8 @@ set_data(UINT format, std::span<const std::byte> head, std::span<const std::byte
 } // namespace
 
 std::optional<ClipboardItem> read_clipboard(HWND window) {
-    const auto clipboard = open(window);
-    if (!clipboard || marked_private()) {
+    const auto clipboard = open_clipboard(window);
+    if (!clipboard || clipboard_marked_private()) {
         return std::nullopt;
     }
     std::optional<ClipboardItem> item;
@@ -236,7 +173,7 @@ bool write_clipboard(HWND window, const ClipboardItem& item) {
         }
         text = std::move(*wide);
     }
-    const auto clipboard = open(window);
+    const auto clipboard = open_clipboard(window);
     if (!clipboard || EmptyClipboard() == FALSE) {
         return false;
     }

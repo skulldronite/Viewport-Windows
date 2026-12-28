@@ -5,6 +5,20 @@ target_sources(
     viewport_clipboard
     PRIVATE
         clipboard_item.hpp
+        clipboard_share.cpp
+        clipboard_share.hpp
+        fetcher.cpp
+        fetcher.hpp
+        file_list.cpp
+        file_list.hpp
+        local_offer.cpp
+        local_offer.hpp
+        remote_data.cpp
+        remote_data.hpp
+        remote_stream.cpp
+        remote_stream.hpp
+        win32_clipboard.cpp
+        win32_clipboard.hpp
         clipboard_sync.cpp
         clipboard_sync.hpp
         clipboard_transfer.cpp
@@ -15,6 +29,6 @@ target_sources(
 
 target_link_libraries(
     viewport_clipboard
-    PUBLIC viewport::common viewport::protocol
-    PRIVATE cabinet user32 gdi32
+    PUBLIC viewport::common viewport::protocol viewport::session
+    PRIVATE cabinet user32 gdi32 ole32 shell32 uuid
 )

@@ -33,6 +33,13 @@ enum class MessageType : std::uint16_t {
     ClipboardChunk = 0x000B,
 };
 
+/// How the client wants the two clipboards shared.
+enum class ClipboardMode : std::uint8_t {
+    Off = 0,
+    TextAndImages = 1, ///< Sent as soon as it is copied (ClipboardChunk).
+    Everything = 2,    ///< Formats and files, fetched when pasted (bulk_messages.hpp).
+};
+
 enum class ClipboardKind : std::uint8_t {
     Text = 1,  ///< UTF-8.
     Image = 2, ///< 32-bit BGRA pixels, top row first.
@@ -73,7 +80,7 @@ struct StreamRequest {
     bool full_colour = false; ///< Send every chroma sample (see protocol/full_colour.hpp).
     /// The encoder's speed against quality, k_min_encoder_effort to k_max_encoder_effort.
     std::uint8_t encoder_effort = k_default_encoder_effort;
-    bool clipboard = false; ///< Share the clipboard in both directions.
+    ClipboardMode clipboard = ClipboardMode::Off;
 
     bool operator==(const StreamRequest&) const = default;
 };

@@ -22,8 +22,8 @@ using SessionResult = Result<std::unique_ptr<session::ClientSession>>;
 
 /// The extras the user ticked.
 struct SessionExtras {
-    bool audio = true;     ///< The PC's sound.
-    bool clipboard = true; ///< A clipboard shared with the PC.
+    bool audio = true; ///< The PC's sound.
+    protocol::ClipboardMode clipboard = protocol::ClipboardMode::TextAndImages;
 };
 
 /// What the client asks for: the picture the user chose, in a codec its GPU decodes, and the

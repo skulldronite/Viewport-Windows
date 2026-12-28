@@ -140,7 +140,7 @@ void write_stream_request(ByteWriter& writer, const StreamRequest& message) {
     writer.write(message.display_scale_percent);
     writer.write_bool(message.full_colour);
     writer.write(message.encoder_effort);
-    writer.write_bool(message.clipboard);
+    writer.write(std::to_underlying(message.clipboard));
 }
 
 void write_stream_started(ByteWriter& writer, const StreamStarted& message) {
@@ -166,9 +166,10 @@ std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
     const auto scale = reader.read<std::uint16_t>();
     const auto full_colour = reader.read_bool();
     const auto effort = reader.read<std::uint8_t>();
-    const auto clipboard = reader.read_bool();
+    const auto clipboard = reader.read<std::uint8_t>();
     if (!preference || !decoders || !width || !height || !frame_rate || !bitrate || !audio || !scale
-        || !full_colour || !effort || !clipboard) {
+        || !full_colour || !effort || !clipboard
+        || *clipboard > std::to_underlying(ClipboardMode::Everything)) {
         return std::nullopt;
     }
     const bool only_known_bits = (*decoders | k_known_decoder_bits) == k_known_decoder_bits;
@@ -188,7 +189,7 @@ std::optional<StreamRequest> read_stream_request(ByteReader& reader) {
         .display_scale_percent = *scale,
         .full_colour = *full_colour,
         .encoder_effort = *effort,
-        .clipboard = *clipboard,
+        .clipboard = static_cast<ClipboardMode>(*clipboard),
     };
     const bool valid =
         valid_dimension(request.width) && valid_dimension(request.height)

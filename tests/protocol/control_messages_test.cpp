@@ -38,7 +38,7 @@ namespace {
         .display_scale_percent = 125,
         .full_colour = true,
         .encoder_effort = 6,
-        .clipboard = true,
+        .clipboard = ClipboardMode::Everything,
     };
 }
 
@@ -123,7 +123,7 @@ TEST(ControlMessagesTest, StreamRequestWireLayoutIsStable) {
         0x00, // zoom 125 %
         0x01, // full colour
         0x06, // encoder effort
-        0x01, // shared clipboard
+        0x02, // shared clipboard: everything
     });
     EXPECT_EQ(encoded, expected);
 }

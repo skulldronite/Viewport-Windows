@@ -101,6 +101,9 @@ template <std::size_t N>
         case std::to_underlying(CredentialKind::Resume):
             kind = CredentialKind::Resume;
             break;
+        case std::to_underlying(CredentialKind::Bulk):
+            kind = CredentialKind::Bulk;
+            break;
         default:
             return std::nullopt;
     }

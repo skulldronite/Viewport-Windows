@@ -22,6 +22,8 @@
 #include "net/endpoint.hpp"
 #include "net/tcp.hpp"
 #include "net/winsock.hpp"
+#include "protocol/bulk_messages.hpp"
+#include "protocol/constants.hpp"
 #include "protocol/control_messages.hpp"
 #include "session/client_session.hpp"
 #include "session/handshake_io.hpp"
@@ -116,6 +118,11 @@ protected:
                 [this](const protocol::ClipboardChunk& chunk) {
                     m_host_events.record("clipboard:" + std::to_string(chunk.transfer));
                 },
+            .bulk_connected =
+                [this](std::unique_ptr<ControlChannel> channel) {
+                    m_bulk = std::move(channel);
+                    m_host_events.record("bulk");
+                },
         };
         m_server = HostServer::start(options, std::move(events)).value();
     }
@@ -167,6 +174,7 @@ protected:
     std::optional<net::WinsockSession> m_winsock;
     Recorder m_host_events;
     Recorder m_client_events;
+    std::unique_ptr<ControlChannel> m_bulk; ///< The host's end, once it is connected.
     std::unique_ptr<HostServer> m_server;
 };
 
@@ -197,6 +205,44 @@ TEST_F(SessionFlowTest, ClipboardPiecesTravelBothWays) {
     EXPECT_TRUE(m_client_events.wait_for("clipboard:8"));
 }
 
+TEST_F(SessionFlowTest, TheSessionCanOpenASecondConnectionForBulkData) {
+    start_server();
+    const auto client = connect(m_server->pin());
+    ASSERT_TRUE(client.has_value()) << client.error().describe();
+    ASSERT_TRUE(m_host_events.wait_for("connected"));
+
+    auto bulk = (*client)->open_bulk();
+
+    ASSERT_TRUE(bulk.has_value()) << bulk.error().describe();
+    ASSERT_TRUE(m_host_events.wait_for("bulk"));
+    // Far more than a control message may be: a piece of a file and its header.
+    const std::vector<std::byte> sent(protocol::k_max_bulk_read + 64U, std::byte{4});
+    ASSERT_TRUE((*bulk)->send_bytes(sent).has_value());
+    const auto received = m_bulk->receive_bytes(5s, protocol::k_max_bulk_message_size);
+    ASSERT_TRUE(received.has_value() && received->has_value());
+    EXPECT_EQ(**received, sent);
+    EXPECT_EQ(m_host_events.count("connected"), 1U); // the session itself was not replaced
+}
+
+TEST_F(SessionFlowTest, ABulkConnectionNeedsTheRunningSessionsKey) {
+    start_server();
+    const crypto::Key made_up;
+    EXPECT_FALSE(
+        connect_to_host(host(), crypto::Credential::from_bulk_key(made_up), 2s).has_value()
+    ); // there is no session at all
+    const auto client = connect(m_server->pin());
+    ASSERT_TRUE(client.has_value()) << client.error().describe();
+    ASSERT_TRUE(m_host_events.wait_for("connected"));
+    EXPECT_FALSE(
+        connect_to_host(host(), crypto::Credential::from_bulk_key(made_up), 2s).has_value()
+    ); // not this session's key
+
+    m_server->disconnect_client();
+    ASSERT_TRUE(m_host_events.wait_for("disconnected:"));
+
+    EXPECT_FALSE((*client)->open_bulk().has_value());
+    EXPECT_EQ(m_host_events.count("bulk"), 0U);
+}
 TEST_F(SessionFlowTest, PinChangesAfterASuccessfulConnection) {
     start_server();
     const std::string before{m_server->pin().digits()};

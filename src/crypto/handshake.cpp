@@ -40,6 +40,7 @@ constexpr std::string_view k_label_h2c_datagram = "host-to-client datagram";
 constexpr std::string_view k_label_client_confirmation = "client confirmation key";
 constexpr std::string_view k_label_host_confirmation = "host confirmation key";
 constexpr std::string_view k_label_resume = "resume key";
+constexpr std::string_view k_label_bulk = "bulk connection key";
 constexpr std::string_view k_client_confirmation_message = "Viewport client confirmation";
 constexpr std::string_view k_host_confirmation_message = "Viewport host confirmation";
 
@@ -92,6 +93,7 @@ session_id(const HandshakeNonce& client_nonce, const HandshakeNonce& host_nonce)
                           && expand(keys.session.client_to_host_datagram, k_label_c2h_datagram, prk)
                           && expand(keys.session.host_to_client_datagram, k_label_h2c_datagram, prk)
                           && expand(keys.session.resume, k_label_resume, prk)
+                          && expand(keys.session.bulk, k_label_bulk, prk)
                           && expand(keys.client_confirmation, k_label_client_confirmation, prk)
                           && expand(keys.host_confirmation, k_label_host_confirmation, prk);
     if (!expanded) {

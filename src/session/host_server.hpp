@@ -78,6 +78,8 @@ struct HostServerEvents {
     std::function<void()> secure_attention;
     /// A piece of what was copied on the client's computer.
     std::function<void(const protocol::ClipboardChunk&)> clipboard_received;
+    /// The client opened the running session's bulk connection.
+    std::function<void(std::unique_ptr<ControlChannel>)> bulk_connected;
 };
 
 class HostServer {
@@ -157,6 +159,7 @@ private:
     int m_lockouts = 0;
     Clock::time_point m_locked_until;
     ResumeSlot m_resume;
+    std::optional<crypto::Key> m_bulk_key;       ///< Of the running session.
     std::optional<EstablishedSession> m_handoff; ///< From the acceptor, for the session thread.
     bool m_session_running = false;
     std::condition_variable_any m_handoff_ready;

@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 #include "common/error.hpp"
 #include "common/log.hpp"
@@ -53,6 +54,21 @@ constexpr std::uintmax_t k_max_file_size = std::uintmax_t{64} * 1024;
     }
     if (value == "0") {
         return false;
+    }
+    return std::nullopt;
+}
+
+/// 0 and 1 are also what the earlier on/off setting wrote: off, and text and images.
+[[nodiscard]] std::optional<protocol::ClipboardMode>
+parse_clipboard(std::string_view value) noexcept {
+    if (value == "0") {
+        return protocol::ClipboardMode::Off;
+    }
+    if (value == "1") {
+        return protocol::ClipboardMode::TextAndImages;
+    }
+    if (value == "2") {
+        return protocol::ClipboardMode::Everything;
     }
     return std::nullopt;
 }
@@ -101,7 +117,7 @@ ClientSettings parse_settings(std::string_view text) {
         } else if (name == k_pc) {
             parse_pc(value, settings.pcs);
         } else if (name == k_clipboard) {
-            settings.clipboard = parse_flag(value).value_or(settings.clipboard);
+            settings.clipboard = parse_clipboard(value).value_or(settings.clipboard);
         } else if (name == k_never_enlarge) {
             settings.never_enlarge = parse_flag(value).value_or(settings.never_enlarge);
         } else if (name == k_picture_size) {
@@ -131,7 +147,7 @@ std::string format_settings(const ClientSettings& settings) {
         k_audio,
         settings.audio ? 1 : 0,
         k_clipboard,
-        settings.clipboard ? 1 : 0,
+        std::to_underlying(settings.clipboard),
         k_never_enlarge,
         settings.never_enlarge ? 1 : 0,
         k_picture_size,

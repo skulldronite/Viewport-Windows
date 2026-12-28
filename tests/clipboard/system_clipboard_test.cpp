@@ -24,6 +24,7 @@
 #include "clipboard/clipboard_item.hpp"
 #include "clipboard/clipboard_sync.hpp"
 #include "clipboard/clipboard_transfer.hpp"
+#include "private_station.hpp"
 #include "protocol/control_messages.hpp"
 
 namespace viewport::clipboard {
@@ -39,22 +40,8 @@ using namespace std::chrono_literals;
 /// Stands in for another program: owns a window it copies from.
 class SystemClipboardTest : public ::testing::Test {
 protected:
-    /// Moves the whole test program to a window station of its own.
-    static void SetUpTestSuite() {
-        static bool moved = false;
-        if (moved) {
-            return;
-        }
-        auto* station = CreateWindowStationW(nullptr, 0, WINSTA_ALL_ACCESS, nullptr);
-        ASSERT_NE(station, nullptr) << GetLastError();
-        ASSERT_NE(SetProcessWindowStation(station), FALSE) << GetLastError();
-        auto* desktop = CreateDesktopW(L"Default", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
-        ASSERT_NE(desktop, nullptr) << GetLastError();
-        ASSERT_NE(SetThreadDesktop(desktop), FALSE) << GetLastError();
-        moved = true; // both stay open until the process ends
-    }
-
     void SetUp() override {
+        ASSERT_TRUE(use_private_clipboard()) << GetLastError();
         m_window.reset(CreateWindowExW(
             0, L"STATIC", nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr
         ));

@@ -54,7 +54,7 @@ TEST(HandshakeMessagesTest, HelloStartsWithTypeAndMagic) {
 
 TEST(HandshakeMessagesTest, RejectsUnknownCredentialKinds) {
     constexpr std::size_t k_credential_offset = 7;
-    for (const auto kind : {std::byte{0x00}, std::byte{0x03}, std::byte{0xFF}}) {
+    for (const auto kind : {std::byte{0x00}, std::byte{0x04}, std::byte{0xFF}}) {
         auto encoded = encode_handshake_message(ClientHello{.version = 1, .nonce = nonce_of(0)});
         encoded.at(k_credential_offset) = kind;
         EXPECT_FALSE(decode_handshake_message(encoded).has_value());

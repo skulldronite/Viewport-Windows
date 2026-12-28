@@ -91,6 +91,16 @@ Status ClientSession::send(const protocol::ControlMessage& message) const {
     return m_session.control->send(message);
 }
 
+Result<std::unique_ptr<ControlChannel>> ClientSession::open_bulk() const {
+    auto established = connect_to_host(
+        m_host, crypto::Credential::from_bulk_key(m_session.bulk_key), k_default_connect_timeout
+    );
+    if (!established) {
+        return std::unexpected{std::move(established.error())};
+    }
+    return std::move(established->control);
+}
+
 std::chrono::microseconds ClientSession::round_trip_time() const noexcept {
     return std::chrono::microseconds{m_round_trip_us.load(std::memory_order_relaxed)};
 }

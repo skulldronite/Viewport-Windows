@@ -56,7 +56,11 @@ void HostServer::handle_connection(net::TcpConnection connection) {
         }
         return;
     }
-    hand_over(std::move(*established));
+    if (established->credential != crypto::CredentialKind::Bulk) {
+        hand_over(std::move(*established));
+    } else if (m_events.bulk_connected) {
+        m_events.bulk_connected(std::move(established->control));
+    }
 }
 
 CredentialChoice HostServer::choose_credential(crypto::CredentialKind kind) {
@@ -65,6 +69,13 @@ CredentialChoice HostServer::choose_credential(crypto::CredentialKind kind) {
     if (kind == crypto::CredentialKind::Resume) {
         if (auto credential = m_resume.resume_credential(Clock::now())) {
             return std::move(*credential);
+        }
+        return std::unexpected{crypto::RejectReason::ResumeUnavailable};
+    }
+    // Its key, too, cannot be guessed, and only a running session has one.
+    if (kind == crypto::CredentialKind::Bulk) {
+        if (m_session_running && m_bulk_key) {
+            return crypto::Credential::from_bulk_key(*m_bulk_key);
         }
         return std::unexpected{crypto::RejectReason::ResumeUnavailable};
     }

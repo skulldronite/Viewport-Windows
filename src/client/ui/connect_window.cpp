@@ -127,6 +127,11 @@ std::optional<LRESULT> ConnectWindow::on_message(UINT message, WPARAM wparam, LP
                 save_settings(m_settings);
                 return 0;
             }
+            if (m_boxes.on_clipboard_chosen(LOWORD(wparam), HIWORD(wparam), m_settings)) {
+                save_settings(m_settings);
+                apply_settings();
+                return 0;
+            }
             if (HIWORD(wparam) != BN_CLICKED) {
                 return std::nullopt;
             }

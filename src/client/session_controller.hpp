@@ -25,6 +25,7 @@
 #include "client/stream_player.hpp"
 #include "client/stream_quality.hpp"
 #include "client/video/video_device.hpp"
+#include "clipboard/clipboard_share.hpp"
 #include "clipboard/clipboard_sync.hpp"
 #include "common/error.hpp"
 #include "common/keep_awake.hpp"
@@ -79,7 +80,7 @@ public:
     void set_audio(bool enabled) noexcept { m_extras.audio = enabled; }
 
     /// Whether to share the clipboard with the PC (from the next connection on).
-    void set_clipboard(bool enabled) noexcept { m_extras.clipboard = enabled; }
+    void set_clipboard(protocol::ClipboardMode mode) noexcept { m_extras.clipboard = mode; }
 
     /// The picture size and bitrate to ask for (from the next connection on).
     void set_quality(const StreamQuality& quality) noexcept { m_quality = quality; }
@@ -109,6 +110,10 @@ private:
     void set_stage(Stage next);
     /// The callbacks a session of generation reports through.
     [[nodiscard]] session::ClientSessionEvents session_events(std::uint64_t generation);
+    /// Stops whichever way the clipboard is shared.
+    void stop_clipboard() noexcept;
+    /// The "Everything" clipboard, once the PC has answered the stream request.
+    void share_everything();
     /// Shares the clipboard through the current session, if the user wants that.
     void share_clipboard();
     void update_keep_awake();
@@ -128,6 +133,7 @@ private:
     SessionMailbox m_mailbox; ///< Before the sessions, which report into it.
     /// Also before them, and stopped before m_session goes: it sends through that.
     clipboard::ClipboardSync m_clipboard;
+    clipboard::ClipboardShare m_share;
     VideoDevice m_device;
     std::unique_ptr<session::ClientSession> m_session;
     std::unique_ptr<StreamPlayer> m_player; ///< After m_session: it must be destroyed first.

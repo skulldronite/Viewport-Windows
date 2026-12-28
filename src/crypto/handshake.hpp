@@ -36,6 +36,7 @@ struct SessionKeys {
     Key client_to_host_datagram;
     Key host_to_client_datagram;
     Key resume; ///< The credential for reconnecting after this session's connection drops.
+    Key bulk;   ///< The credential for this session's bulk connection.
 };
 
 /// Client side (CPace initiator).

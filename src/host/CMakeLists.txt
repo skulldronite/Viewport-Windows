@@ -264,7 +264,16 @@ add_executable(ViewportHost WIN32)
 
 target_sources(
     ViewportHost
-    PRIVATE app.cpp app.hpp desktop.cpp desktop.hpp main.cpp ui/host_window.cpp ui/host_window.hpp
+    PRIVATE
+        app.cpp
+        app.hpp
+        desktop.cpp
+        desktop.hpp
+        main.cpp
+        shared_clipboard.cpp
+        shared_clipboard.hpp
+        ui/host_window.cpp
+        ui/host_window.hpp
 )
 
 target_link_libraries(

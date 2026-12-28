@@ -47,7 +47,7 @@ SessionController::SessionController(View view, std::function<void()> wake)
 SessionController::~SessionController() {
     // The stream and the session first, while everything they report into is alive.
     m_player.reset();
-    m_clipboard.stop();
+    stop_clipboard();
     m_session.reset();
     m_awake.reset();
     // The workers are joined as the last members go (before m_outcome and the mailbox, which
@@ -185,6 +185,7 @@ void SessionController::on_mail(SessionMailbox::Mail mail) {
         return;
     }
     if (mail.stream_started && m_stage == Stage::Connected) {
+        share_everything();
         if (m_player) {
             attach_stream(*mail.stream_started);
         } else {
@@ -260,7 +261,7 @@ void SessionController::begin_reconnect() {
     crypto::Key key = m_session->take_resume_key();
     const net::Endpoint host = m_session->host();
     m_player->detach();
-    m_clipboard.stop();
+    stop_clipboard();
     m_session.reset(); // its thread has ended: no goodbye is sent
 
     const std::uint64_t generation = next_generation();
@@ -286,7 +287,7 @@ void SessionController::end_session(const std::string& status) {
     retire_worker();
     (void)next_generation(); // whatever the old session still says is ignored
     m_player.reset();
-    m_clipboard.stop();
+    stop_clipboard();
     m_session.reset(); // says goodbye if it is still connected
     m_device = {};
     m_cursor.reset();
@@ -315,13 +316,29 @@ session::ClientSessionEvents SessionController::session_events(std::uint64_t gen
 }
 
 void SessionController::share_clipboard() {
-    if (!m_extras.clipboard) {
+    if (m_extras.clipboard != protocol::ClipboardMode::TextAndImages) {
         return;
     }
     // Stopped before the session is destroyed, so the pointer stays valid.
     m_clipboard.start([session = m_session.get()](const protocol::ClipboardChunk& chunk) {
         return session->send(chunk).has_value();
     });
+}
+
+void SessionController::share_everything() {
+    if (m_extras.clipboard != protocol::ClipboardMode::Everything || !m_session) {
+        return;
+    }
+    // Stopped before the session is destroyed, so the pointer stays valid.
+    m_share.start({
+        .connect = [session = m_session.get()] { return session->open_bulk(); },
+        .allowed = {},
+    });
+}
+
+void SessionController::stop_clipboard() noexcept {
+    m_clipboard.stop();
+    m_share.stop();
 }
 
 void SessionController::update_keep_awake() {

@@ -26,6 +26,7 @@ struct EstablishedSession {
     crypto::Key send_datagram_key;    ///< Seals datagrams this side sends.
     crypto::Key receive_datagram_key; ///< Opens datagrams this side receives.
     crypto::Key resume_key;           ///< Opens the next session if this one's connection drops.
+    crypto::Key bulk_key;             ///< Opens this session's bulk connection.
     crypto::CredentialKind credential = crypto::CredentialKind::Pin; ///< How it was opened.
 };
 

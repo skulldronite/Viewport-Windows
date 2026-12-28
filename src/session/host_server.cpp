@@ -139,6 +139,7 @@ std::optional<EstablishedSession> HostServer::wait_for_session(const std::stop_t
         m_handoff.reset();
         m_session_running = true;
         m_resume.activate(std::move(session.resume_key), session.control->peer());
+        m_bulk_key = std::move(session.bulk_key);
         return session;
     }
 
@@ -283,6 +284,7 @@ void HostServer::finish_session(const net::Endpoint& peer, const SessionEnd& end
     {
         const std::scoped_lock lock{m_mutex};
         m_session_running = false;
+        m_bulk_key.reset();
         if (end.ending == Ending::Lost) {
             m_resume.suspend(Clock::now());
         } else if (end.ending == Ending::Deliberate) {

@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <utility>
 
 #include "client/settings.hpp"
 #include "ui/controls.hpp"
@@ -22,11 +23,6 @@ constexpr std::array k_boxes{
     Box{
         .text = "Play the PC's sound on this laptop",
         .value = [](ClientSettings& s) noexcept -> bool& { return s.audio; },
-        .only_when_idle = true,
-    },
-    Box{
-        .text = "Share the clipboard",
-        .value = [](ClientSettings& s) noexcept -> bool& { return s.clipboard; },
         .only_when_idle = true,
     },
     Box{
@@ -55,6 +51,11 @@ static_assert(k_boxes.size() == OptionBoxes::k_count);
 // Sizes in device-independent pixels.
 constexpr int k_row_height = 24;
 constexpr int k_row_step = 28;
+constexpr int k_label_width = 130;
+/// The combo box's height with its list open.
+constexpr int k_drop_height = 110;
+/// The clipboard list is the second row, after the sound.
+constexpr int k_clipboard_row = 1;
 
 } // namespace
 
@@ -73,12 +74,23 @@ void OptionBoxes::create(HWND parent, int first_id, const ClientSettings& settin
         SendMessageW(control, BM_SETCHECK, box.value(values) ? BST_CHECKED : BST_UNCHECKED, 0);
         m_boxes.at(index) = control;
     }
+    m_clipboard_label = ui::create_control(parent, L"STATIC", "Share the clipboard", SS_LEFT, 0);
+    m_clipboard = ui::create_control(
+        parent, L"COMBOBOX", "", CBS_DROPDOWNLIST | WS_TABSTOP, first_id + static_cast<int>(k_count)
+    );
+    // In the order of protocol::ClipboardMode.
+    for (const wchar_t* mode : {L"Off", L"Text and images", L"Everything"}) {
+        ui::add_list_item(m_clipboard, mode);
+    }
+    SendMessageW(m_clipboard, CB_SETCURSEL, std::to_underlying(settings.clipboard), 0);
 }
 
 void OptionBoxes::set_font(HFONT font) const noexcept {
     for (HWND control : m_boxes) {
         ui::set_font(control, font);
     }
+    ui::set_font(m_clipboard_label, font);
+    ui::set_font(m_clipboard, font);
 }
 
 void OptionBoxes::layout(int left, int width, int top, UINT dpi) const noexcept {
@@ -87,9 +99,19 @@ void OptionBoxes::layout(int left, int width, int top, UINT dpi) const noexcept 
     };
     int row = 0;
     for (HWND control : m_boxes) {
+        row += row == k_clipboard_row ? 1 : 0;
         ui::move(control, left, top + scale(row * k_row_step), width, scale(k_row_height));
         ++row;
     }
+    const int line = top + scale(k_clipboard_row * k_row_step);
+    ui::move(m_clipboard_label, left, line + scale(3), scale(k_label_width), scale(k_row_height));
+    ui::move(
+        m_clipboard,
+        left + scale(k_label_width),
+        line,
+        width - scale(k_label_width),
+        scale(k_drop_height)
+    );
 }
 
 void OptionBoxes::enable(bool idle) const noexcept {
@@ -98,6 +120,22 @@ void OptionBoxes::enable(bool idle) const noexcept {
         EnableWindow(control, idle || !box->only_when_idle ? TRUE : FALSE);
         ++box;
     }
+    EnableWindow(m_clipboard, idle ? TRUE : FALSE);
+}
+
+bool OptionBoxes::on_clipboard_chosen(int id, int code, ClientSettings& settings) const noexcept {
+    if (id != m_first_id + static_cast<int>(k_count) || code != CBN_SELCHANGE) {
+        return false;
+    }
+    const LRESULT chosen = SendMessageW(m_clipboard, CB_GETCURSEL, 0, 0);
+    if (std::cmp_equal(chosen, std::to_underlying(protocol::ClipboardMode::Off))) {
+        settings.clipboard = protocol::ClipboardMode::Off;
+    } else if (std::cmp_equal(chosen, std::to_underlying(protocol::ClipboardMode::Everything))) {
+        settings.clipboard = protocol::ClipboardMode::Everything;
+    } else {
+        settings.clipboard = protocol::ClipboardMode::TextAndImages;
+    }
+    return true;
 }
 
 bool OptionBoxes::on_clicked(int id, ClientSettings& settings) const noexcept {

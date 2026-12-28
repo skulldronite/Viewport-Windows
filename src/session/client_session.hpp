@@ -19,6 +19,7 @@
 #include "crypto/secure_channel.hpp"
 #include "net/endpoint.hpp"
 #include "protocol/control_messages.hpp"
+#include "session/control_channel.hpp"
 #include "session/handshake_io.hpp"
 
 namespace viewport::session {
@@ -71,6 +72,9 @@ public:
 
     /// Sends a control message (e.g. SecureAttention). Safe from any thread.
     [[nodiscard]] Status send(const protocol::ControlMessage& message) const;
+
+    /// Opens this session's bulk connection. Blocks like connect(); safe from any thread.
+    [[nodiscard]] Result<std::unique_ptr<ControlChannel>> open_bulk() const;
 
     /// The latest measured round-trip time; zero until the first pong arrives.
     [[nodiscard]] std::chrono::microseconds round_trip_time() const noexcept;

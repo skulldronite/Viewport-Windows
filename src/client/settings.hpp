@@ -20,7 +20,7 @@ struct ClientSettings {
     /// Play the PC's sound on this laptop.
     bool audio = true;
     /// Share the clipboard with the PC while connected.
-    bool clipboard = true;
+    protocol::ClipboardMode clipboard = protocol::ClipboardMode::TextAndImages;
     /// Show a PC screen smaller than the window pixel for pixel instead of stretched.
     bool never_enlarge = false;
     /// Picture size and bitrate to ask the PC for.

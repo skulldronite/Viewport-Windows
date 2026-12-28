@@ -103,8 +103,8 @@ using Nonce = std::array<std::byte, k_nonce_size>;
 } // namespace
 
 Result<std::vector<std::byte>> StreamSealer::seal(std::span<const std::byte> plaintext) {
-    if (plaintext.size() > protocol::k_max_control_message_size) {
-        return make_unexpected(ErrorKind::InvalidArgument, "control message is too large");
+    if (plaintext.size() > protocol::k_max_stream_message_size) {
+        return make_unexpected(ErrorKind::InvalidArgument, "message is too large");
     }
     if (m_counter == k_last_counter) {
         return make_unexpected(ErrorKind::Closed, "control channel message limit reached");
@@ -120,7 +120,7 @@ Result<std::vector<std::byte>> StreamOpener::open(std::span<const std::byte> cip
         return make_unexpected(ErrorKind::Authentication, "control message failed authentication");
     };
     if (m_failed || m_counter == k_last_counter
-        || ciphertext.size() > protocol::k_max_control_message_size + k_tag_size) {
+        || ciphertext.size() > protocol::k_max_stream_message_size + k_tag_size) {
         return fail();
     }
     auto plaintext = decrypt(m_key, m_counter, {}, ciphertext);

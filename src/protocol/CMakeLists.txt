@@ -5,6 +5,10 @@ target_sources(
     viewport_protocol
     PRIVATE
         audio_packet.cpp
+        bulk_messages.cpp
+        bulk_messages.hpp
+        offered_path.cpp
+        offered_path.hpp
         clipboard_chunk.cpp
         clipboard_chunk.hpp
         audio_packet.hpp
