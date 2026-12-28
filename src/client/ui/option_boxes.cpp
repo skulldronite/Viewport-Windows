@@ -8,6 +8,7 @@
 
 #include "client/settings.hpp"
 #include "ui/controls.hpp"
+#include "ui/theme.hpp"
 
 namespace viewport::client {
 
@@ -69,7 +70,8 @@ constexpr int k_note_top = k_at_once_top + 24;
 constexpr int k_after_clipboard = k_note_top + 22;
 constexpr int k_note_height = 18;
 /// The note lines up with its box's text.
-constexpr int k_note_indent = 18;
+/// Where a checkbox's text begins, so the note lines up with it.
+constexpr int k_note_indent = 20;
 } // namespace
 
 void OptionBoxes::create(HWND parent, int first_id, const ClientSettings& settings) {
@@ -109,6 +111,7 @@ void OptionBoxes::create(HWND parent, int first_id, const ClientSettings& settin
     m_at_once_note = ui::create_control(
         parent, L"STATIC", "Large files use your network as soon as you copy them.", SS_LEFT, 0
     );
+    ui::theme::set_muted(m_at_once_note); // never disabled: dark mode would emboss it
 }
 
 void OptionBoxes::set_font(HFONT font) const noexcept {
@@ -170,7 +173,6 @@ void OptionBoxes::enable(bool idle, protocol::ClipboardMode clipboard) const noe
     EnableWindow(m_clipboard, idle ? TRUE : FALSE);
     const bool files = idle && clipboard == protocol::ClipboardMode::Everything;
     EnableWindow(m_at_once, files ? TRUE : FALSE);
-    EnableWindow(m_at_once_note, files ? TRUE : FALSE);
 }
 
 bool OptionBoxes::on_clipboard_chosen(int id, int code, ClientSettings& settings) const noexcept {
