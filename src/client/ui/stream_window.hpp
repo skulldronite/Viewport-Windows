@@ -19,10 +19,11 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
-#include "client/ui/attention_button.hpp"
 #include "client/ui/input_capture.hpp"
 #include "client/ui/keyboard_hook.hpp"
+#include "client/ui/overlay_button.hpp"
 #include "client/ui/status_banner.hpp"
 #include "common/error.hpp"
 #include "protocol/control_messages.hpp"
@@ -42,6 +43,8 @@ public:
         std::function<void(std::span<const protocol::InputEvent>)> input;
         /// The Ctrl+Alt+Del button was clicked.
         std::function<void()> secure_attention;
+        /// The Lock button was clicked.
+        std::function<void()> lock;
     };
 
     /// Creates the window hidden, sized so its client area fits the stream on the work area.
@@ -102,14 +105,17 @@ private:
     void refresh_cursor() const noexcept;
     /// Turns m_cursor_shape into m_cursor at this window's scaling.
     void apply_cursor_shape();
-    /// Keeps the banner and the button in place over the picture.
+    /// Adds one of the buttons over the picture; a click lets go of everything held here first,
+    /// so that nothing of it reaches the sign-in screen, and then runs `event`.
+    void add_button(OverlayButton::Look look, std::function<void()> Events::* event);
+    /// Keeps the banner and the buttons in place over the picture.
     void move_overlays();
 
     Events m_events;
     InputCapture m_input;
-    std::unique_ptr<StatusBanner> m_banner;       ///< May be empty if it could not be created.
-    std::unique_ptr<AttentionButton> m_attention; ///< Likewise.
-    std::unique_ptr<KeyboardHook> m_hook;         ///< Installed only while full screen.
+    std::unique_ptr<StatusBanner> m_banner; ///< May be empty if it could not be created.
+    std::vector<std::unique_ptr<OverlayButton>> m_buttons; ///< Likewise.
+    std::unique_ptr<KeyboardHook> m_hook;                  ///< Installed only while full screen.
     bool m_full_screen = false;
     wil::unique_hcursor m_cursor; ///< The host's pointer shape; empty until it arrives.
     std::optional<protocol::CursorShape> m_cursor_shape; ///< As sent, redrawn on DPI changes.

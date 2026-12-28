@@ -83,6 +83,8 @@ void write_payload(ByteWriter& writer, const Disconnect& message) {
 
 void write_payload(ByteWriter& /*writer*/, const SecureAttention& /*message*/) {}
 
+void write_payload(ByteWriter& /*writer*/, const LockWorkstation& /*message*/) {}
+
 void write_payload(ByteWriter& writer, const CursorShape& message) {
     writer.write(message.width);
     writer.write(message.height);
@@ -161,6 +163,12 @@ void write_payload(ByteWriter& writer, const ClipboardChunk& message) {
     ByteReader& /*reader*/, Tag<SecureAttention> /*tag*/
 ) {
     return SecureAttention{};
+}
+
+[[nodiscard]] std::optional<LockWorkstation> read_payload(
+    ByteReader& /*reader*/, Tag<LockWorkstation> /*tag*/
+) {
+    return LockWorkstation{};
 }
 
 [[nodiscard]] std::optional<CursorShape>
@@ -292,6 +300,9 @@ Result<ControlMessage> decode_control_message(std::span<const std::byte> bytes) 
             break;
         case std::to_underlying(MessageType::ClipboardChunk):
             message = decode_as<ClipboardChunk>(reader);
+            break;
+        case std::to_underlying(MessageType::LockWorkstation):
+            message = decode_as<LockWorkstation>(reader);
             break;
         default:
             return protocol_error(std::format("unknown control message type 0x{:04X}", *type));

@@ -160,6 +160,13 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
     return to_utf8(std::wstring_view{name.data(), length}).value_or("");
 }
 
+void lock_pc(HostWindow& view) {
+    if (LockWorkStation() == FALSE) {
+        const Error error = last_win32_error("LockWorkStation");
+        view.show_event("The PC could not be locked: " + error.message());
+    }
+}
+
 } // namespace
 
 int run_broker(int show_command, bool helper_requested) {
@@ -331,6 +338,7 @@ int run_broker(int show_command, bool helper_requested) {
             },
         .clipboard_received =
             [&clipboard](const protocol::ClipboardChunk& chunk) { clipboard.receive(chunk); },
+        .lock_requested = [&view] { lock_pc(view); },
         .bulk_connected = [&clipboard](
                               std::unique_ptr<session::ControlChannel> channel
                           ) { clipboard.connected(std::move(channel)); },

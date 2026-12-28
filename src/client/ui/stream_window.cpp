@@ -9,10 +9,10 @@
 #include <string_view>
 #include <utility>
 
-#include "client/ui/attention_button.hpp"
 #include "client/ui/cursor_image.hpp"
 #include "client/ui/cursor_scale.hpp"
 #include "client/ui/keyboard_hook.hpp"
+#include "client/ui/overlay_button.hpp"
 #include "client/ui/status_banner.hpp"
 #include "common/error.hpp"
 #include "common/log.hpp"
@@ -23,6 +23,11 @@
 namespace viewport::client {
 
 namespace {
+
+/// The buttons over the picture, in DIPs.
+constexpr int k_attention_width = 96;
+constexpr int k_lock_width = 48;
+constexpr int k_button_gap = 4;
 
 constexpr DWORD k_style = WS_OVERLAPPEDWINDOW;
 /// Posted to toggle full screen: never toggled from inside the keyboard hook's callback.
@@ -69,18 +74,23 @@ StreamWindow::create(std::string_view title, int stream_width, int stream_height
     } else {
         log::warning("no status banner: {}", banner.error().describe());
     }
-    StreamWindow* const self = window.get();
-    auto button = AttentionButton::create(window->handle(), [self] {
-        self->m_input.release_all(); // nothing held here may reach the sign-in screen
-        if (self->m_events.secure_attention) {
-            self->m_events.secure_attention();
-        }
-    });
-    if (button) {
-        window->m_attention = std::move(*button);
-    } else {
-        log::warning("no Ctrl+Alt+Del button: {}", button.error().describe());
-    }
+    // Ctrl+Alt+Del stays in the middle, with Lock right of it.
+    window->add_button(
+        {
+            .label = L"Ctrl+Alt+Del",
+            .width_dips = k_attention_width,
+            .left_dips = -k_attention_width / 2,
+        },
+        &Events::secure_attention
+    );
+    window->add_button(
+        {
+            .label = L"Lock",
+            .width_dips = k_lock_width,
+            .left_dips = (k_attention_width / 2) + k_button_gap,
+        },
+        &Events::lock
+    );
     return window;
 }
 
@@ -223,8 +233,8 @@ void StreamWindow::toggle_full_screen() {
 void StreamWindow::show() {
     ShowWindow(handle(), SW_SHOW);
     SetForegroundWindow(handle());
-    if (m_attention) {
-        m_attention->show();
+    for (const auto& button : m_buttons) {
+        button->show();
     }
 }
 
@@ -263,12 +273,26 @@ void StreamWindow::fit_to_work_area(int stream_width, int stream_height) const {
     );
 }
 
+void StreamWindow::add_button(OverlayButton::Look look, std::function<void()> Events::* event) {
+    auto button = OverlayButton::create(handle(), std::move(look), [this, event] {
+        m_input.release_all();
+        if (m_events.*event) {
+            (m_events.*event)();
+        }
+    });
+    if (button) {
+        m_buttons.push_back(std::move(*button));
+    } else {
+        log::warning("a button over the picture is missing: {}", button.error().describe());
+    }
+}
+
 void StreamWindow::move_overlays() {
     if (m_banner) {
         m_banner->follow_owner();
     }
-    if (m_attention) {
-        m_attention->follow_owner();
+    for (const auto& button : m_buttons) {
+        button->follow_owner();
     }
 }
 

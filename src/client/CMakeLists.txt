@@ -126,8 +126,6 @@ target_sources(
         stream_player.hpp
         ui/address_picker.cpp
         ui/address_picker.hpp
-        ui/attention_button.cpp
-        ui/attention_button.hpp
         ui/connect_window.cpp
         ui/connect_window.hpp
         ui/cursor_image.cpp
@@ -138,6 +136,8 @@ target_sources(
         ui/keyboard_hook.hpp
         ui/option_boxes.cpp
         ui/option_boxes.hpp
+        ui/overlay_button.cpp
+        ui/overlay_button.hpp
         ui/quality_options.cpp
         ui/quality_options.hpp
         ui/status_banner.cpp

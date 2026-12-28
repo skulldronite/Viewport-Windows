@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 #include "client/audio/audio_player.hpp"
 #include "client/stats_reporter.hpp"
@@ -92,8 +93,8 @@ private:
     protocol::StreamStarted m_stream;
     bool m_enlarge = true; ///< Also given to each new pipeline.
 
-    /// Asks the host to send Ctrl+Alt+Del.
-    void send_secure_attention();
+    /// Sends what a button over the picture asks of the host; "what" names it in the log.
+    void send(const protocol::ControlMessage& request, std::string_view what);
 
     std::mutex m_session_mutex; ///< Guards m_session, read on the video thread.
     const session::ClientSession* m_session = nullptr;

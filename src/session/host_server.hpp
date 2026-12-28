@@ -78,6 +78,8 @@ struct HostServerEvents {
     std::function<void()> secure_attention;
     /// A piece of what was copied on the client's computer.
     std::function<void(const protocol::ClipboardChunk&)> clipboard_received;
+    /// The client pressed its Lock button.
+    std::function<void()> lock_requested;
     /// The client opened the running session's bulk connection.
     std::function<void(std::unique_ptr<ControlChannel>)> bulk_connected;
 };

@@ -87,6 +87,7 @@ TEST(ControlMessagesTest, EveryMessageRoundTrips) {
         Disconnect{.reason = DisconnectReason::HostShuttingDown},
         SecureAttention{},
         small_cursor(),
+        LockWorkstation{},
         CursorVisibility{.visible = false},
         ClientStats{.period_ms = 5000, .frames_presented = 300},
         ClipboardChunk{

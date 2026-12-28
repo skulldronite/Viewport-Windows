@@ -118,6 +118,7 @@ protected:
                 [this](const protocol::ClipboardChunk& chunk) {
                     m_host_events.record("clipboard:" + std::to_string(chunk.transfer));
                 },
+            .lock_requested = [this] { m_host_events.record("lock"); },
             .bulk_connected =
                 [this](std::unique_ptr<ControlChannel> channel) {
                     m_bulk = std::move(channel);
@@ -203,6 +204,15 @@ TEST_F(SessionFlowTest, ClipboardPiecesTravelBothWays) {
     chunk.transfer = 8;
     ASSERT_TRUE(m_server->send_to_client(chunk).has_value());
     EXPECT_TRUE(m_client_events.wait_for("clipboard:8"));
+}
+
+TEST_F(SessionFlowTest, TheLockRequestReachesTheHost) {
+    start_server();
+    const auto client = connect(m_server->pin());
+    ASSERT_TRUE(client.has_value()) << client.error().describe();
+    ASSERT_TRUE(m_host_events.wait_for("connected"));
+    ASSERT_TRUE((*client)->send(protocol::LockWorkstation{}).has_value());
+    EXPECT_TRUE(m_host_events.wait_for("lock"));
 }
 
 TEST_F(SessionFlowTest, TheSessionCanOpenASecondConnectionForBulkData) {

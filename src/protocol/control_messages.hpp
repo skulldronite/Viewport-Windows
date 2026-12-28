@@ -31,6 +31,7 @@ enum class MessageType : std::uint16_t {
     CursorVisibility = 0x0009,
     ClientStats = 0x000A,
     ClipboardChunk = 0x000B,
+    LockWorkstation = 0x000C,
 };
 
 /// How the client wants the two clipboards shared.
@@ -154,6 +155,13 @@ struct SecureAttention {
     bool operator==(const SecureAttention&) const = default;
 };
 
+/// Client -> host: lock the PC, as Win+L there would (the toolbar button).
+struct LockWorkstation {
+    static constexpr MessageType k_type = MessageType::LockWorkstation;
+
+    bool operator==(const LockWorkstation&) const = default;
+};
+
 /// Largest cursor sent, per side; the host shrinks bigger ones (large accessibility cursors).
 inline constexpr std::uint16_t k_max_cursor_dimension = 96;
 
@@ -257,7 +265,8 @@ using ControlMessage = std::variant<
     CursorShape,
     CursorVisibility,
     ClientStats,
-    ClipboardChunk>;
+    ClipboardChunk,
+    LockWorkstation>;
 
 /// Serialises a message. The message must be valid (as decode_control_message would accept).
 [[nodiscard]] std::vector<std::byte> encode_control_message(const ControlMessage& message);

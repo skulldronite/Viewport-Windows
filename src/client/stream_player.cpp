@@ -84,7 +84,11 @@ Result<std::unique_ptr<StreamPlayer>> StreamPlayer::start(
                         self->m_receiver->send_input(events);
                     }
                 },
-            .secure_attention = [target = player.get()] { target->send_secure_attention(); },
+            .secure_attention =
+                [target = player.get()] {
+                    target->send(protocol::SecureAttention{}, "Ctrl+Alt+Del");
+                },
+            .lock = [target = player.get()] { target->send(protocol::LockWorkstation{}, "Lock"); },
         }
     );
     log_decoder(device);
@@ -222,13 +226,13 @@ void StreamPlayer::hide_reconnecting() {
     m_window->hide_reconnecting();
 }
 
-void StreamPlayer::send_secure_attention() {
+void StreamPlayer::send(const protocol::ControlMessage& request, std::string_view what) {
     const std::scoped_lock lock{m_session_mutex};
     if (m_session == nullptr) {
         return; // reconnecting: there is nobody to ask
     }
-    if (auto sent = m_session->send(protocol::SecureAttention{}); !sent) {
-        log::warning("Ctrl+Alt+Del not sent: {}", sent.error().describe());
+    if (auto sent = m_session->send(request); !sent) {
+        log::warning("{} not sent: {}", what, sent.error().describe());
     }
 }
 

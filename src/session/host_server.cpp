@@ -264,6 +264,12 @@ HostServer::handle_message(ControlChannel& control, const protocol::ControlMessa
         }
         return std::nullopt;
     }
+    if (std::holds_alternative<protocol::LockWorkstation>(message)) {
+        if (m_events.lock_requested) {
+            m_events.lock_requested();
+        }
+        return std::nullopt;
+    }
     if (const auto* chunk = std::get_if<protocol::ClipboardChunk>(&message)) {
         if (m_events.clipboard_received) {
             m_events.clipboard_received(*chunk);

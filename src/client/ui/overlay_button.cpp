@@ -1,4 +1,4 @@
-#include "client/ui/attention_button.hpp"
+#include "client/ui/overlay_button.hpp"
 
 #include <windows.h>
 
@@ -7,7 +7,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <string_view>
+#include <string>
 #include <utility>
 
 #include "common/error.hpp"
@@ -18,28 +18,28 @@ namespace viewport::client {
 
 namespace {
 
-// Size in DIPs and text size in points.
-constexpr int k_width = 96;
+// Height in DIPs and text size in points.
 constexpr int k_height = 22;
 constexpr int k_text_points = 8;
 /// Faint enough to see the host's title bar through it.
 constexpr BYTE k_opacity = 170;
 constexpr COLORREF k_background = RGB(32, 32, 32);
 constexpr COLORREF k_text = RGB(255, 255, 255);
-constexpr std::wstring_view k_label = L"Ctrl+Alt+Del";
 
 } // namespace
 
-Result<std::unique_ptr<AttentionButton>>
-AttentionButton::create(HWND owner, std::function<void()> clicked) {
+Result<std::unique_ptr<OverlayButton>>
+OverlayButton::create(HWND owner, Look look, std::function<void()> clicked) {
     // Private constructor, so std::make_unique cannot be used.
-    std::unique_ptr<AttentionButton> button{new AttentionButton{owner, std::move(clicked)}};
+    std::unique_ptr<OverlayButton> button{
+        new OverlayButton{owner, std::move(look), std::move(clicked)}
+    };
     const Creation creation{
-        .class_name = L"Viewport.AttentionButton",
-        .title = k_label,
+        .class_name = L"Viewport.OverlayButton",
+        .title = button->m_look.label,
         .style = WS_POPUP,
         .ex_style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-        .width_dips = k_width,
+        .width_dips = button->m_look.width_dips,
         .height_dips = k_height,
         .owner = owner,
     };
@@ -52,12 +52,12 @@ AttentionButton::create(HWND owner, std::function<void()> clicked) {
     return button;
 }
 
-void AttentionButton::show() {
+void OverlayButton::show() {
     follow_owner();
     ShowWindow(handle(), SW_SHOWNOACTIVATE);
 }
 
-void AttentionButton::follow_owner() {
+void OverlayButton::follow_owner() {
     RECT client{};
     if (GetClientRect(m_owner, &client) == FALSE) {
         return;
@@ -66,13 +66,13 @@ void AttentionButton::follow_owner() {
     ClientToScreen(m_owner, &top_left);
     const UINT dpi = GetDpiForWindow(m_owner);
     m_font = ui::create_font(dpi, k_text_points);
-    const int width = ui::scale(k_width, dpi);
+    const int middle = top_left.x + ((client.right - client.left) / 2);
     SetWindowPos(
         handle(),
         nullptr,
-        top_left.x + (((client.right - client.left) - width) / 2),
+        middle + ui::scale(m_look.left_dips, dpi),
         top_left.y,
-        width,
+        ui::scale(m_look.width_dips, dpi),
         ui::scale(k_height, dpi),
         SWP_NOZORDER | SWP_NOACTIVATE
     );
@@ -80,7 +80,7 @@ void AttentionButton::follow_owner() {
 }
 
 std::optional<LRESULT>
-AttentionButton::on_message(UINT message, WPARAM /*wparam*/, LPARAM /*lparam*/) {
+OverlayButton::on_message(UINT message, WPARAM /*wparam*/, LPARAM /*lparam*/) {
     switch (message) {
         case WM_MOUSEACTIVATE:
             return MA_NOACTIVATE;
@@ -102,7 +102,7 @@ AttentionButton::on_message(UINT message, WPARAM /*wparam*/, LPARAM /*lparam*/) 
     }
 }
 
-void AttentionButton::paint() {
+void OverlayButton::paint() {
     PAINTSTRUCT paint_info{};
     HDC device = BeginPaint(handle(), &paint_info);
     RECT area{};
@@ -114,8 +114,8 @@ void AttentionButton::paint() {
     SetTextColor(device, k_text);
     DrawTextW(
         device,
-        k_label.data(),
-        static_cast<int>(k_label.size()),
+        m_look.label.c_str(),
+        static_cast<int>(m_look.label.size()),
         &area,
         DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX
     );
