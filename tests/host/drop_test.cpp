@@ -4,6 +4,10 @@
 
 #include <windows.h>
 
+#include <array>
+
+#include <algorithm>
+
 #include <chrono>
 #include <filesystem>
 #include <string>
@@ -60,13 +64,17 @@ TEST(DropDestinationTest, GoesIntoAFolderItemAndNothingElse) {
 }
 
 /// Tile windows on screen: a running host may be showing one of its own.
-[[nodiscard]] int tiles() {
-    int count = 0;
+[[nodiscard]] std::vector<HWND> tile_windows() {
+    std::vector<HWND> found;
     for (HWND window = nullptr;
          (window = FindWindowExW(nullptr, window, L"Viewport.DropTile", nullptr)) != nullptr;) {
-        ++count;
+        found.push_back(window);
     }
-    return count;
+    return found;
+}
+
+[[nodiscard]] int tiles() {
+    return static_cast<int>(tile_windows().size());
 }
 
 [[nodiscard]] bool tiles_become(int wanted) {
@@ -85,12 +93,28 @@ TEST(DropTileTest, RunsWhileShown) {
         GTEST_SKIP() << "no Explorer shell in this session";
     }
     DropTile tile{VIEWPORT_DROP_TILE_PROGRAM, [](const Paths&) {}};
-    const int others = tiles();
+    const std::vector<HWND> before = tile_windows();
+    const int others = static_cast<int>(before.size());
 
     const auto shown = tile.show();
     ASSERT_TRUE(shown.has_value()) << shown.error().describe();
     ASSERT_TRUE(tiles_become(others + 1));
-    EXPECT_NE(FindWindowW(L"Viewport.DropTile", L"Send To PC"), nullptr);
+    for (HWND window : tile_windows()) {
+        if (std::ranges::find(before, window) != before.end()) {
+            continue;
+        }
+        std::array<wchar_t, 32> title{};
+        GetWindowTextW(window, title.data(), static_cast<int>(title.size()));
+        EXPECT_STREQ(title.data(), L"Send To PC");
+        const auto style = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE));
+        const auto extended = static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE));
+        EXPECT_NE(style & static_cast<DWORD>(WS_MINIMIZEBOX), 0U);
+        EXPECT_EQ(extended & static_cast<DWORD>(WS_EX_TOPMOST), 0U);
+        EXPECT_EQ(
+            extended & static_cast<DWORD>(WS_EX_TOOLWINDOW), 0U
+        ); // it keeps its place on the taskbar
+        EXPECT_EQ(GetWindow(window, GW_OWNER), nullptr);
+    }
     tile.hide();
     EXPECT_TRUE(tiles_become(others));
 }

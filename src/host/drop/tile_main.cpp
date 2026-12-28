@@ -73,12 +73,12 @@ LRESULT CALLBACK tile_procedure(HWND window, UINT message, WPARAM wparam, LPARAM
     const int height = MulDiv(k_height, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI);
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    // In the corner of the work area, above other windows, without taking the focus.
+    // In the corner of the work area, without taking the focus.
     return CreateWindowExW(
-        WS_EX_TOPMOST,
+        0,
         kind.lpszClassName,
         L"Send To PC",
-        WS_CAPTION | WS_SYSMENU,
+        WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         work.right - width,
         work.bottom - height,
         width,
