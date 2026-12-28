@@ -21,6 +21,8 @@ struct ClientSettings {
     bool audio = true;
     /// Share the clipboard with the PC while connected.
     protocol::ClipboardMode clipboard = protocol::ClipboardMode::TextAndImages;
+    /// Give the PC's "Send To PC" tile a taskbar icon of its own.
+    bool separate_tile_icon = false;
     /// Show a PC screen smaller than the window pixel for pixel instead of stretched.
     bool never_enlarge = false;
     /// Picture size and bitrate to ask the PC for.

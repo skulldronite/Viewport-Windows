@@ -39,6 +39,7 @@ namespace {
         .full_colour = true,
         .encoder_effort = 6,
         .clipboard = ClipboardMode::Everything,
+        .separate_tile_icon = true,
     };
 }
 
@@ -125,13 +126,14 @@ TEST(ControlMessagesTest, StreamRequestWireLayoutIsStable) {
         0x01, // full colour
         0x06, // encoder effort
         0x02, // shared clipboard: everything
+        0x01, // the drop tile gets its own taskbar icon
     });
     EXPECT_EQ(encoded, expected);
 }
 
 TEST(ControlMessagesTest, AudioFlagMustBeZeroOrOne) {
     auto request = encode_control_message(valid_request());
-    request.at(request.size() - 6) = std::byte{2}; // audio, before the four fields after it
+    request.at(request.size() - 7) = std::byte{2}; // audio, before the five fields after it
     expect_rejected(request);
 
     auto started = encode_control_message(valid_started());

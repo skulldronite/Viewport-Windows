@@ -4,6 +4,7 @@
 // The application icon. Its id is the lowest, so Explorer and the taskbar show it; ui::Window
 // loads it for every window class.
 1 ICON "@VIEWPORT_ICON_FILE@"
+@VIEWPORT_SECOND_ICON_LINE@
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION @Viewport_VERSION_MAJOR@,@Viewport_VERSION_MINOR@,@Viewport_VERSION_PATCH@,0

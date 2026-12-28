@@ -82,6 +82,9 @@ public:
     /// Whether to share the clipboard with the PC (from the next connection on).
     void set_clipboard(protocol::ClipboardMode mode) noexcept { m_extras.clipboard = mode; }
 
+    /// The PC's drop tile under its own taskbar icon (from the next connection on).
+    void set_separate_tile_icon(bool separate) noexcept { m_extras.separate_tile_icon = separate; }
+
     /// The picture size and bitrate to ask for (from the next connection on).
     void set_quality(const StreamQuality& quality) noexcept { m_quality = quality; }
 

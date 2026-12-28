@@ -163,8 +163,8 @@ void send_pointer(session::HostServer& server, const PointerUpdate& pointer) {
 }
 
 /// The tile things are dragged onto, shown while a laptop is connected.
-void show_tile(drop::DropTile& tile, HostWindow& view) {
-    if (auto shown = tile.show(); !shown) {
+void show_tile(drop::DropTile& tile, HostWindow& view, bool own_icon) {
+    if (auto shown = tile.show(own_icon); !shown) {
         log::warning("no drop tile: {}", shown.error().describe());
         view.show_event("Files cannot be dragged to the laptop: " + shown.error().message());
     }
@@ -313,10 +313,9 @@ int run_broker(int show_command, bool helper_requested) {
     session::HostServerEvents events{
         .pin_changed = [&view](const crypto::Pin& pin) { view.show_pin(pin); },
         .client_connected =
-            [&view, &media, &tile](const net::Endpoint& client, session::SessionDatagramKeys keys) {
+            [&view, &media](const net::Endpoint& client, session::SessionDatagramKeys keys) {
                 media.begin_session(client.address, std::move(keys.send), std::move(keys.receive));
                 view.show_connected(client);
-                show_tile(tile, view);
             },
         .client_disconnected =
             [&view, &media, &matcher, &clipboard, &tile](const std::string& reason) {
@@ -342,8 +341,10 @@ int run_broker(int show_command, bool helper_requested) {
                 );
             },
         .configure_stream =
-            [&view, &media, &matcher, &clipboard](const protocol::StreamRequest& request) {
+            [&view, &media, &matcher, &clipboard, &tile](const protocol::StreamRequest& request) {
                 clipboard.configure(request.clipboard);
+                // The laptop says here which taskbar icon the tile is to have.
+                show_tile(tile, view, request.separate_tile_icon);
                 match_display(matcher, view, request);
                 // Read now: the line above may just have changed it.
                 auto stream = start_video(media, view, request, primary_display_size());

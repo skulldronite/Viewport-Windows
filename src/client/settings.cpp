@@ -35,6 +35,7 @@ constexpr std::string_view k_match_display = "match_display";
 constexpr std::string_view k_full_colour = "full_colour";
 constexpr std::string_view k_encoder_effort = "encoder_effort";
 constexpr std::string_view k_video_format = "video_format";
+constexpr std::string_view k_tile_own_icon = "tile_own_icon";
 constexpr std::string_view k_pc = "pc"; // address, a space, the name; one line each
 /// A settings file is a few lines; anything far larger is not ours.
 constexpr std::uintmax_t k_max_file_size = std::uintmax_t{64} * 1024;
@@ -137,6 +138,8 @@ ClientSettings parse_settings(std::string_view text) {
                 parse_encoder_effort(value).value_or(settings.quality.encoder_effort);
         } else if (name == k_video_format) {
             settings.quality.h264_only = value == "h264";
+        } else if (name == k_tile_own_icon) {
+            settings.separate_tile_icon = parse_flag(value).value_or(settings.separate_tile_icon);
         }
     }
     return settings;
@@ -166,9 +169,11 @@ std::string format_settings(const ClientSettings& settings) {
     );
     std::format_to(
         std::back_inserter(text),
-        "{}={}\n",
+        "{}={}\n{}={}\n",
         k_video_format,
-        settings.quality.h264_only ? "h264" : "auto"
+        settings.quality.h264_only ? "h264" : "auto",
+        k_tile_own_icon,
+        settings.separate_tile_icon ? 1 : 0
     );
     for (const SavedPc& pc : settings.pcs) {
         std::format_to(std::back_inserter(text), "{}={} {}\n", k_pc, pc.address, pc.name);

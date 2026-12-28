@@ -119,5 +119,38 @@ TEST(DropTileTest, RunsWhileShown) {
     EXPECT_TRUE(tiles_become(others));
 }
 
+TEST(DropTileTest, TakesAnIconOfItsOwnWhenAsked) {
+    if (!shell_user_token()) {
+        GTEST_SKIP() << "no Explorer shell in this session";
+    }
+    DropTile tile{VIEWPORT_DROP_TILE_PROGRAM, [](const Paths&) {}};
+    const std::vector<HWND> before = tile_windows();
+    const int others = static_cast<int>(before.size());
+    const auto new_tile = [&before] -> HWND {
+        for (HWND window : tile_windows()) {
+            if (std::ranges::find(before, window) == before.end()) {
+                return window;
+            }
+        }
+        return nullptr;
+    };
+
+    for (const bool own : {false, true}) {
+        const auto shown = tile.show(own);
+        ASSERT_TRUE(shown.has_value()) << shown.error().describe();
+        ASSERT_TRUE(tiles_become(others + 1));
+        // Only a window with an icon of its own has one set on it; the other uses its class's.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+        while (IsWindowVisible(new_tile()) == FALSE
+               && std::chrono::steady_clock::now() < deadline) {
+            Sleep(50);
+        }
+        Sleep(200);
+        EXPECT_EQ(SendMessageW(new_tile(), WM_GETICON, ICON_BIG, 0) != 0, own);
+    }
+    tile.hide();
+    EXPECT_TRUE(tiles_become(others));
+}
+
 } // namespace
 } // namespace viewport::host::drop

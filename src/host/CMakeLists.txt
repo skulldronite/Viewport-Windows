@@ -299,7 +299,12 @@ target_link_libraries(
         user32
 )
 viewport_add_manifest(ViewportDropTile DESCRIPTION "Viewport drop tile" LEVEL asInvoker)
-viewport_add_version_resource(ViewportDropTile DESCRIPTION "Viewport drop tile")
+# The second icon is for the tile's own taskbar button.
+viewport_add_version_resource(
+    ViewportDropTile
+    DESCRIPTION "Viewport drop tile"
+    SECOND_ICON "${PROJECT_SOURCE_DIR}/src/ui/send_to_pc.ico"
+)
 
 add_executable(ViewportHost WIN32)
 

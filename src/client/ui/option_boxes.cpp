@@ -42,6 +42,11 @@ constexpr std::array k_boxes{
         .only_when_idle = true,
     },
     Box{
+        .text = "Give \"Send To PC\" its own taskbar icon",
+        .value = [](ClientSettings& s) noexcept -> bool& { return s.separate_tile_icon; },
+        .only_when_idle = true,
+    },
+    Box{
         .text = "Keep this laptop awake while streaming",
         .value = [](ClientSettings& s) noexcept -> bool& { return s.keep_awake; },
         .only_when_idle = false,
@@ -56,7 +61,7 @@ constexpr int k_row_step = 26;
 constexpr int k_drop_height = 110;
 /// How many of the boxes are about the picture.
 constexpr int k_picture_boxes = 3;
-/// Rows below the sound and sharing heading: the sound, the clipboard list, keeping awake.
+/// Rows below the sound and sharing heading: the sound, the clipboard list, then the rest.
 constexpr int k_clipboard_top = k_row_step;
 constexpr int k_after_clipboard = k_clipboard_top + 34;
 } // namespace
@@ -112,7 +117,8 @@ void OptionBoxes::layout(
         } else if (row == k_picture_boxes) {
             place(control, sound_top);
         } else {
-            place(control, sound_top + scale(k_after_clipboard));
+            const int after = row - k_picture_boxes - 1;
+            place(control, sound_top + scale(k_after_clipboard + (after * k_row_step)));
         }
         ++row;
     }

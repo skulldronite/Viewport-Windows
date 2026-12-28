@@ -14,7 +14,7 @@ namespace viewport::client {
 
 class OptionBoxes {
 public:
-    static constexpr std::size_t k_count = 5;
+    static constexpr std::size_t k_count = 6;
 
     /// Creates the controls as children of `parent`, set as `settings` says. Their control ids
     /// are `first_id` to `first_id + k_count` (the last one is the clipboard list).

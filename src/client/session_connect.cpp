@@ -34,6 +34,7 @@ protocol::StreamRequest make_request(
         .frame_rate = k_default_frame_rate,
         .audio = extras.audio,
         .clipboard = extras.clipboard,
+        .separate_tile_icon = extras.separate_tile_icon,
     };
     // Physical pixels: the process is per-monitor DPI aware.
     const PixelSize screen{

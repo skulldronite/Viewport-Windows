@@ -31,7 +31,7 @@ constexpr int k_first_box_id = 200;
 
 // Layout in device-independent pixels (100% scaling).
 constexpr int k_width = 420;
-constexpr int k_height = 610;
+constexpr int k_height = 636;
 constexpr int k_field_left = 164;
 constexpr int k_title_points = 13;
 constexpr int k_body_points = 10;
@@ -236,8 +236,8 @@ void ConnectWindow::layout() const {
     }
     m_quality.layout(columns, scale(158), scale(298), dpi());
     m_boxes.layout(columns, scale(190), scale(432), dpi());
-    ui::move(m_connect, columns.field_left, scale(524), scale(128), scale(34));
-    ui::move(m_status, left, scale(566), wide, scale(40));
+    ui::move(m_connect, columns.field_left, scale(550), scale(128), scale(34));
+    ui::move(m_status, left, scale(592), wide, scale(40));
 }
 // NOLINTEND(readability-magic-numbers)
 void ConnectWindow::on_connect_clicked() {
@@ -277,6 +277,7 @@ void ConnectWindow::apply_settings() {
     m_controller->set_keep_awake(m_settings.keep_awake);
     m_controller->set_audio(m_settings.audio);
     m_controller->set_clipboard(m_settings.clipboard);
+    m_controller->set_separate_tile_icon(m_settings.separate_tile_icon);
     m_controller->set_enlarge(!m_settings.never_enlarge); // applies to a running stream too
 }
 void ConnectWindow::show_stage(SessionController::Stage stage) {

@@ -19,6 +19,7 @@
 
 #include "common/error.hpp"
 #include "common/log.hpp"
+#include "host/drop/app_identity.hpp"
 #include "host/drop/dropped_paths.hpp"
 #include "host/drop/shell_user.hpp"
 #include "host/ipc/identity.hpp"
@@ -83,8 +84,8 @@ create_pipe(const std::wstring& name, const std::wstring& sid) {
 
 /// Starts the program suspended, as `user` if this process is elevated.
 [[nodiscard]] Result<wil::unique_process_information>
-start(const std::filesystem::path& program, const std::wstring& pipe_name, HANDLE user) {
-    std::wstring command = std::format(L"\"{}\" {}", program.native(), pipe_name);
+start(const std::filesystem::path& program, const std::wstring& arguments, HANDLE user) {
+    std::wstring command = std::format(L"\"{}\" {}", program.native(), arguments);
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     wil::unique_process_information process;
@@ -187,10 +188,13 @@ void DropTile::listen(HANDLE pipe, DWORD tile) const {
     }
 }
 
-Status DropTile::show() {
+Status DropTile::show(bool own_icon) {
     const std::scoped_lock lock{m_mutex};
     if (m_thread.joinable()) {
-        return {};
+        if (own_icon == m_own_icon) {
+            return {};
+        }
+        end();
     }
     const auto user = shell_user_token();
     const std::wstring sid = user ? sid_of(user.get()) : std::wstring{};
@@ -207,7 +211,9 @@ Status DropTile::show() {
     if (!job) {
         return std::unexpected{std::move(job.error())};
     }
-    auto process = start(m_program, name, user.get());
+    const std::wstring arguments =
+        own_icon ? std::format(L"{} {}", name, k_own_icon_argument) : name;
+    auto process = start(m_program, arguments, user.get());
     if (!process) {
         return std::unexpected{std::move(process.error())};
     }
@@ -217,6 +223,7 @@ Status DropTile::show() {
         TerminateProcess(process->hProcess, 1);
         return std::unexpected{error};
     }
+    m_own_icon = own_icon;
     m_pipe = std::move(*pipe);
     m_job = std::move(*job);
     m_thread = std::thread{&DropTile::listen, this, m_pipe.get(), process->dwProcessId};
@@ -226,6 +233,10 @@ Status DropTile::show() {
 
 void DropTile::hide() noexcept {
     const std::scoped_lock lock{m_mutex};
+    end();
+}
+
+void DropTile::end() noexcept {
     if (!m_thread.joinable()) {
         return;
     }

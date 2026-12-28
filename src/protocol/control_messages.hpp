@@ -82,6 +82,8 @@ struct StreamRequest {
     /// The encoder's speed against quality, k_min_encoder_effort to k_max_encoder_effort.
     std::uint8_t encoder_effort = k_default_encoder_effort;
     ClipboardMode clipboard = ClipboardMode::Off;
+    /// Show the PC's "Send To PC" tile under a taskbar icon of its own.
+    bool separate_tile_icon = false;
 
     bool operator==(const StreamRequest&) const = default;
 };

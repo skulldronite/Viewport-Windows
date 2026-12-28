@@ -24,6 +24,7 @@ using SessionResult = Result<std::unique_ptr<session::ClientSession>>;
 struct SessionExtras {
     bool audio = true; ///< The PC's sound.
     protocol::ClipboardMode clipboard = protocol::ClipboardMode::TextAndImages;
+    bool separate_tile_icon = false; ///< For the PC's "Send To PC" tile.
 };
 
 /// What the client asks for: the picture the user chose, in a codec its GPU decodes, and the

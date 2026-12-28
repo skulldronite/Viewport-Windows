@@ -35,14 +35,17 @@ public:
     DropTile& operator=(DropTile&&) = delete;
     ~DropTile() { hide(); }
 
-    /// Starts the tile's program if it is not running.
-    [[nodiscard]] Status show();
+    /// Starts the tile's program if it is not running, or again if it runs with the other
+    /// kind of taskbar icon.
+    [[nodiscard]] Status show(bool own_icon = false);
     /// Ends it.
     void hide() noexcept;
 
 private:
     /// Reads drops from the process 	ile, and from no other.
     void listen(HANDLE pipe, DWORD tile) const;
+    /// hide() with the mutex held.
+    void end() noexcept;
 
     std::filesystem::path m_program;
     Dropped m_dropped;
@@ -51,6 +54,7 @@ private:
     wil::unique_hfile m_pipe;
     wil::unique_handle m_job; ///< Ends the tile's process when it closes.
     std::thread m_thread;
+    bool m_own_icon = false;
 };
 
 } // namespace viewport::host::drop

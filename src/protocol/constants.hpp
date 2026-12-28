@@ -10,7 +10,7 @@
 namespace viewport::protocol {
 
 /// Host and client must report exactly the same version to talk to each other.
-inline constexpr std::uint16_t k_protocol_version = 13;
+inline constexpr std::uint16_t k_protocol_version = 14;
 
 /// The bytes 'V' 'P' 'R' 'T' read as a little-endian u32; opens every handshake.
 inline constexpr std::uint32_t k_magic = 0x5452'5056;
