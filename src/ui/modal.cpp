@@ -52,7 +52,13 @@ void run_modal(HWND owner, HWND window) noexcept {
 }
 
 void close_modal(HWND window) noexcept {
-    EnableWindow(GetWindow(window, GW_OWNER), TRUE);
+    HWND owner = GetWindow(window, GW_OWNER);
+    EnableWindow(owner, TRUE);
+    // Left to itself, Windows may activate another program's window once this one goes (it did
+    // after a second window had been shown over this one), dropping the owner behind it.
+    if (GetActiveWindow() == window) {
+        SetActiveWindow(owner);
+    }
     DestroyWindow(window);
 }
 
